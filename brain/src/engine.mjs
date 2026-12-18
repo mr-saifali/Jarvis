@@ -439,9 +439,13 @@ export async function cancelCommand(store, commandId) {
   return updated;
 }
 
-async function automationResult(store, device, actions, settings) {
-  if (settings.confirm_sensitive_actions && planHasSensitiveActions(actions)) {
-    return {actions, status: "awaiting_approval", result_message: "Review this automation run before execution"};
+async function automationResult(store, device, actions) {
+  if (planHasSensitiveActions(actions)) {
+    return {
+      actions: actions.map((action) => ({ ...action, status: "awaiting_approval" })),
+      status: "awaiting_approval",
+      result_message: "Review this automation run before execution"
+    };
   }
   return executeActionsForDevice(store, device, actions);
 }
@@ -464,7 +468,7 @@ export async function tickScheduler(store, now = new Date()) {
     }, task.run_count);
     if (!claimed) continue;
     const device = await resolveTargetDevice(store, task.target_device_id);
-    const exec = await automationResult(store, device, task.actions || [], settings);
+    const exec = await automationResult(store, device, task.actions || []);
 
     const cmd = await store.createCommand({
       id: makeId("cmd"),
@@ -498,7 +502,7 @@ export async function evaluateRules(store, eventType, payload, deviceId, now = n
         : deviceId;
     if (targetId !== deviceId) continue;
     const device = await resolveTargetDevice(store, targetId);
-    const exec = await automationResult(store, device, rule.actions || [], await store.getSettings());
+    const exec = await automationResult(store, device, rule.actions || []);
 
     const cmd = await store.createCommand({
       id: makeId("cmd"),

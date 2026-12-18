@@ -9,6 +9,7 @@ import { candidateNudges } from "../src/proactive/goals.mjs";
 import { listSkillManifests, isSafePublicUrl } from "../src/skills/registry.mjs";
 import { AgentLoop } from "../src/agent/agent-loop.mjs";
 import { SafetyGuard, SAFETY_LEVELS } from "../src/agent/safety-guard.mjs";
+import { evaluateRules } from "../src/engine.mjs";
 
 process.env.JARVIS_OPERATOR_TOKEN = "test-operator";
 process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({ "pixel-real": "test-device" });
@@ -161,6 +162,39 @@ test("Sensitive actions cannot bypass approval and queued work is not completion
   assert.equal(queued.command.status, "queued");
   assert.match(queued.result, /Not executed or verified yet/);
   assert.doesNotMatch(queued.result, /Brightness set/);
+});
+
+test("Automation runs cannot disable sensitive-action approval", async t => {
+  const store = fixture(t);
+  await store.updateSettings({ confirm_sensitive_actions: false });
+  await store.createRule({
+    id: "rule-sensitive-test",
+    name: "Sensitive test rule",
+    prompt: "Test rule",
+    event_type: "notification",
+    condition: { app: "WhatsApp" },
+    actions: [{
+      type: "send_message",
+      app: "WhatsApp",
+      recipient: "Mom",
+      message: "hello",
+      label: "Send test message"
+    }],
+    enabled: true,
+    cooldown_seconds: 0,
+    target_device_id: "sim-pixel-9"
+  });
+
+  const fired = await evaluateRules(store, "notification", {
+    id: "notification-test",
+    app: "WhatsApp",
+    sender: "Mom",
+    text: "hello"
+  }, "sim-pixel-9");
+  assert.equal(fired.length, 1);
+  const command = await store.getCommand(fired[0].commandId);
+  assert.equal(command.status, "awaiting_approval");
+  assert.ok(command.actions.every((action) => action.status === "awaiting_approval"));
 });
 
 test("Agent endpoint: deterministic command bina model ke chalta hai, novel prompt 503", async t => {

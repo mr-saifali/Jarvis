@@ -28,7 +28,10 @@ import java.util.Calendar
 @Composable
 fun StarkOverview(
     modifier: Modifier = Modifier,
-    config: JarvisConfig,
+    brainUrl: String,
+    pairingToken: String,
+    voiceFeedback: Boolean,
+    localFirst: Boolean,
     phoneState: StarkPhoneState,
     operatorProfile: OperatorProfile,
     onProfileChange: (OperatorProfile) -> Unit,

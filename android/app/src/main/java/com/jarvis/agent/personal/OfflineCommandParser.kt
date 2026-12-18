@@ -38,7 +38,7 @@ object OfflineCommandParser {
     ) = LocalAction(type, label, parameters, requiresUnlock)
 
     private fun parseSingle(raw: String): LocalAction? {
-        val original = raw.trim().trimEnd('.', '!', '?')
+        val original = raw.trim().trimEnd('.', '!', '?', ',')
         val lower = original.lowercase().replace(Regex("\\s+"), " ").trim()
         if (lower.isEmpty()) return null
 
