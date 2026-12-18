@@ -376,6 +376,7 @@ function switchPage(page) {
   $$(".page").forEach((p) => p.classList.toggle("active", p.id === `page-${page}`));
   $("#sidebar").classList.remove("open");
   $("#sidebar-backdrop").classList.add("hidden");
+  if (page === "agent") refreshAgentPage();
 }
 
 function copyText(text, label) {
@@ -679,6 +680,13 @@ function setupListeners() {
       await api(`/api/rules/${encodeURIComponent(delRule)}`, { method: "DELETE" });
       return refreshState();
     }
+
+    const forgetId = e.target.getAttribute("data-forget");
+    if (forgetId) {
+      await api("/api/memory", { method: "DELETE", body: JSON.stringify({ id: forgetId }) });
+      showToast("Forgotten");
+      return refreshAgentPage();
+    }
   });
 
   // Optional simulator test buttons
@@ -748,6 +756,99 @@ function setupListeners() {
   } else {
     micBtn.title = "Speech API unavailable in this browser";
   }
+
+  // Jarvis X page
+  $("#chat-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const value = $("#chat-input").value.trim();
+    if (!value) return;
+    $("#chat-input").value = "";
+    await sendChat(value);
+  });
+  $("#memory-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const value = $("#memory-input").value.trim();
+    if (!value) return;
+    await api("/api/memory", { method: "POST", body: JSON.stringify({ text: value }) });
+    $("#memory-input").value = "";
+    showToast("Remembered");
+    await refreshAgentPage();
+  });
+  $("#goal-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const value = $("#goal-input").value.trim();
+    if (!value) return;
+    await api("/api/goals", { method: "POST", body: JSON.stringify({ title: value, deviceId: state.selectedDeviceId }) });
+    $("#goal-input").value = "";
+    showToast("Goal added");
+    await refreshAgentPage();
+  });
+  $("#btn-agent-refresh").addEventListener("click", refreshAgentPage);
+}
+
+const chatState = { sessionId: null };
+
+async function refreshAgentPage() {
+  try {
+    const [models, memory, goals, skills, traces] = await Promise.all([
+      api("/api/models"),
+      api("/api/memory"),
+      api("/api/goals"),
+      api("/api/skills"),
+      api("/api/traces")
+    ]);
+    $("#models-status").innerHTML = [
+      `<div class="kv-row"><span class="kv-label">Enabled</span><code>${models.config.enabled ? "yes" : "no"}</code></div>`,
+      `<div class="kv-row"><span class="kv-label">Fast</span><code>${esc(models.config.models.fast?.model || "—")}</code></div>`,
+      `<div class="kv-row"><span class="kv-label">Smart</span><code>${esc(models.config.models.smart?.model || "—")}</code></div>`,
+      `<div class="kv-row"><span class="kv-label">Frontier</span><code>${esc(models.config.models.frontier?.model || "—")}</code></div>`,
+      `<div class="kv-row"><span class="kv-label">Vision</span><code>${esc(models.config.models.vision?.model || "—")}</code></div>`,
+      `<div class="kv-row"><span class="kv-label">Budget</span><code>$${models.budget.spentMonthly} / $${models.budget.monthlyLimit}</code></div>`
+    ].join("");
+    $("#traces-list").innerHTML =
+      traces.traces
+        .slice(0, 8)
+        .map(
+          (t) =>
+            `<div>[${esc(t.route)}/${esc(t.task)}] ${esc(t.model || "no-model")} · ${t.input_tokens}in/${t.output_tokens}out · $${t.cost_usd}${t.error ? " · " + esc(t.error) : ""}</div>`
+        )
+        .join("") || "<div>No model calls yet.</div>";
+    $("#memory-list").innerHTML =
+      memory.memories
+        .slice(0, 20)
+        .map(
+          (m) =>
+            `<div class="doc-item"><div><strong>[${esc(m.kind)}]</strong> ${esc(m.text)}</div><button class="btn btn-ghost btn-xs" data-forget="${m.id}">forget</button></div>`
+        )
+        .join("") || "<div>No memories yet.</div>";
+    $("#count-memories").textContent = memory.summary?.total ?? memory.memories.length;
+    $("#goals-list").innerHTML =
+      goals.goals
+        .map(
+          (g) =>
+            `<div class="doc-item"><div><strong>${esc(g.title)}</strong> · ${esc(g.status)}<br><span class="helper-text">${(g.milestones || []).map((m) => esc(m.title)).join(" → ")}</span></div></div>`
+        )
+        .join("") || "<div>No goals yet.</div>";
+    $("#skills-list").innerHTML = skills.skills
+      .map(
+        (s) =>
+          `<div class="doc-item"><div><strong>${esc(s.name)}</strong> <span class="helper-text">${esc(s.kind)} · ${esc(s.risk)}</span><br><span class="helper-text">${esc(s.description)}</span></div></div>`
+      )
+      .join("");
+  } catch (err) {
+    console.error("Jarvis X page refresh failed:", err);
+  }
+}
+
+async function sendChat(message) {
+  const res = await api("/api/chat", {
+    method: "POST",
+    body: JSON.stringify({ sessionId: chatState.sessionId, message })
+  });
+  chatState.sessionId = res.sessionId;
+  const log = $("#chat-log");
+  log.innerHTML += `<div><strong>You:</strong> ${esc(message)}</div><div><strong>Jarvis:</strong> ${esc(res.reply)}</div>`;
+  log.scrollTop = log.scrollHeight;
 }
 
 applySavedTheme();

@@ -7,6 +7,9 @@ import { assistantPlan, dailyBriefing } from "./assistant.mjs";
 import { makeId } from "./store.mjs";
 import { planCommand, planHasSensitiveActions } from "./planner.mjs";
 import { getZonedParts, isTaskDue, matchesRuleCondition } from "./scheduler.mjs";
+import { planHybrid } from "./agent/planner.mjs";
+import { remember } from "./memory/index.mjs";
+import { llmConfig } from "./llm/index.mjs";
 
 const CLOUD_ONLY_TYPES = new Set(["summarize_notifications", "save_to_vault"]);
 
@@ -228,6 +231,21 @@ export async function dispatchCommand(store, { prompt, deviceId = "auto", source
   if (source === "device" && plan.kind !== "command" && !reminder) throw new Error("Only own-device reminders may be scheduled from a phone");
   if (reminder && deviceId === "auto") deviceId = (await resolveTargetDevice(store, deviceId)).id;
 
+  // Jarvis X: novel/compound immediate requests ko agent lo (deterministic fallback intact).
+  if (plan.kind === "command" && llmConfig().enabled) {
+    const fallbackIntent = plan.actions.some((a) => a.label?.startsWith("Execute intent:"));
+    const agentMode = process.env.JARVIS_AGENT_MODE || "auto";
+    const compound = /;|\b(?:and then|then|aur|phir|fir)\b/i.test(prompt);
+    const useAgent = fallbackIntent || (agentMode === "prefer" && compound);
+    if (useAgent) {
+      try {
+        return await dispatchAgentCommand(store, { prompt, deviceId, source, skipApproval });
+      } catch (err) {
+        await store.addLog("warn", "agent", `Agent plan failed, using deterministic plan: ${err.message}`);
+      }
+    }
+  }
+
   if (plan.kind === "schedule" && plan.schedule) {
     const task = await store.createTask({
       id: makeId("task"),
@@ -297,6 +315,69 @@ export async function dispatchCommand(store, { prompt, deviceId = "auto", source
   });
 
   return { kind: "command", command: cmd, summary: plan.summary };
+}
+
+/**
+ * Jarvis X agent path: model plan (validated) → memory → approval → execution.
+ * Deterministic planner isolated nahi hota; ye sirf novel/compound requests ke liye hai.
+ */
+export async function dispatchAgentCommand(store, { prompt, deviceId = "auto", source = "user", skipApproval = false, sessionId = null }) {
+  const settings = await store.getSettings();
+  const device = await resolveTargetDevice(store, deviceId);
+  const { plan, source: planSource, error: planError } = await planHybrid(store, {
+    prompt,
+    device,
+    deterministic: null,
+    allowModel: true
+  });
+  if (!plan || !Array.isArray(plan.actions) || !plan.actions.length) {
+    await store.addLog("info", "agent", `Agent produced no actions for: "${prompt}"`);
+    return { kind: "agent", summary: plan?.summary || "Kuch karna nahi tha.", actions: [], planSource };
+  }
+
+  for (const text of plan.remember || []) {
+    try {
+      await remember(store, { text, source: "agent", deviceId: device?.id });
+    } catch (err) {
+      await store.addLog("warn", "memory", `Agent memory write failed: ${err.message}`);
+    }
+  }
+
+  const needsApproval =
+    !skipApproval &&
+    settings.confirm_sensitive_actions &&
+    plan.actions.some((a) => a.requiresConfirm);
+
+  if (needsApproval) {
+    const cmd = await store.createCommand({
+      id: makeId("cmd"),
+      prompt,
+      summary: plan.summary,
+      source,
+      device_id: device?.id || "sim-pixel-9",
+      device_name: device?.name || "Android Phone Simulator",
+      actions: plan.actions.map((a) => ({ ...a, status: "awaiting_approval" })),
+      status: "awaiting_approval",
+      result_message: "Waiting for user confirmation (agent plan)"
+    });
+    await store.addLog("warn", "safety", `Agent plan awaiting approval: "${prompt}"`);
+    return { kind: "agent", command: cmd, summary: plan.summary, planSource, planError: planError || null };
+  }
+
+  const exec = await executeActionsForDevice(store, device, plan.actions);
+  const cmd = await store.createCommand({
+    id: makeId("cmd"),
+    prompt,
+    summary: plan.summary,
+    source,
+    device_id: device?.id || "sim-pixel-9",
+    device_name: device?.name || "Android Phone Simulator",
+    actions: exec.actions,
+    status: exec.status,
+    result_message: exec.result_message
+  });
+  await store.addLog("info", "agent", `Agent (${planSource}): ${plan.summary}`);
+  return { kind: "agent", command: cmd, summary: plan.summary, planSource, planError: planError || null };
 }
 
 export async function approveCommand(store, commandId) {

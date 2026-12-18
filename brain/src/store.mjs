@@ -77,6 +77,13 @@ function defaultLocalState() {
         created_at: now
       }
     ],
+    memories: [],
+    profiles: [],
+    goals: [],
+    nudges: [],
+    skills: [],
+    sessions: [],
+    traces: [],
     logs: [
       {
         id: "log_seed_1",
@@ -331,6 +338,211 @@ export class LocalJsonStore {
     db.logs = db.logs.slice(0, 150);
     this._write(db);
     return row;
+  }
+
+  // ---------- Jarvis X: memory ----------
+  async createMemory(memory) {
+    const db = this._read();
+    const row = { created_at: new Date().toISOString(), ...memory };
+    db.memories.unshift(row);
+    db.memories = db.memories.slice(0, 500);
+    this._write(db);
+    return row;
+  }
+
+  async listMemories(limit = 50) {
+    return [...this._read().memories]
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .slice(0, limit);
+  }
+
+  async getMemory(id) {
+    return this._read().memories.find((m) => m.id === id) || null;
+  }
+
+  async searchMemories(query, limit = 10) {
+    const terms = String(query || "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+    if (!terms.length) return this.listMemories(limit);
+    const scored = this._read().memories
+      .map((m) => {
+        const text = String(m.text || "").toLowerCase();
+        let matched = 0;
+        for (const t of terms) if (text.includes(t)) matched += 1;
+        if (!matched) return { m, score: 0 };
+        return { m, score: matched + Number(m.salience || 0) * 0.1 };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score);
+    return scored.slice(0, limit).map((x) => x.m);
+  }
+
+  async deleteMemory(id) {
+    const db = this._read();
+    const before = db.memories.length;
+    db.memories = db.memories.filter((m) => m.id !== id);
+    this._write(db);
+    return db.memories.length !== before;
+  }
+
+  async upsertProfile(profile) {
+    const db = this._read();
+    const idx = db.profiles.findIndex((p) => p.id === profile.id);
+    const row = { updated_at: new Date().toISOString(), ...profile };
+    if (idx >= 0) db.profiles[idx] = { ...db.profiles[idx], ...row };
+    else db.profiles.push(row);
+    this._write(db);
+    return row;
+  }
+
+  async getProfiles() {
+    return [...this._read().profiles].sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at));
+  }
+
+  async deleteProfile(id) {
+    const db = this._read();
+    db.profiles = db.profiles.filter((p) => p.id !== id);
+    this._write(db);
+    return true;
+  }
+
+  // ---------- Jarvis X: traces / cost ----------
+  async addTrace(trace) {
+    const db = this._read();
+    const row = { created_at: new Date().toISOString(), ...trace };
+    db.traces.unshift(row);
+    db.traces = db.traces.slice(0, 500);
+    this._write(db);
+    return row;
+  }
+
+  async listTraces(limit = 50) {
+    return [...this._read().traces]
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .slice(0, limit);
+  }
+
+  async sumTraceCostSince(sinceMs) {
+    const since = Number(sinceMs || 0);
+    return this._read().traces
+      .filter((t) => new Date(t.created_at).getTime() >= since)
+      .reduce((sum, t) => sum + Number(t.cost_usd || 0), 0);
+  }
+
+  // ---------- Jarvis X: goals / nudges ----------
+  async createGoal(goal) {
+    const db = this._read();
+    const row = { created_at: new Date().toISOString(), status: "active", ...goal };
+    db.goals.unshift(row);
+    this._write(db);
+    return row;
+  }
+
+  async listGoals() {
+    return [...this._read().goals].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }
+
+  async getGoal(id) {
+    return this._read().goals.find((g) => g.id === id) || null;
+  }
+
+  async updateGoal(id, patch) {
+    const db = this._read();
+    const idx = db.goals.findIndex((g) => g.id === id);
+    if (idx < 0) return null;
+    db.goals[idx] = { ...db.goals[idx], ...patch };
+    this._write(db);
+    return db.goals[idx];
+  }
+
+  async deleteGoal(id) {
+    const db = this._read();
+    db.goals = db.goals.filter((g) => g.id !== id);
+    this._write(db);
+    return true;
+  }
+
+  async createNudge(nudge) {
+    const db = this._read();
+    const row = { created_at: new Date().toISOString(), status: "pending", ...nudge };
+    db.nudges.unshift(row);
+    db.nudges = db.nudges.slice(0, 200);
+    this._write(db);
+    return row;
+  }
+
+  async listNudges(limit = 50) {
+    return [...this._read().nudges]
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .slice(0, limit);
+  }
+
+  async updateNudge(id, patch) {
+    const db = this._read();
+    const idx = db.nudges.findIndex((n) => n.id === id);
+    if (idx < 0) return null;
+    db.nudges[idx] = { ...db.nudges[idx], ...patch };
+    this._write(db);
+    return db.nudges[idx];
+  }
+
+  async countNudgesSince(sinceMs) {
+    const since = Number(sinceMs || 0);
+    return this._read().nudges.filter((n) => new Date(n.created_at).getTime() >= since).length;
+  }
+
+  // ---------- Jarvis X: skills ----------
+  async createSkill(skill) {
+    const db = this._read();
+    const row = { created_at: new Date().toISOString(), enabled: true, ...skill };
+    const idx = db.skills.findIndex((s) => s.id === row.id);
+    if (idx >= 0) db.skills[idx] = { ...db.skills[idx], ...row };
+    else db.skills.push(row);
+    this._write(db);
+    return row;
+  }
+
+  async listSkills() {
+    return [...this._read().skills].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }
+
+  async getSkill(id) {
+    return this._read().skills.find((s) => s.id === id) || null;
+  }
+
+  async deleteSkill(id) {
+    const db = this._read();
+    db.skills = db.skills.filter((s) => s.id !== id);
+    this._write(db);
+    return true;
+  }
+
+  // ---------- Jarvis X: chat sessions ----------
+  async createSession(session) {
+    const db = this._read();
+    const row = { created_at: new Date().toISOString(), messages: [], ...session };
+    db.sessions.unshift(row);
+    db.sessions = db.sessions.slice(0, 100);
+    this._write(db);
+    return row;
+  }
+
+  async getSession(id) {
+    return this._read().sessions.find((s) => s.id === id) || null;
+  }
+
+  async updateSession(id, patch) {
+    const db = this._read();
+    const idx = db.sessions.findIndex((s) => s.id === id);
+    if (idx < 0) return null;
+    db.sessions[idx] = { ...db.sessions[idx], ...patch, updated_at: new Date().toISOString() };
+    this._write(db);
+    return db.sessions[idx];
+  }
+
+  async listSessions(limit = 20) {
+    return [...this._read().sessions]
+      .sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at))
+      .slice(0, limit);
   }
 }
 
@@ -607,6 +819,257 @@ export class SupabaseRestStore {
       body: row
     });
     return rows?.[0] || row;
+  }
+
+  // Naye tables optional hain (mock/purana schema) — fail ho to graceful fallback.
+  async _safe(promise, fallback) {
+    try {
+      return await promise;
+    } catch {
+      return fallback;
+    }
+  }
+
+  // ---------- Jarvis X: memory ----------
+  async createMemory(memory) {
+    const rows = await this._safe(
+      this._rest("jarvis_memories", { method: "POST", body: memory }),
+      null
+    );
+    return rows?.[0] || memory;
+  }
+
+  async listMemories(limit = 50) {
+    const rows = await this._safe(
+      this._rest("jarvis_memories", { query: `order=created_at.desc&limit=${limit}` }),
+      []
+    );
+    return rows || [];
+  }
+
+  async getMemory(id) {
+    const rows = await this._safe(
+      this._rest("jarvis_memories", { query: `id=eq.${encodeURIComponent(id)}&limit=1` }),
+      []
+    );
+    return rows?.[0] || null;
+  }
+
+  async searchMemories(query, limit = 10) {
+    const rows = await this.listMemories(200);
+    const terms = String(query || "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+    if (!terms.length) return rows.slice(0, limit);
+    return rows
+      .map((m) => {
+        const text = String(m.text || "").toLowerCase();
+        let matched = 0;
+        for (const t of terms) if (text.includes(t)) matched += 1;
+        if (!matched) return { m, score: 0 };
+        return { m, score: matched + Number(m.salience || 0) * 0.1 };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit)
+      .map((x) => x.m);
+  }
+
+  async deleteMemory(id) {
+    await this._safe(
+      this._rest("jarvis_memories", { method: "DELETE", query: `id=eq.${encodeURIComponent(id)}` }),
+      null
+    );
+    return true;
+  }
+
+  async upsertProfile(profile) {
+    const rows = await this._safe(
+      this._rest("jarvis_profiles", {
+        method: "POST",
+        query: "on_conflict=id",
+        body: profile,
+        prefer: "resolution=merge-duplicates,return=representation"
+      }),
+      null
+    );
+    return rows?.[0] || profile;
+  }
+
+  async getProfiles() {
+    const rows = await this._safe(
+      this._rest("jarvis_profiles", { query: "order=updated_at.desc" }),
+      []
+    );
+    return rows || [];
+  }
+
+  async deleteProfile(id) {
+    await this._safe(
+      this._rest("jarvis_profiles", { method: "DELETE", query: `id=eq.${encodeURIComponent(id)}` }),
+      null
+    );
+    return true;
+  }
+
+  // ---------- Jarvis X: traces / cost ----------
+  async addTrace(trace) {
+    const rows = await this._safe(this._rest("jarvis_traces", { method: "POST", body: trace }), null);
+    return rows?.[0] || trace;
+  }
+
+  async listTraces(limit = 50) {
+    const rows = await this._safe(
+      this._rest("jarvis_traces", { query: `order=created_at.desc&limit=${limit}` }),
+      []
+    );
+    return rows || [];
+  }
+
+  async sumTraceCostSince(sinceMs) {
+    const iso = new Date(Number(sinceMs || 0)).toISOString();
+    const rows = await this._safe(
+      this._rest("jarvis_traces", {
+        query: `created_at=gte.${encodeURIComponent(iso)}&select=sum(cost_usd)`
+      }),
+      []
+    );
+    return Number(rows?.[0]?.sum || 0);
+  }
+
+  // ---------- Jarvis X: goals / nudges ----------
+  async createGoal(goal) {
+    const rows = await this._safe(this._rest("jarvis_goals", { method: "POST", body: goal }), null);
+    return rows?.[0] || { status: "active", ...goal };
+  }
+
+  async listGoals() {
+    const rows = await this._safe(
+      this._rest("jarvis_goals", { query: "order=created_at.desc" }),
+      []
+    );
+    return rows || [];
+  }
+
+  async getGoal(id) {
+    const rows = await this._safe(
+      this._rest("jarvis_goals", { query: `id=eq.${encodeURIComponent(id)}&limit=1` }),
+      []
+    );
+    return rows?.[0] || null;
+  }
+
+  async updateGoal(id, patch) {
+    const rows = await this._safe(
+      this._rest("jarvis_goals", { method: "PATCH", query: `id=eq.${encodeURIComponent(id)}`, body: patch }),
+      null
+    );
+    return rows?.[0] || null;
+  }
+
+  async deleteGoal(id) {
+    await this._safe(
+      this._rest("jarvis_goals", { method: "DELETE", query: `id=eq.${encodeURIComponent(id)}` }),
+      null
+    );
+    return true;
+  }
+
+  async createNudge(nudge) {
+    const rows = await this._safe(this._rest("jarvis_nudges", { method: "POST", body: nudge }), null);
+    return rows?.[0] || { status: "pending", ...nudge };
+  }
+
+  async listNudges(limit = 50) {
+    const rows = await this._safe(
+      this._rest("jarvis_nudges", { query: `order=created_at.desc&limit=${limit}` }),
+      []
+    );
+    return rows || [];
+  }
+
+  async updateNudge(id, patch) {
+    const rows = await this._safe(
+      this._rest("jarvis_nudges", { method: "PATCH", query: `id=eq.${encodeURIComponent(id)}`, body: patch }),
+      null
+    );
+    return rows?.[0] || null;
+  }
+
+  async countNudgesSince(sinceMs) {
+    const rows = await this.listNudges(500);
+    const since = Number(sinceMs || 0);
+    return rows.filter((n) => new Date(n.created_at).getTime() >= since).length;
+  }
+
+  // ---------- Jarvis X: skills ----------
+  async createSkill(skill) {
+    const rows = await this._safe(
+      this._rest("jarvis_skills", {
+        method: "POST",
+        query: "on_conflict=id",
+        body: skill,
+        prefer: "resolution=merge-duplicates,return=representation"
+      }),
+      null
+    );
+    return rows?.[0] || { enabled: true, ...skill };
+  }
+
+  async listSkills() {
+    const rows = await this._safe(
+      this._rest("jarvis_skills", { query: "order=created_at.desc" }),
+      []
+    );
+    return rows || [];
+  }
+
+  async getSkill(id) {
+    const rows = await this._safe(
+      this._rest("jarvis_skills", { query: `id=eq.${encodeURIComponent(id)}&limit=1` }),
+      []
+    );
+    return rows?.[0] || null;
+  }
+
+  async deleteSkill(id) {
+    await this._safe(
+      this._rest("jarvis_skills", { method: "DELETE", query: `id=eq.${encodeURIComponent(id)}` }),
+      null
+    );
+    return true;
+  }
+
+  // ---------- Jarvis X: chat sessions ----------
+  async createSession(session) {
+    const rows = await this._safe(this._rest("jarvis_sessions", { method: "POST", body: session }), null);
+    return rows?.[0] || { messages: [], ...session };
+  }
+
+  async getSession(id) {
+    const rows = await this._safe(
+      this._rest("jarvis_sessions", { query: `id=eq.${encodeURIComponent(id)}&limit=1` }),
+      []
+    );
+    return rows?.[0] || null;
+  }
+
+  async updateSession(id, patch) {
+    const rows = await this._safe(
+      this._rest("jarvis_sessions", {
+        method: "PATCH",
+        query: `id=eq.${encodeURIComponent(id)}`,
+        body: { ...patch, updated_at: new Date().toISOString() }
+      }),
+      null
+    );
+    return rows?.[0] || null;
+  }
+
+  async listSessions(limit = 20) {
+    const rows = await this._safe(
+      this._rest("jarvis_sessions", { query: `order=updated_at.desc&limit=${limit}` }),
+      []
+    );
+    return rows || [];
   }
 }
 
