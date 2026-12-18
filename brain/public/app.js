@@ -4,6 +4,7 @@
 const DEFAULT_APK_URL = "https://github.com/mr-saifali/Jarvis/releases/download/latest/jarvis-agent.apk";
 const state = { data: null, selectedDeviceId: "auto", activePage: "chat", toastTimer: null, chatHistory: [], cmdIndex: -1 };
 const chatState = { sessionId: null };
+let appStarted = false; // Prevent double-start / race condition
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 function esc(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
@@ -887,6 +888,8 @@ function hideAuthError(id) {
   if (el) el.classList.add("hidden");
 }
 function startApp(token) {
+  if (appStarted) return; // Prevent double-start
+  appStarted = true;
   operatorToken = token;
   localStorage.setItem("jarvis_token", token);
   const ac = $("#auth-container"); if (ac) ac.classList.add("hidden");
@@ -969,17 +972,21 @@ if (operatorForm) operatorForm.addEventListener("submit", (e) => {
 // Check for existing session on load
 (function checkSession() {
   const saved = localStorage.getItem("jarvis_token");
-  if (saved) {
+  if (saved && !appStarted) {
     // Verify token is still valid
     fetch("/api/auth/me", { headers: { Authorization: `Bearer ${saved}` } })
       .then(r => r.json())
       .then(data => {
-        if (data.ok) startApp(saved);
-        else localStorage.removeItem("jarvis_token");
+        // Only auto-login if app hasn't started yet (prevents race condition)
+        if (data.ok && !appStarted) startApp(saved);
+        // Don't remove token on failure — user might be logging in right now
+        // Token removal only happens on explicit logout
       })
-      .catch(() => {});
+      .catch(() => {
+        // Network error — don't remove token, just don't auto-login
+      });
   }
   // Auto-skip if token in URL (for dev)
   const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get("token")) startApp(urlParams.get("token"));
+  if (urlParams.get("token") && !appStarted) startApp(urlParams.get("token"));
 })();
