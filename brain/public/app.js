@@ -52,14 +52,13 @@ function runBootSequence() {
           try {
             overlay.classList.add("done");
             $("#app").classList.remove("hidden");
-            const lf = $("#operator-login"); if (lf) lf.style.display = "none";
+            const ac = $("#auth-container"); if (ac) ac.classList.add("hidden");
             initApp();
           } catch (e) {
             console.error("Boot finish error:", e);
-            // Force show app even if init fails
             overlay.classList.add("done");
             $("#app").classList.remove("hidden");
-            const lf = $("#operator-login"); if (lf) lf.style.display = "none";
+            const ac = $("#auth-container"); if (ac) ac.classList.add("hidden");
           }
         }, 400);
         return;
@@ -71,10 +70,9 @@ function runBootSequence() {
       setTimeout(tick, 280 + Math.random() * 200);
     } catch (e) {
       console.error("Boot tick error:", e);
-      // Force finish on error
       overlay.classList.add("done");
       $("#app").classList.remove("hidden");
-      const lf = $("#operator-login"); if (lf) lf.style.display = "none";
+      const ac = $("#auth-container"); if (ac) ac.classList.add("hidden");
       try { initApp(); } catch (e2) { console.error(e2); }
     }
   };
@@ -872,19 +870,115 @@ function initApp() {
   setInterval(() => { try { refreshState(); } catch (e) {} }, 3000);
 }
 
-// Login handler
-const loginForm = $("#operator-login");
-if (loginForm) loginForm.addEventListener("submit", (e) => {
-  e.preventDefault();
-  operatorToken = e.target.elements.secret.value;
-  e.target.style.display = "none";
-  runBootSequence();
-});
-
-// Auto-skip login if token in URL (for dev)
-const urlParams = new URLSearchParams(window.location.search);
-if (urlParams.get("token")) {
-  operatorToken = urlParams.get("token");
-  const lf = $("#operator-login"); if (lf) lf.style.display = "none";
+/* ═══ AUTH (Login & Sign Up) ═══ */
+function showAuthCard(cardId) {
+  ["auth-login", "auth-signup", "auth-operator"].forEach(id => {
+    const el = $(`#${id}`);
+    if (el) el.classList.toggle("hidden", id !== cardId);
+  });
+}
+function showAuthError(id, msg) {
+  const el = $(`#${id}`);
+  if (el) { el.textContent = msg; el.classList.remove("hidden"); }
+}
+function hideAuthError(id) {
+  const el = $(`#${id}`);
+  if (el) el.classList.add("hidden");
+}
+function startApp(token) {
+  operatorToken = token;
+  localStorage.setItem("jarvis_token", token);
+  const ac = $("#auth-container"); if (ac) ac.classList.add("hidden");
   runBootSequence();
 }
+
+// Toggle login ↔ signup
+const btnShowSignup = $("#btn-show-signup");
+if (btnShowSignup) btnShowSignup.addEventListener("click", () => { hideAuthError("login-error"); showAuthCard("auth-signup"); $("#signup-name")?.focus(); });
+const btnShowLogin = $("#btn-show-login");
+if (btnShowLogin) btnShowLogin.addEventListener("click", () => { hideAuthError("signup-error"); showAuthCard("auth-login"); $("#login-email")?.focus(); });
+const btnOperatorLogin = $("#btn-operator-login");
+if (btnOperatorLogin) btnOperatorLogin.addEventListener("click", () => { hideAuthError("login-error"); showAuthCard("auth-operator"); });
+const btnBackLogin = $("#btn-back-login");
+if (btnBackLogin) btnBackLogin.addEventListener("click", () => { hideAuthError("operator-error"); showAuthCard("auth-login"); });
+
+// Login form
+const loginForm = $("#login-form");
+if (loginForm) loginForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthError("login-error");
+  const btn = $("#btn-login");
+  if (btn) { btn.textContent = "Logging in..."; btn.disabled = true; }
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: $("#login-email")?.value.trim(), password: $("#login-password")?.value })
+    });
+    const data = await res.json();
+    if (data.ok) {
+      startApp(data.token);
+    } else {
+      showAuthError("login-error", data.error || "Login failed");
+    }
+  } catch (err) {
+    showAuthError("login-error", `Connection error: ${err.message}`);
+  } finally {
+    if (btn) { btn.textContent = "Log In"; btn.disabled = false; }
+  }
+});
+
+// Sign-up form
+const signupForm = $("#signup-form");
+if (signupForm) signupForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthError("signup-error");
+  const password = $("#signup-password")?.value;
+  const confirm = $("#signup-confirm")?.value;
+  if (password !== confirm) { showAuthError("signup-error", "Passwords don't match"); return; }
+  const btn = $("#btn-signup");
+  if (btn) { btn.textContent = "Creating..."; btn.disabled = true; }
+  try {
+    const res = await fetch("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: $("#signup-name")?.value.trim(), email: $("#signup-email")?.value.trim(), password })
+    });
+    const data = await res.json();
+    if (data.ok) {
+      startApp(data.token);
+    } else {
+      showAuthError("signup-error", data.error || "Sign up failed");
+    }
+  } catch (err) {
+    showAuthError("signup-error", `Connection error: ${err.message}`);
+  } finally {
+    if (btn) { btn.textContent = "Create Account"; btn.disabled = false; }
+  }
+});
+
+// Operator token form (legacy)
+const operatorForm = $("#operator-login");
+if (operatorForm) operatorForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const token = $("#operator-token")?.value;
+  if (token) startApp(token);
+});
+
+// Check for existing session on load
+(function checkSession() {
+  const saved = localStorage.getItem("jarvis_token");
+  if (saved) {
+    // Verify token is still valid
+    fetch("/api/auth/me", { headers: { Authorization: `Bearer ${saved}` } })
+      .then(r => r.json())
+      .then(data => {
+        if (data.ok) startApp(saved);
+        else localStorage.removeItem("jarvis_token");
+      })
+      .catch(() => {});
+  }
+  // Auto-skip if token in URL (for dev)
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get("token")) startApp(urlParams.get("token"));
+})();

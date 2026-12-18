@@ -107,6 +107,7 @@ function defaultLocalState() {
     nudges: [],
     skills: [],
     sessions: [],
+    users: [],
     traces: [],
     logs: [
       {
@@ -577,6 +578,32 @@ export class LocalJsonStore {
     return [...this._read().sessions]
       .sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at))
       .slice(0, limit);
+  }
+
+  // ---------- Users (auth) ----------
+  async createUser(user) {
+    const db = this._read();
+    const row = { id: makeId("usr"), created_at: new Date().toISOString(), ...user };
+    db.users.push(row);
+    this._write(db);
+    return row;
+  }
+
+  async getUserByEmail(email) {
+    return this._read().users.find((u) => u.email === email) || null;
+  }
+
+  async getUserById(id) {
+    return this._read().users.find((u) => u.id === id) || null;
+  }
+
+  async updateUser(id, patch) {
+    const db = this._read();
+    const idx = db.users.findIndex((u) => u.id === id);
+    if (idx < 0) return null;
+    db.users[idx] = { ...db.users[idx], ...patch, updated_at: new Date().toISOString() };
+    this._write(db);
+    return db.users[idx];
   }
 }
 
@@ -1104,6 +1131,43 @@ export class SupabaseRestStore {
       []
     );
     return rows || [];
+  }
+
+  // ---------- Users (auth) ----------
+  async createUser(user) {
+    const rows = await this._safe(
+      this._rest("jarvis_users", { method: "POST", body: { ...user, id: user.id || makeId("usr"), created_at: new Date().toISOString() } }),
+      null
+    );
+    return rows?.[0] || null;
+  }
+
+  async getUserByEmail(email) {
+    const rows = await this._safe(
+      this._rest("jarvis_users", { query: `email=eq.${encodeURIComponent(email)}&limit=1` }),
+      []
+    );
+    return rows?.[0] || null;
+  }
+
+  async getUserById(id) {
+    const rows = await this._safe(
+      this._rest("jarvis_users", { query: `id=eq.${encodeURIComponent(id)}&limit=1` }),
+      []
+    );
+    return rows?.[0] || null;
+  }
+
+  async updateUser(id, patch) {
+    const rows = await this._safe(
+      this._rest("jarvis_users", {
+        method: "PATCH",
+        query: `id=eq.${encodeURIComponent(id)}`,
+        body: { ...patch, updated_at: new Date().toISOString() }
+      }),
+      null
+    );
+    return rows?.[0] || null;
   }
 }
 
