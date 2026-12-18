@@ -1,0 +1,227 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
+import fs from "node:fs";
+import { LocalJsonStore } from "../src/store.mjs";
+import { createApiHandler } from "../api/index.mjs";
+import { candidateNudges } from "../src/proactive/goals.mjs";
+import { listSkillManifests, isSafePublicUrl } from "../src/skills/registry.mjs";
+
+process.env.JARVIS_OPERATOR_TOKEN = "test-operator";
+process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({ "pixel-real": "test-device" });
+
+function invokeHandler(handler, { method = "GET", url = "/api/health", headers = { authorization: "Bearer test-operator" }, body = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const payload = body !== null ? JSON.stringify(body) : "";
+    const req = {
+      method,
+      url,
+      headers: { "content-type": "application/json", ...headers },
+      body: body ?? undefined,
+      async *[Symbol.asyncIterator]() {
+        if (payload) yield Buffer.from(payload);
+      }
+    };
+    const resHeaders = {};
+    const chunks = [];
+    const res = {
+      statusCode: 200,
+      setHeader(k, v) {
+        resHeaders[k.toLowerCase()] = v;
+      },
+      end(chunk) {
+        if (chunk) chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+        try {
+          resolve({ status: this.statusCode, headers: resHeaders, data: JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") });
+        } catch (err) {
+          reject(err);
+        }
+      }
+    };
+    Promise.resolve(handler(req, res)).catch(reject);
+  });
+}
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-x-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return new LocalJsonStore(path.join(dir, "state.json"));
+}
+
+test("/api/models reports masked providers and budget status", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  const original = process.env.ANTHROPIC_API_KEY;
+  try {
+    process.env.ANTHROPIC_API_KEY = "sk-ant-test-1234";
+    const res = await invokeHandler(handler, { url: "/api/models" });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.config.enabled, true);
+    assert.match(res.data.config.providers.anthropic.apiKey, /••••/);
+    assert.equal(res.data.config.providers.anthropic.apiKey.includes("test-1234"), false);
+    assert.equal(res.data.budget.ok, true);
+  } finally {
+    if (original) process.env.ANTHROPIC_API_KEY = original;
+    else delete process.env.ANTHROPIC_API_KEY;
+  }
+});
+
+test("Memory endpoints remember, list and forget", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  const saved = await invokeHandler(handler, { method: "POST", url: "/api/memory", body: { text: "yaad rakho: meri meeting kal 3 baje hai" } });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.data.remembered.length, 1);
+  const list = await invokeHandler(handler, { url: "/api/memory" });
+  assert.equal(list.data.memories.length, 1);
+  const del = await invokeHandler(handler, { method: "DELETE", url: "/api/memory", body: { query: "meeting" } });
+  assert.equal(del.data.deleted, 1);
+  assert.equal((await store.listMemories()).length, 0);
+});
+
+test("Chat falls back gracefully without a model", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
+  const res = await invokeHandler(handler, { method: "POST", url: "/api/chat/session", body: { message: "hello Jarvis" } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.modelUsed, false);
+  assert.match(res.data.reply, /configured nahi/i);
+  assert.ok(res.data.sessionId);
+});
+
+test("Agent endpoint: deterministic command bina model ke chalta hai, novel prompt 503", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
+
+  // Known command → deterministic fallback, kaam rukta nahi.
+  const known = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/agent",
+    body: { prompt: "DND chalu karo" }
+  });
+  assert.equal(known.status, 200);
+  assert.equal(known.data.ok, true);
+  assert.equal(known.data.planSource, "deterministic");
+  assert.equal(known.data.command.status, "completed");
+  assert.equal((await store.listCommands()).length, 1);
+
+  // Novel prompt + model band → deterministic fallback (notify intent) chalta hai,
+  // kaam rukta nahi. Model wapas aaye to planHybrid usi intent ko model ko deta hai.
+  const novel = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/agent",
+    body: { prompt: "do something novel xyz" }
+  });
+  assert.equal(novel.status, 200);
+  assert.equal(novel.data.planSource, "fallback");
+  assert.equal(novel.data.command.actions[0].type, "notify");
+  assert.equal((await store.listCommands()).length, 2);
+});
+
+test("Goals create deterministic milestones and proactive tick emits a nudge", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
+
+  const created = await invokeHandler(handler, { method: "POST", url: "/api/goals", body: { title: "UPSC prep", useModel: false } });
+  assert.equal(created.status, 200);
+  assert.ok(created.data.goal.milestones.length >= 2);
+
+  const candidates = await candidateNudges(store, new Date());
+  assert.equal(candidates.length, 1);
+  assert.match(candidates[0].text, /UPSC prep/);
+
+  const tick = await invokeHandler(handler, { method: "POST", url: "/api/proactive/tick" });
+  assert.equal(tick.status, 200);
+  assert.equal(tick.data.nudges, 1);
+  const nudges = await store.listNudges();
+  assert.equal(nudges.length, 1);
+  assert.equal(nudges[0].status, "delivered");
+});
+
+test("Skills registry lists built-ins, registers and guards unsafe URLs", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  assert.ok(listSkillManifests().length >= 7);
+  assert.equal(isSafePublicUrl("http://127.0.0.1/admin"), false);
+  assert.equal(isSafePublicUrl("https://example.com/hook"), true);
+
+  const list = await invokeHandler(handler, { url: "/api/skills" });
+  assert.equal(list.status, 200);
+  const reg = await invokeHandler(handler, { method: "POST", url: "/api/skills", body: { id: "my-hook", name: "My hook", kind: "webhook", url: "https://example.com" } });
+  assert.equal(reg.status, 200);
+  const run = await invokeHandler(handler, { method: "POST", url: "/api/skills/run", body: { skill: "http", arguments: { url: "http://localhost:3000/secret" } } });
+  assert.equal(run.status, 200);
+  assert.equal(run.data.ok, false);
+});
+
+test("Perception requires an image and a vision model", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
+  const noImage = await invokeHandler(handler, { method: "POST", url: "/api/perception/describe", body: { prompt: "x" } });
+  assert.equal(noImage.status, 400);
+  const noModel = await invokeHandler(handler, { method: "POST", url: "/api/perception/describe", body: { imageBase64: "AAAA" } });
+  assert.equal(noModel.status, 503);
+});
+
+test("Briefing endpoint returns deterministic facts without a model", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
+  const res = await invokeHandler(handler, { url: "/api/briefing?deviceId=sim-pixel-9" });
+  assert.equal(res.status, 200);
+  assert.match(res.data.text, /Battery:/);
+  assert.equal(res.data.modelUsed, false);
+});
+
+test("Jarvis X endpoints degrade gracefully when new Supabase tables are absent", async t => {
+  const http = await import("node:http");
+  const { SupabaseRestStore } = await import("../src/store.mjs");
+  const tables = {
+    jarvis_settings: [{ id: "default", confirm_sensitive_actions: true, timezone: "Asia/Kolkata", llm_config: { enabled: false } }],
+    jarvis_devices: [],
+    jarvis_commands: [],
+    jarvis_scheduled_tasks: [],
+    jarvis_event_rules: [],
+    jarvis_notifications: [],
+    jarvis_cloud_vault: [],
+    jarvis_logs: []
+  };
+  const server = http.createServer(async (req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    const table = u.pathname.replace(/^\/rest\/v1\//, "");
+    res.setHeader("Content-Type", "application/json");
+    if (!tables[table]) {
+      res.statusCode = 404;
+      return res.end(JSON.stringify({ message: "Table not found" }));
+    }
+    if (req.method === "GET") return res.end(JSON.stringify(tables[table]));
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+    const row = { created_at: new Date().toISOString(), ...body };
+    tables[table].push(row);
+    res.end(JSON.stringify([row]));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const store = new SupabaseRestStore(`http://127.0.0.1:${server.address().port}`, "mock-key");
+    const handler = createApiHandler(() => store);
+    const models = await invokeHandler(handler, { url: "/api/models" });
+    assert.equal(models.status, 200);
+    const memory = await invokeHandler(handler, { url: "/api/memory" });
+    assert.equal(memory.status, 200);
+    assert.deepEqual(memory.data.memories, []);
+    const goals = await invokeHandler(handler, { url: "/api/goals" });
+    assert.equal(goals.status, 200);
+    const skills = await invokeHandler(handler, { url: "/api/skills" });
+    assert.equal(skills.status, 200);
+    assert.ok(skills.data.skills.length >= 7);
+  } finally {
+    server.close();
+  }
+});

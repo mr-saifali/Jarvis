@@ -1,0 +1,376 @@
+/**
+ * JARVIS X — Tool registry.
+ * Model sirf in tools me se choose kar sakta hai; har tool ka schema, risk aur
+ * deterministic validator hai. Model kabhi bhi arbitrary action nahi bhej sakta.
+ */
+
+const bad = (message) => Object.assign(new Error(message), { status: 400 });
+const str = (v, max = 300) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const num = (v, min, max, fallback) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+};
+
+function base(type, label, fields = {}, requiresUnlock = false) {
+  return { type, label, requiresUnlock, ...fields };
+}
+
+const DEFINITIONS = {
+  set_dnd: {
+    description: "Turn Do Not Disturb on or off.",
+    parameters: { type: "object", properties: { enabled: { type: "boolean" } }, required: ["enabled"] },
+    risk: "safe",
+    idempotent: true,
+    build: (a) => base("set_dnd", `Do Not Disturb: ${a.enabled ? "on" : "off"}`, { enabled: Boolean(a.enabled) })
+  },
+  set_flashlight: {
+    description: "Turn the torch/flashlight on or off.",
+    parameters: { type: "object", properties: { enabled: { type: "boolean" } }, required: ["enabled"] },
+    risk: "safe",
+    idempotent: true,
+    build: (a) => base("set_flashlight", `Flashlight: ${a.enabled ? "on" : "off"}`, { enabled: Boolean(a.enabled) })
+  },
+  set_brightness: {
+    description: "Set screen brightness percentage (5-100).",
+    parameters: { type: "object", properties: { level: { type: "number", minimum: 5, maximum: 100 } }, required: ["level"] },
+    risk: "safe",
+    idempotent: true,
+    build: (a) => base("set_brightness", `Brightness: ${num(a.level, 5, 100, 50)}%`, { level: num(a.level, 5, 100, 50) })
+  },
+  set_volume: {
+    description: "Set media volume percentage (0-100) or mute/unmute/vibrate.",
+    parameters: {
+      type: "object",
+      properties: {
+        level: { type: "number", minimum: 0, maximum: 100 },
+        mode: { type: "string", enum: ["level", "mute", "unmute", "vibrate"] }
+      }
+    },
+    risk: "safe",
+    idempotent: true,
+    build: (a) => {
+      const mode = ["mute", "unmute", "vibrate"].includes(a.mode) ? a.mode : "level";
+      if (mode !== "level") return base("set_volume", `Volume: ${mode}`, { mode });
+      const level = num(a.level, 0, 100, 60);
+      return base("set_volume", `Volume: ${level}%`, { mode: "level", level });
+    }
+  },
+  media_control: {
+    description: "Control media playback.",
+    parameters: { type: "object", properties: { command: { type: "string", enum: ["play", "pause", "next", "previous"] } }, required: ["command"] },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => base("media_control", `Media: ${a.command}`, { command: a.command })
+  },
+  set_alarm: {
+    description: "Set an alarm at an absolute local time (HH:MM, 24h).",
+    parameters: {
+      type: "object",
+      properties: { time: { type: "string", pattern: "^([01]?\\d|2[0-3]):[0-5]\\d$" }, label: { type: "string" } },
+      required: ["time"]
+    },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => {
+      const time = str(a.time, 5);
+      if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(time)) throw bad("Alarm time must be HH:MM (24h).");
+      return base("set_alarm", `Alarm: ${time}`, { time, alarmLabel: str(a.label, 80) || "Jarvis Alarm" }, true);
+    }
+  },
+  set_timer: {
+    description: "Start a timer for a number of seconds.",
+    parameters: { type: "object", properties: { seconds: { type: "number", minimum: 1, maximum: 86400 }, label: { type: "string" } }, required: ["seconds"] },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => {
+      const seconds = num(a.seconds, 1, 86400, 60);
+      return base("set_timer", `Timer: ${seconds}s`, { seconds, timerLabel: str(a.label, 80) || "Jarvis Timer" }, true);
+    }
+  },
+  notify: {
+    description: "Show a local notification on the phone.",
+    parameters: { type: "object", properties: { message: { type: "string" }, title: { type: "string" } }, required: ["message"] },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => {
+      const message = str(a.message, 300);
+      if (!message) throw bad("notify needs a message.");
+      return base("notify", `Notify: ${message}`, { message, title: str(a.title, 80) || "J.A.R.V.I.S." });
+    }
+  },
+  speak_tts: {
+    description: "Speak text aloud with Jarvis voice.",
+    parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => {
+      const text = str(a.text, 500);
+      if (!text) throw bad("speak_tts needs text.");
+      return base("speak_tts", `Speak: ${text}`, { text });
+    }
+  },
+  copy_clipboard: {
+    description: "Copy text to the phone clipboard.",
+    parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    risk: "safe",
+    idempotent: true,
+    build: (a) => {
+      const text = str(a.text, 1000);
+      if (!text) throw bad("copy_clipboard needs text.");
+      return base("copy_clipboard", "Copy to clipboard", { text });
+    }
+  },
+  take_screenshot: {
+    description: "Take a screenshot.",
+    parameters: { type: "object", properties: {} },
+    risk: "safe",
+    idempotent: false,
+    build: () => base("take_screenshot", "Take screenshot")
+  },
+  ring_phone: {
+    description: "Ring the phone loudly to find it.",
+    parameters: { type: "object", properties: { message: { type: "string" } } },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => base("ring_phone", "Ring phone", { message: str(a.message, 200) || "Jarvis is locating your phone" })
+  },
+  set_battery_saver: {
+    description: "Turn battery saver on or off.",
+    parameters: { type: "object", properties: { enabled: { type: "boolean" } }, required: ["enabled"] },
+    risk: "safe",
+    idempotent: true,
+    build: (a) => base("set_battery_saver", `Battery saver: ${a.enabled ? "on" : "off"}`, { enabled: Boolean(a.enabled) })
+  },
+  open_settings: {
+    description: "Open a system settings screen (read-only; does not toggle anything).",
+    parameters: { type: "object", properties: { panel: { type: "string", enum: ["wifi", "bluetooth", "sound", "battery"] } }, required: ["panel"] },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => base("open_settings", `Open ${a.panel} settings`, { panel: a.panel }, true)
+  },
+  open_app: {
+    description: "Open an installed app by name.",
+    parameters: { type: "object", properties: { app: { type: "string" } }, required: ["app"] },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => {
+      const app = str(a.app, 80);
+      if (!app) throw bad("open_app needs an app name.");
+      return base("open_app", `Open ${app}`, { app }, true);
+    }
+  },
+  open_url: {
+    description: "Open a URL in the browser.",
+    parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => {
+      const url = str(a.url, 500);
+      if (!/^https?:\/\//i.test(url)) throw bad("open_url needs an http(s) URL.");
+      return base("open_url", `Open ${url}`, { url }, true);
+    }
+  },
+  navigate_maps: {
+    description: "Start Google Maps navigation to a destination.",
+    parameters: { type: "object", properties: { destination: { type: "string" } }, required: ["destination"] },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => {
+      const destination = str(a.destination, 200);
+      if (!destination) throw bad("navigate_maps needs a destination.");
+      return base("navigate_maps", `Navigate to ${destination}`, { destination }, true);
+    }
+  },
+  play_youtube: {
+    description: "Search YouTube for a query.",
+    parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => {
+      const query = str(a.query, 200);
+      if (!query) throw bad("play_youtube needs a query.");
+      return base("play_youtube", `YouTube: ${query}`, { query }, true);
+    }
+  },
+  ui_tap: {
+    description: "Tap a visible UI element by its label/text.",
+    parameters: { type: "object", properties: { target: { type: "string" } }, required: ["target"] },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => {
+      const target = str(a.target, 120);
+      if (!target) throw bad("ui_tap needs a target.");
+      return base("ui_tap", `Tap "${target}"`, { target }, true);
+    }
+  },
+  ui_scroll: {
+    description: "Scroll the current screen up or down.",
+    parameters: { type: "object", properties: { direction: { type: "string", enum: ["up", "down"] } }, required: ["direction"] },
+    risk: "safe",
+    idempotent: false,
+    build: (a) => base("ui_scroll", `Scroll ${a.direction}`, { direction: a.direction }, true)
+  },
+  open_quick_settings: {
+    description: "Open the quick settings shade.",
+    parameters: { type: "object", properties: {} },
+    risk: "safe",
+    idempotent: false,
+    build: () => base("open_quick_settings", "Open Quick Settings")
+  },
+  open_notifications: {
+    description: "Open the notifications shade.",
+    parameters: { type: "object", properties: {} },
+    risk: "safe",
+    idempotent: false,
+    build: () => base("open_notifications", "Open notifications")
+  },
+  navigate_home: {
+    description: "Press the Home button.",
+    parameters: { type: "object", properties: {} },
+    risk: "safe",
+    idempotent: false,
+    build: () => base("navigate_home", "Go home", {}, true)
+  },
+  navigate_back: {
+    description: "Press the Back button.",
+    parameters: { type: "object", properties: {} },
+    risk: "safe",
+    idempotent: false,
+    build: () => base("navigate_back", "Go back", {}, true)
+  },
+  lock_screen: {
+    description: "Lock the screen.",
+    parameters: { type: "object", properties: {} },
+    risk: "safe",
+    idempotent: true,
+    build: () => base("lock_screen", "Lock screen")
+  },
+  summarize_notifications: {
+    description: "Summarize unread notifications (cloud step).",
+    parameters: { type: "object", properties: {} },
+    risk: "safe",
+    idempotent: true,
+    build: () => base("summarize_notifications", "Summarize notifications")
+  },
+  save_to_vault: {
+    description: "Save a note to the Jarvis cloud vault.",
+    parameters: { type: "object", properties: { title: { type: "string" }, content: { type: "string" } }, required: ["title"] },
+    risk: "safe",
+    idempotent: true,
+    build: (a) => base("save_to_vault", `Save to vault: ${str(a.title, 120)}`, {
+      title: str(a.title, 120),
+      content: str(a.content, 2000),
+      destination: "Jarvis"
+    })
+  },
+  // --- sensitive: hamesha confirmation ---
+  send_message: {
+    description: "Send a chat message (WhatsApp/Telegram/etc.) to a contact. Requires approval.",
+    parameters: {
+      type: "object",
+      properties: { app: { type: "string" }, recipient: { type: "string" }, message: { type: "string" } },
+      required: ["recipient", "message"]
+    },
+    risk: "sensitive",
+    requiresConfirm: true,
+    idempotent: false,
+    build: (a) => {
+      const recipient = str(a.recipient, 120);
+      const message = str(a.message, 1000);
+      if (!recipient || !message) throw bad("send_message needs recipient and message.");
+      return base("send_message", `Message ${recipient}: ${message.slice(0, 60)}`, {
+        app: str(a.app, 60) || "WhatsApp",
+        recipient,
+        message
+      }, true);
+    }
+  },
+  send_sms: {
+    description: "Send an SMS. Requires approval.",
+    parameters: { type: "object", properties: { recipient: { type: "string" }, message: { type: "string" } }, required: ["recipient", "message"] },
+    risk: "sensitive",
+    requiresConfirm: true,
+    idempotent: false,
+    build: (a) => {
+      const recipient = str(a.recipient, 40);
+      const message = str(a.message, 500);
+      if (!recipient || !message) throw bad("send_sms needs recipient and message.");
+      return base("send_sms", `SMS ${recipient}: ${message.slice(0, 60)}`, { recipient, message });
+    }
+  },
+  make_call: {
+    description: "Place a phone call. Requires approval.",
+    parameters: { type: "object", properties: { recipient: { type: "string" } }, required: ["recipient"] },
+    risk: "sensitive",
+    requiresConfirm: true,
+    idempotent: false,
+    build: (a) => {
+      const recipient = str(a.recipient, 40);
+      if (!recipient) throw bad("make_call needs a recipient.");
+      return base("make_call", `Call ${recipient}`, { recipient });
+    }
+  },
+  reply_notification: {
+    description: "Reply to the latest notification from a sender. Requires approval.",
+    parameters: { type: "object", properties: { app: { type: "string" }, sender: { type: "string" }, message: { type: "string" } }, required: ["message"] },
+    risk: "sensitive",
+    requiresConfirm: true,
+    idempotent: false,
+    build: (a) => {
+      const message = str(a.message, 500);
+      if (!message) throw bad("reply_notification needs a message.");
+      return base("reply_notification", `Reply: ${message.slice(0, 60)}`, {
+        app: str(a.app, 60) || "WhatsApp",
+        sender: str(a.sender, 120) || "Sender",
+        message
+      });
+    }
+  }
+};
+
+export const TOOL_NAMES = Object.keys(DEFINITIONS);
+
+export function toolForModel() {
+  return Object.entries(DEFINITIONS).map(([name, def]) => ({
+    name,
+    description: def.description,
+    parameters: def.parameters
+  }));
+}
+
+export function isSensitiveTool(name) {
+  return DEFINITIONS[name]?.risk === "sensitive";
+}
+
+/** Model ke raw tool call ko deterministic action me badlo; invalid ho to 400. */
+export function validateToolCall(name, args = {}) {
+  const def = DEFINITIONS[name];
+  if (!def) throw bad(`Unknown tool "${name}".`);
+  if (args === null || typeof args !== "object" || Array.isArray(args)) throw bad(`Tool "${name}" needs an object of arguments.`);
+  const action = def.build(args);
+  action.risk = def.risk;
+  action.requiresConfirm = Boolean(def.requiresConfirm);
+  action.idempotent = Boolean(def.idempotent);
+  return action;
+}
+
+/** Poore plan ke actions validate karo; Unknown/invalid hatado. */
+export function validateActions(actions) {
+  if (!Array.isArray(actions)) throw bad("Plan actions must be an array.");
+  const out = [];
+  for (const item of actions.slice(0, 12)) {
+    if (!item || typeof item !== "object") continue;
+    try {
+      if (typeof item.tool === "string") {
+        out.push(validateToolCall(item.tool, item.arguments || {}));
+      } else if (typeof item.type === "string" && DEFINITIONS[item.type]) {
+        out.push(validateToolCall(item.type, item));
+      }
+    } catch {
+      // Unknown/invalid steps drop ho jaate hain; baaki plan safe rahta hai.
+    }
+  }
+  if (!out.length) throw bad("No usable actions in plan.");
+  return out;
+}

@@ -321,7 +321,7 @@ const TOOLS = [
 export class ToolRegistry {
   constructor(config = {}) {
     this.tools = new Map();
-    this.config = config;
+    this.config = config || {};
     this._loadTools();
   }
 

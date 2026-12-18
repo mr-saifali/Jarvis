@@ -335,6 +335,28 @@
           <summary>Safety Audit Log</summary>
           <div class="logs-box" id="agent-audit-log" style="margin-top:10px;"><div class="doc-sub">No audit entries yet.</div></div>
         </details>
+
+        <!-- Jarvis X: Goals -->
+        <div class="block-card">
+          <div class="block-title">Goals</div>
+          <form id="goal-form" class="inline-form" style="margin-top:0;">
+            <input type="text" id="goal-input" placeholder="Goal: UPSC prep…" aria-label="Goal" />
+            <button type="submit" class="btn btn-outline btn-sm">Add Goal</button>
+          </form>
+          <div id="goals-list" class="doc-list" style="margin-top:8px;"></div>
+        </div>
+
+        <!-- Jarvis X: Skills -->
+        <details class="block-card">
+          <summary>Skills</summary>
+          <div id="skills-list" class="doc-list" style="margin-top:8px;"></div>
+        </details>
+
+        <!-- Jarvis X: Traces -->
+        <details class="block-card">
+          <summary>Model Traces</summary>
+          <div id="traces-list" class="logs-box" style="margin-top:8px;max-height:160px;overflow:auto;"></div>
+        </details>
       </section>
 
       <!-- ═══ MODELS ═══ -->

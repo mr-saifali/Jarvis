@@ -50,6 +50,7 @@ FINAL: [summary of what was accomplished]
 export class AgentLoop {
   constructor(store, config = {}) {
     this.store = store;
+    config = config || {};
     this.config = {
       maxIterations: config.maxIterations || MAX_ITERATIONS,
       temperature: config.temperature || 0.3,
@@ -90,6 +91,22 @@ export class AgentLoop {
     const steps = [];
     let totalTokens = 0;
     let iteration = 0;
+
+    // Bina API key ke loop ko 10 baar fail hone mat do — turant saaf jawaab do.
+    let availableProviders = [];
+    try {
+      availableProviders = this.router.getAvailableProviders();
+    } catch { /* router bhi nahi bana */ }
+    if (availableProviders.length === 0) {
+      return {
+        success: false,
+        result: 'Koi LLM provider configured nahi hai — pehle API key daalo (Anthropic / OpenAI / OpenRouter / Gemini / Fable).',
+        steps: [{ iteration: 0, type: 'error', content: 'no_providers' }],
+        tokensUsed: 0,
+        executionId,
+        error: 'no_providers'
+      };
+    }
 
     // Safety check
     const safetyResult = this.safety.evaluate({
@@ -797,7 +814,11 @@ export class AgentLoop {
    */
   async _queueDeviceAction(action, deviceId) {
     try {
-      const targetDeviceId = deviceId && deviceId !== 'auto' ? deviceId : 'sim-pixel-9';
+      let targetDeviceId = deviceId && deviceId !== 'auto' ? deviceId : null;
+      if (!targetDeviceId) {
+        const devices = await this.store.listDevices();
+        targetDeviceId = devices[0]?.device_id || devices[0]?.id || 'sim-pixel-9';
+      }
 
       await this.store.createCommand({
         id: `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -842,7 +863,7 @@ let agentInstance = null;
 
 export function getAgent(store, config = null) {
   if (!agentInstance) {
-    agentInstance = new AgentLoop(store, config);
+    agentInstance = new AgentLoop(store, config || {});
   }
   return agentInstance;
 }

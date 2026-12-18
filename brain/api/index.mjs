@@ -8,13 +8,28 @@ import {
   approveCommand,
   cancelCommand,
   dispatchCommand,
+  dispatchAgentCommand,
   evaluateRules,
+  resolveTargetDevice,
   tickScheduler
 } from "../src/engine.mjs";
+import { assistantPlan } from "../src/assistant.mjs";
+import { planCommand } from "../src/planner.mjs";
+// Merged PR #13: multi-provider router, MemoryEngine, ContextBuilder, AgentLoop
 import { getRouter } from "../src/llm/provider-router.mjs";
 import { MemoryEngine, MEMORY_TYPES } from "../src/memory/memory-engine.mjs";
 import { ContextBuilder } from "../src/context/context-builder.mjs";
 import { getAgent, getToolRegistry, getSafetyGuard, SAFETY_LEVELS } from "../src/agent/index.mjs";
+// Jarvis X base: memory API, chat sessions, proactive, perception, skills, LLM facade
+import { remember, forget, memorySummary } from "../src/memory/index.mjs";
+import { chat } from "../src/chat/index.mjs";
+import { createGoal, tickProactive, dailyBriefing2 } from "../src/proactive/index.mjs";
+import { describeScreen, summarizeScreen } from "../src/perception/index.mjs";
+import { listSkillManifests, registerSkill, executeSkill } from "../src/skills/registry.mjs";
+import { maskedConfig, budgetStatus, llmConfig } from "../src/llm/index.mjs";
+
+// Deploy verification ke liye — /api/health (public) ye version dikhata hai.
+const BRAIN_VERSION = "1.1.0";
 
 const APK_DIRECT_URL =
   process.env.JARVIS_APK_URL ||
@@ -139,9 +154,12 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         return sendJson(res, 200, {
           ok: true,
           service: "jarvis-brain",
+          version: BRAIN_VERSION,
+          jarvisX: true,
           runtime: process.env.VERCEL ? "vercel" : "node",
           supabase: hasSupabase,
           storage: store.mode,
+          chat: "/api/chat/session",
           apkUrl: APK_DIRECT_URL,
           timestamp: new Date().toISOString()
         });
@@ -151,7 +169,8 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && req.headers.authorization === `Bearer ${process.env.CRON_SECRET}`;
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
-      if (deviceRoutes.has(pathname) ? !identity : !operator && !cron && !(identity && ["/api/notifications", "/api/command"].includes(pathname))) return denied();
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/chat", "/api/chat/session", "/api/perception/describe"];
+      if (deviceRoutes.has(pathname) ? !identity : !operator && !cron && !(identity && identityAllowed.includes(pathname))) return denied();
       // Full dashboard state
       if (method === "GET" && pathname === "/api/state") {
 
@@ -417,7 +436,146 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         return sendJson(res, 200, { ok: true, notification: notif, triggered });
       }
 
-      // === PHASE 1+2: LLM, Memory, Agent Routes ===
+      // ---------------- Jarvis X: agent ----------------
+      if (method === "POST" && pathname === "/api/agent") {
+        const body = await readBody(req);
+        const prompt = String(body.prompt || "").trim();
+        if (!prompt) return sendJson(res, 400, { ok: false, error: "prompt is required" });
+        const deviceId = identity || body.deviceId || "auto";
+        try {
+          // Deterministic plan hamesha backup ban ke rehta hai — model na ho to bhi kaam chalta hai.
+          let deterministic = null;
+          try {
+            const settings = await store.getSettings();
+            deterministic =
+              (await assistantPlan(store, settings, prompt, identity ? "device" : "user")) ||
+              (await planCommand(prompt, settings.llm_config));
+          } catch {
+            deterministic = null;
+          }
+          const result = await dispatchAgentCommand(store, {
+            prompt,
+            deviceId,
+            source: identity ? "device" : "user",
+            sessionId: body.sessionId || null,
+            deterministic
+          });
+          return sendJson(res, 200, { ok: true, ...result });
+        } catch (err) {
+          return sendJson(res, err.status === 400 ? 400 : 503, { ok: false, error: err.message });
+        }
+      }
+
+      // ---------------- Jarvis X: session chat (multi-turn + memory) ----------------
+      if (method === "POST" && pathname === "/api/chat/session") {
+        const body = await readBody(req);
+        const result = await chat(store, {
+          sessionId: body.sessionId || null,
+          message: body.message,
+          device: identity ? { id: identity } : null
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      // ---------------- Jarvis X: memory ----------------
+      if (method === "GET" && pathname === "/api/memory") {
+        const [memories, summary] = await Promise.all([store.listMemories(100), memorySummary(store)]);
+        return sendJson(res, 200, { ok: true, memories, summary });
+      }
+      if (method === "POST" && pathname === "/api/memory") {
+        const body = await readBody(req);
+        const text = String(body.text || "").trim();
+        if (!text) return sendJson(res, 400, { ok: false, error: "text is required" });
+        const result = await remember(store, { text, source: identity ? "device" : "user", deviceId: identity });
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+      if (method === "DELETE" && pathname === "/api/memory") {
+        const body = await readBody(req);
+        const result = await forget(store, {
+          id: body.id || urlObj.searchParams.get("id") || null,
+          query: body.query || urlObj.searchParams.get("q") || urlObj.searchParams.get("query") || null,
+          all: body.all === true || urlObj.searchParams.get("all") === "true"
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      // ---------------- Jarvis X: models / budget / traces ----------------
+      if (method === "GET" && pathname === "/api/models") {
+        const cfg = llmConfig();
+        const budget = await budgetStatus(store, cfg, new Date());
+        return sendJson(res, 200, { ok: true, config: maskedConfig(cfg), budget });
+      }
+      if (method === "GET" && pathname === "/api/traces") {
+        const traces = await store.listTraces(50);
+        return sendJson(res, 200, { ok: true, traces });
+      }
+
+      // ---------------- Jarvis X: goals / proactive ----------------
+      if (method === "GET" && pathname === "/api/goals") {
+        return sendJson(res, 200, { ok: true, goals: await store.listGoals() });
+      }
+      if (method === "POST" && pathname === "/api/goals") {
+        const body = await readBody(req);
+        const goal = await createGoal(store, {
+          title: body.title,
+          deviceId: body.deviceId || "auto",
+          useModel: body.useModel !== false
+        });
+        return sendJson(res, 200, { ok: true, goal });
+      }
+      const goalDeleteMatch = pathname.match(/^\/api\/goals\/([^/]+)$/);
+      if (method === "DELETE" && goalDeleteMatch) {
+        await store.deleteGoal(decodeURIComponent(goalDeleteMatch[1]));
+        return sendJson(res, 200, { ok: true });
+      }
+      if ((method === "GET" || method === "POST") && pathname === "/api/proactive/tick") {
+        const result = await tickProactive(store, new Date());
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+      if (method === "GET" && pathname === "/api/briefing") {
+        const device = await resolveTargetDevice(store, urlObj.searchParams.get("deviceId") || "auto");
+        const settings = await store.getSettings();
+        const result = await dailyBriefing2(store, device, settings, {
+          useModel: urlObj.searchParams.get("model") !== "0"
+        });
+        return sendJson(res, 200, { ok: true, ...result, device: device.id });
+      }
+
+      // ---------------- Jarvis X: skills ----------------
+      if (method === "GET" && pathname === "/api/skills") {
+        const installed = await store.listSkills();
+        return sendJson(res, 200, { ok: true, skills: listSkillManifests(), installed });
+      }
+      if (method === "POST" && pathname === "/api/skills") {
+        const body = await readBody(req);
+        const skill = await registerSkill(store, body);
+        return sendJson(res, 200, { ok: true, skill });
+      }
+      if (method === "POST" && pathname === "/api/skills/run") {
+        const body = await readBody(req);
+        const result = await executeSkill(store, { skill: body.skill, arguments: body.arguments || {} });
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      // ---------------- Jarvis X: perception ----------------
+      if (method === "POST" && pathname === "/api/perception/describe") {
+        const body = await readBody(req);
+        try {
+          const state = await describeScreen({
+            imageBase64: body.imageBase64 || null,
+            imageUrl: body.imageUrl || null,
+            prompt: body.prompt || "Describe this screen.",
+            store,
+            sessionId: identity
+          });
+          const summary = await summarizeScreen(state, { store, sessionId: identity });
+          return sendJson(res, 200, { ok: true, state, summary });
+        } catch (err) {
+          return sendJson(res, err.status === 400 ? 400 : 503, { ok: false, error: err.message });
+        }
+      }
+
+      // === PHASE 1+2 (merged PR #13): LLM, Memory, Agent Routes ===
 
       // Multi-model chat (unified interface)
       if (method === "POST" && pathname === "/api/llm/chat") {

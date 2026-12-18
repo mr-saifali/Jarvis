@@ -7,6 +7,11 @@ function esc(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt
 function fmtTime(iso) { if (!iso) return "--:--"; const d = new Date(iso); return isNaN(d) ? "--:--" : d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}); }
 function showToast(msg) { const el=$("#toast"); if(!el) return; el.textContent=msg; el.classList.remove("hidden"); clearTimeout(state.toastTimer); state.toastTimer=setTimeout(()=>el.classList.add("hidden"),3000); }
 
+function applySavedTheme() {
+  const saved = localStorage.getItem("jarvis-theme");
+  if (saved) document.documentElement.setAttribute("data-theme", saved);
+}
+
 let operatorToken = "";
 async function api(path, options = {}) {
   const res = await fetch(path, { ...options, headers: { "Content-Type":"application/json", Authorization:`Bearer ${operatorToken}`, ...(options.headers||{}) } });
@@ -221,6 +226,8 @@ async function loadMemory() {
 }
 
 /* ═══ AGENT ═══ */
+const chatState = { sessionId: null };
+
 async function loadAgent() {
   try {
     const tools=await api("/api/agent/tools");
@@ -233,7 +240,41 @@ async function loadAgent() {
     $("#agent-blocked-count").textContent=stats.byLevel?.blocked||0;
     const auditLog=safety.auditLog||[];
     $("#agent-audit-log").innerHTML=auditLog.length===0?`<div class="doc-sub">No audit entries yet.</div>`:auditLog.map(a=>`<div class="log-line"><span class="log-time">${fmtTime(a.timestamp)}</span><span class="log-src">[${esc(a.safetyLevel)}]</span><span>${esc(a.action)}: ${esc((a.prompt||"").slice(0,60))}</span></div>`).join("");
+    await refreshAgentPage();
   } catch(err) { $("#tool-grid").innerHTML=`<div class="doc-sub">Error: ${esc(err.message)}</div>`; }
+}
+
+async function refreshAgentPage() {
+  try {
+    const [goals, skills, traces] = await Promise.all([
+      api("/api/goals").catch(()=>({goals:[]})),
+      api("/api/skills").catch(()=>({skills:[]})),
+      api("/api/traces").catch(()=>({traces:[]}))
+    ]);
+    $("#goals-list").innerHTML = (goals.goals||[])
+      .map(g=>`<div class="doc-item"><div><strong>${esc(g.title)}</strong> · ${esc(g.status)}<br><span class="helper-text">${(g.milestones||[]).map(m=>esc(m.title)).join(" → ")}</span></div></div>`)
+      .join("") || `<div class="doc-sub">No goals yet.</div>`;
+    $("#skills-list").innerHTML = (skills.skills||[])
+      .map(s=>`<div class="doc-item"><div><strong>${esc(s.name)}</strong> <span class="helper-text">${esc(s.kind)} · ${esc(s.risk)}</span><br><span class="helper-text">${esc(s.description)}</span></div></div>`)
+      .join("") || `<div class="doc-sub">No skills registered.</div>`;
+    $("#traces-list").innerHTML = (traces.traces||[])
+      .slice(0,8)
+      .map(t=>`<div class="log-line"><span class="log-src">[${esc(t.route)}/${esc(t.task)}]</span><span>${esc(t.model||"no-model")} · ${t.input_tokens}in/${t.output_tokens}out · $${t.cost_usd}${t.error?" · "+esc(t.error):""}</span></div>`)
+      .join("") || `<div class="doc-sub">No model calls yet.</div>`;
+  } catch(err) { console.error("Agent page refresh failed:", err); }
+}
+
+async function sendJarvisXChat(message) {
+  const res = await api("/api/chat/session", {
+    method: "POST",
+    body: JSON.stringify({ sessionId: chatState.sessionId, message })
+  });
+  chatState.sessionId = res.sessionId;
+  const log = $("#chat-log");
+  if (log) {
+    log.innerHTML += `<div><strong>You:</strong> ${esc(message)}</div><div><strong>Jarvis:</strong> ${esc(res.reply)}</div>`;
+    log.scrollTop = log.scrollHeight;
+  }
 }
 
 async function runAgent(goal) {
@@ -361,6 +402,17 @@ function setupListeners() {
     } catch(err){ showToast(err.message); }
   });
 
+  // Jarvis X: Goal form
+  $("#goal-form")?.addEventListener("submit",async e=>{
+    e.preventDefault();
+    const value=$("#goal-input").value.trim();
+    if(!value) return;
+    try {
+      await api("/api/goals",{method:"POST",body:JSON.stringify({title:value,deviceId:state.selectedDeviceId})});
+      $("#goal-input").value=""; showToast("Goal added"); refreshAgentPage();
+    } catch(err){ showToast(err.message); }
+  });
+
   $("#agent-run-form").addEventListener("submit",e=>{ e.preventDefault(); const goal=$("#agent-goal-input").value.trim(); if(goal) runAgent(goal); });
   $("#btn-refresh-models").addEventListener("click",loadModels);
 
@@ -407,6 +459,8 @@ function setupListeners() {
     if(dr){ await api(`/api/rules/${encodeURIComponent(dr)}`,{method:"DELETE"}); return refreshState(); }
     const dm=e.target.getAttribute("data-del-mem");
     if(dm){ try{ await api(`/api/memory/delete?id=${encodeURIComponent(dm)}`,{method:"DELETE"}); showToast("Memory deleted"); loadMemory(); }catch(err){ showToast(err.message); } }
+    const forgetId=e.target.getAttribute("data-forget");
+    if(forgetId){ try{ await api("/api/memory",{method:"DELETE",body:JSON.stringify({id:forgetId})}); showToast("Forgotten"); refreshAgentPage(); }catch(err){ showToast(err.message); } }
   });
 
   $("#btn-sim-whatsapp").addEventListener("click",async()=>{ await api("/api/notifications",{method:"POST",body:JSON.stringify({deviceId:"sim-pixel-9",fromSimulator:true,app:"WhatsApp",sender:"Mom",text:"Beta, have you reached?"})}); showToast("Simulated WhatsApp"); refreshState(); });
@@ -423,6 +477,7 @@ function setupListeners() {
   } else micBtn.title="Speech API unavailable";
 }
 
+applySavedTheme();
 setupListeners();
 $("#operator-login").onsubmit=e=>{ e.preventDefault(); operatorToken=e.target.elements.secret.value; e.target.reset(); refreshState(); };
 refreshState();
