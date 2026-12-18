@@ -3,12 +3,17 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="description" content="J.A.R.V.I.S. — AI assistant with phone control, web browsing, and intelligent automation"/>
+  <meta name="theme-color" content="#0b0f14"/>
   <title>J.A.R.V.I.S.</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css"/>
 </head>
 <body>
+
+<!-- Skip Link (Accessibility) -->
+<a href="#main-content" class="skip-link">Skip to main content</a>
 
 <!-- ═══════════════════════════════════════════════════════
      BOOT SEQUENCE — Cinematic startup
@@ -65,11 +70,11 @@
     <form id="login-form" class="auth-form">
       <div class="auth-field">
         <label for="login-email">Email</label>
-        <input type="email" id="login-email" placeholder="you@example.com" required autocomplete="email"/>
+        <input type="email" id="login-email" placeholder="you@example.com" aria-label="Email" required autocomplete="email"/>
       </div>
       <div class="auth-field">
         <label for="login-password">Password</label>
-        <input type="password" id="login-password" placeholder="••••••••" required autocomplete="current-password"/>
+        <input type="password" id="login-password" placeholder="••••••••" aria-label="Password" required autocomplete="current-password"/>
       </div>
       <div class="auth-error hidden" id="login-error"></div>
       <button type="submit" class="btn btn-primary btn-full btn-lg" id="btn-login">Log In</button>
@@ -96,19 +101,19 @@
     <form id="signup-form" class="auth-form">
       <div class="auth-field">
         <label for="signup-name">Name</label>
-        <input type="text" id="signup-name" placeholder="Your name" required autocomplete="name"/>
+        <input type="text" id="signup-name" placeholder="Your name" aria-label="Name" required autocomplete="name"/>
       </div>
       <div class="auth-field">
         <label for="signup-email">Email</label>
-        <input type="email" id="signup-email" placeholder="you@example.com" required autocomplete="email"/>
+        <input type="email" id="signup-email" placeholder="you@example.com" aria-label="Email" required autocomplete="email"/>
       </div>
       <div class="auth-field">
         <label for="signup-password">Password</label>
-        <input type="password" id="signup-password" placeholder="Min 6 characters" required minlength="6" autocomplete="new-password"/>
+        <input type="password" id="signup-password" placeholder="Min 6 characters" aria-label="Password" required minlength="6" autocomplete="new-password"/>
       </div>
       <div class="auth-field">
         <label for="signup-confirm">Confirm Password</label>
-        <input type="password" id="signup-confirm" placeholder="Repeat password" required autocomplete="new-password"/>
+        <input type="password" id="signup-confirm" placeholder="Repeat password" aria-label="Confirm password" required autocomplete="new-password"/>
       </div>
       <div class="auth-error hidden" id="signup-error"></div>
       <button type="submit" class="btn btn-primary btn-full btn-lg" id="btn-signup">Create Account</button>
@@ -132,7 +137,7 @@
     <form id="operator-login" class="auth-form">
       <div class="auth-field">
         <label for="operator-token">Operator Token</label>
-        <input type="password" id="operator-token" name="secret" placeholder="Enter token" required autocomplete="off"/>
+        <input type="password" id="operator-token" name="secret" placeholder="Enter token" aria-label="Operator token" required autocomplete="off"/>
       </div>
       <div class="auth-error hidden" id="operator-error"></div>
       <button type="submit" class="btn btn-primary btn-full btn-lg">Initialize</button>
@@ -157,14 +162,14 @@
         <span class="hud-brand-text">J.A.R.V.I.S.</span>
       </div>
       <nav class="hud-nav" aria-label="Primary">
-        <button class="hud-nav-btn" data-page="home" title="Dashboard"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
-        <button class="hud-nav-btn active" data-page="chat" title="Chat (C)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
-        <button class="hud-nav-btn" data-page="control" title="Control (P)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></button>
-        <button class="hud-nav-btn" data-page="memory" title="Memory (M)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2a7 7 0 0 1 7 7c0 2.38-1.19 4.47-3 5.74V17a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-2.26C6.19 13.47 5 11.38 5 9a7 7 0 0 1 7-7z"/><line x1="9" y1="21" x2="15" y2="21"/></svg></button>
-        <button class="hud-nav-btn" data-page="agent" title="Agent (A)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></button>
-        <button class="hud-nav-btn" data-page="models" title="Models"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg></button>
+        <button class="hud-nav-btn" data-page="home" title="Dashboard" aria-label="Dashboard"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+        <button class="hud-nav-btn active" data-page="chat" title="Chat (C)" aria-label="Chat"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+        <button class="hud-nav-btn" data-page="control" title="Control (P)" aria-label="Control"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></button>
+        <button class="hud-nav-btn" data-page="memory" title="Memory (M)" aria-label="Memory"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2a7 7 0 0 1 7 7c0 2.38-1.19 4.47-3 5.74V17a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-2.26C6.19 13.47 5 11.38 5 9a7 7 0 0 1 7-7z"/><line x1="9" y1="21" x2="15" y2="21"/></svg></button>
+        <button class="hud-nav-btn" data-page="agent" title="Agent (A)" aria-label="Agent"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></button>
+        <button class="hud-nav-btn" data-page="models" title="Models" aria-label="Models"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg></button>
         <div class="hud-nav-divider"></div>
-        <button class="hud-nav-btn" id="btn-more" title="More (S)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
+        <button class="hud-nav-btn" id="btn-more" title="More (S)" aria-label="More menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
       </nav>
     </div>
     <div class="hud-center">
@@ -181,7 +186,7 @@
         <span id="hud-conn">Offline</span>
       </div>
       <div class="hud-device" id="hud-device">--</div>
-      <button class="hud-icon-btn" id="btn-settings" title="Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+      <button class="hud-icon-btn" id="btn-settings" title="Settings" aria-label="Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </div>
   </header>
 
@@ -301,7 +306,7 @@
               <option value="openai">GPT-4o</option>
               <option value="gemini">Gemini</option>
             </select>
-            <button class="hud-icon-btn" id="btn-clear-chat" title="Clear"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+            <button class="hud-icon-btn" id="btn-clear-chat" title="Clear" aria-label="Clear chat"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
           </div>
         </div>
         <div class="chat-body" id="chat-messages">
@@ -645,16 +650,16 @@
         <div class="panel-title">General</div>
         <form id="settings-form" class="stack-form">
           <label class="field-label">Timezone</label>
-          <input type="text" id="set-timezone" class="hud-input" placeholder="Asia/Kolkata"/>
+          <input type="text" id="set-timezone" class="hud-input" placeholder="Asia/Kolkata" aria-label="Timezone"/>
           <div class="divider"></div>
           <div class="panel-title" style="font-size:0.85rem">External LLM Planner</div>
           <label class="toggle-row"><input type="checkbox" id="set-llm-enabled"/><span class="toggle-track"></span><span>Enable External LLM</span></label>
           <label class="field-label">Chat Completions URL</label>
-          <input type="text" id="set-llm-url" class="hud-input" placeholder="https://api.openai.com/v1/chat/completions"/>
+          <input type="text" id="set-llm-url" class="hud-input" placeholder="https://api.openai.com/v1/chat/completions" aria-label="LLM URL"/>
           <label class="field-label">Model</label>
-          <input type="text" id="set-llm-model" class="hud-input" placeholder="gpt-4o-mini"/>
+          <input type="text" id="set-llm-model" class="hud-input" placeholder="gpt-4o-mini" aria-label="LLM model"/>
           <label class="field-label">API Key</label>
-          <input type="password" id="set-llm-key" class="hud-input" placeholder="sk-..."/>
+          <input type="password" />
           <button type="submit" class="btn btn-primary btn-sm">Save</button>
         </form>
       </div>

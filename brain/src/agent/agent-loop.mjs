@@ -599,7 +599,7 @@ export class AgentLoop {
     // Simple web search using DuckDuckGo API (no key required)
     try {
       const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(args.query)}&format=json&no_html=1&skip_disambig=1`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
       const data = await res.json();
 
       const results = [];
@@ -626,7 +626,7 @@ export class AgentLoop {
   async _toolFetchUrl(args) {
     try {
       const res = await fetch(args.url, {
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(5000),
         headers: { 'User-Agent': 'JarvisAgent/1.0' }
       });
 

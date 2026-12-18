@@ -155,45 +155,52 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
     intent = await llmDetectIntent(text);
   }
 
-  // Step 2: Execute if action
+  // Step 2+3: Execute action AND generate reply in parallel (for mixed intent)
   let actionResult = null;
   let actionSummary = "";
+  let reply = "";
 
-  if (intent.type === "action" || intent.type === "mixed") {
-    try {
-      // Dispatch the command — this actually executes on phone
-      actionResult = await dispatchCommand(store, {
+  const needsAction = intent.type === "action" || intent.type === "mixed";
+  const needsReply = intent.type === "question" || intent.type === "mixed" || intent.type === "unknown";
+
+  // Run action dispatch and chat generation in parallel
+  const promises = [];
+
+  if (needsAction) {
+    promises.push(
+      dispatchCommand(store, {
         prompt: text,
         deviceId,
         source: "user",
         skipApproval: false
-      });
-
-      actionSummary = actionResult.summary || actionResult.kind || "Action executed";
-    } catch (err) {
-      actionResult = { error: err.message };
-      actionSummary = `Action failed: ${err.message}`;
-    }
+      }).then(result => {
+        actionResult = result;
+        actionSummary = result.summary || result.kind || "Action executed";
+      }).catch(err => {
+        actionResult = { error: err.message };
+        actionSummary = `Action failed: ${err.message}`;
+      })
+    );
   }
 
-  // Step 3: Generate reply (for questions, mixed, or unknown)
-  let reply = "";
+  if (needsReply) {
+    promises.push(
+      import("./session.mjs").then(({ chat }) =>
+        chat(store, { sessionId, message: text, device })
+      ).then(chatResult => {
+        reply = chatResult.reply;
+        sessionId = chatResult.sessionId;
+      }).catch(() => {
+        reply = "Sorry, I couldn't process that.";
+      })
+    );
+  }
 
-  if (intent.type === "question" || intent.type === "mixed" || intent.type === "unknown") {
-    // Generate AI reply
-    const { chat } = await import("./session.mjs");
-    try {
-      const chatResult = await chat(store, {
-        sessionId,
-        message: text,
-        device
-      });
-      reply = chatResult.reply;
-      sessionId = chatResult.sessionId;
-    } catch (err) {
-      reply = "Sorry, I couldn't process that.";
-    }
-  } else if (intent.type === "action") {
+  // Wait for both to complete
+  await Promise.all(promises);
+
+  // Step 4: Build reply for pure action (no chat reply needed)
+  if (intent.type === "action" && !needsReply) {
     // For pure actions, give a confirmation reply
     if (actionResult && !actionResult.error) {
       reply = `✅ ${actionSummary}`;

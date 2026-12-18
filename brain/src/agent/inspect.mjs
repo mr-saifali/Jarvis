@@ -291,7 +291,7 @@ export async function inspectPage(url, options = {}) {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    const timeout = setTimeout(() => controller.abort(), 5000);
 
     const response = await fetch(url, {
       signal: controller.signal,
@@ -351,7 +351,7 @@ export async function inspectPage(url, options = {}) {
     return result;
   } catch (err) {
     if (err.name === "AbortError") {
-      return { ok: false, url, error: "Request timeout (15s)" };
+      return { ok: false, url, error: "Request timeout (5s)" };
     }
     return { ok: false, url, error: err.message };
   }

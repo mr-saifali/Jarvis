@@ -16,9 +16,10 @@ import { getRouter } from "../llm/provider-router.mjs";
 import { toolForModel, validateToolCall, isSensitiveTool } from "./tools.mjs";
 import { getSafetyGuard, SAFETY_LEVELS } from "./safety-guard.mjs";
 import { INSPECT_TOOLS, runInspectTool } from "./inspect.mjs";
+import { BROWSER_TOOLS, runBrowserTool } from "./browser-control.mjs";
 import { llmConfig } from "../llm/index.mjs";
 
-const MAX_ITERATIONS = 15;
+const MAX_ITERATIONS = 8;
 const MAX_TOOL_RESULTS = 5000; // chars per tool result
 
 const SYSTEM_PROMPT = `You are J.A.R.V.I.S., an autonomous AI agent with access to phone control tools AND web page inspection tools.
@@ -73,7 +74,12 @@ export async function executeWithToolCalling(store, {
     description: t.description,
     parameters: t.parameters
   }));
-  const tools = [...deviceTools, ...inspectToolSchemas];
+  const browserToolSchemas = BROWSER_TOOLS.map(t => ({
+    name: t.name,
+    description: t.description,
+    parameters: t.parameters
+  }));
+  const tools = [...deviceTools, ...inspectToolSchemas, ...browserToolSchemas];
   const safety = getSafetyGuard(store);
   const steps = [];
   let totalTokens = 0;
@@ -159,27 +165,61 @@ export async function executeWithToolCalling(store, {
       };
     }
 
-    // Process each tool call
-    for (const toolCall of toolCalls) {
-      const { name, arguments: args } = toolCall;
+    // Process tool calls — split into sensitive (serial) and independent (parallel)
+    const sensitiveCalls = [];
+    const independentCalls = [];
 
-      // Validate tool
-      let action;
-      try {
-        action = validateToolCall(name, args);
-      } catch (err) {
-        steps.push({ iteration, type: "error", content: `Invalid tool: ${err.message}` });
+    for (const toolCall of toolCalls) {
+      const { name } = toolCall;
+      if (isSensitiveTool(name)) {
+        sensitiveCalls.push(toolCall);
+      } else {
+        independentCalls.push(toolCall);
+      }
+    }
+
+    // Execute independent tools in parallel (big speed win)
+    if (independentCalls.length > 0) {
+      const results = await Promise.allSettled(
+        independentCalls.map(tc => executeTool(store, tc.name, tc.arguments || {}, { deviceId, source }))
+      );
+
+      for (let i = 0; i < independentCalls.length; i++) {
+        const tc = independentCalls[i];
+        const r = results[i];
+        const toolResult = r.status === "fulfilled"
+          ? r.value
+          : { success: false, error: r.reason?.message || "Unknown error" };
+
+        steps.push({
+          iteration,
+          type: "action",
+          tool: tc.name,
+          params: tc.arguments || {},
+          thought: result.content || ""
+        });
+        steps.push({
+          iteration,
+          type: "observation",
+          content: toolResult.success ? String(toolResult.result || "OK").slice(0, MAX_TOOL_RESULTS) : `Failed: ${toolResult.error}`
+        });
+
         messages.push({
           role: "tool",
-          tool_call_id: toolCall.id || `call_${iteration}`,
-          content: `Error: ${err.message}`
+          tool_call_id: tc.id || `call_${iteration}_${i}`,
+          content: toolResult.success
+            ? String(toolResult.result || "OK").slice(0, MAX_TOOL_RESULTS)
+            : `Error: ${toolResult.error}`
         });
-        continue;
       }
+    }
 
-      // Safety check for sensitive tools
-      const sensitive = isSensitiveTool(name);
-      if (sensitive && requireApproval) {
+    // Execute sensitive tools serially (need approval ordering)
+    for (const toolCall of sensitiveCalls) {
+      const { name, arguments: args } = toolCall;
+
+      // Safety check
+      if (requireApproval) {
         steps.push({ iteration, type: "thought", content: `Sensitive tool "${name}" requires approval` });
         await safety.audit({
           action: "agent_sensitive_tool_blocked",
@@ -198,7 +238,6 @@ export async function executeWithToolCalling(store, {
         continue;
       }
 
-      // Execute tool
       steps.push({
         iteration,
         type: "action",
@@ -215,29 +254,16 @@ export async function executeWithToolCalling(store, {
         content: toolResult.success ? String(toolResult.result || "OK").slice(0, MAX_TOOL_RESULTS) : `Failed: ${toolResult.error}`
       });
 
-      // Audit sensitive actions
-      if (sensitive) {
-        await safety.audit({
-          action: `agent_tool_${name}`,
-          prompt: goal,
-          source,
-          deviceId,
-          result: toolResult.success ? "executed" : `failed: ${toolResult.error}`,
-          safetyLevel: SAFETY_LEVELS.APPROVAL,
-          safetyReason: `Sensitive tool: ${name}`
-        });
-      }
-
-      // Send result back to LLM
-      messages.push({
-        role: "assistant",
-        content: result.content || "",
-        tool_calls: toolCalls.map(tc => ({
-          id: tc.id || `call_${iteration}`,
-          type: "function",
-          function: { name: tc.name, arguments: JSON.stringify(tc.arguments || {}) }
-        }))
+      await safety.audit({
+        action: `agent_tool_${name}`,
+        prompt: goal,
+        source,
+        deviceId,
+        result: toolResult.success ? "executed" : `failed: ${toolResult.error}`,
+        safetyLevel: SAFETY_LEVELS.APPROVAL,
+        safetyReason: `Sensitive tool: ${name}`
       });
+
       messages.push({
         role: "tool",
         tool_call_id: toolCall.id || `call_${iteration}`,
@@ -279,10 +305,20 @@ export async function executeWithToolCalling(store, {
  */
 async function executeTool(store, toolName, args, context) {
   try {
-    // Check if it's an inspect tool first
+    // Check if it's an inspect tool
     const inspectTool = INSPECT_TOOLS.find(t => t.name === toolName);
     if (inspectTool) {
       const result = await runInspectTool(toolName, args);
+      return {
+        success: result.ok !== false,
+        result: JSON.stringify(result).substring(0, 2000)
+      };
+    }
+
+    // Check if it's a browser tool
+    const browserTool = BROWSER_TOOLS.find(t => t.name === toolName);
+    if (browserTool) {
+      const result = await runBrowserTool(store, toolName, args, context);
       return {
         success: result.ok !== false,
         result: JSON.stringify(result).substring(0, 2000)
@@ -373,12 +409,14 @@ export function listAgentTools() {
   const deviceTools = toolForModel();
   const allTools = [
     ...deviceTools.map(t => ({ ...t, sensitive: isSensitiveTool(t.name), category: "device" })),
-    ...INSPECT_TOOLS.map(t => ({ ...t, sensitive: false, category: "inspect" }))
+    ...INSPECT_TOOLS.map(t => ({ ...t, sensitive: false, category: "inspect" })),
+    ...BROWSER_TOOLS.map(t => ({ ...t, sensitive: t.name.includes("bookmark") || t.name.includes("history"), category: "browser" }))
   ];
   return {
     total: allTools.length,
     deviceTools: deviceTools.length,
     inspectTools: INSPECT_TOOLS.length,
+    browserTools: BROWSER_TOOLS.length,
     tools: allTools.map(t => ({
       name: t.name,
       description: t.description,

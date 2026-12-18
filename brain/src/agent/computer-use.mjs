@@ -41,7 +41,7 @@ export async function youtubeAgent(store, { query, deviceId = "auto" }) {
   addStep("observation", openResult.success ? "YouTube search page opened" : `Failed: ${openResult.error}`);
 
   // Wait for page to load
-  await sleep(2000);
+  await sleep(300);
 
   // Step 2: Screenshot le
   addStep("action", "Taking screenshot to see search results", { tool: "take_screenshot" });
@@ -71,7 +71,7 @@ export async function youtubeAgent(store, { query, deviceId = "auto" }) {
   if (videoElements.length === 0) {
     addStep("observation", "No video results visible — scrolling down");
     await executePhoneAction(store, { type: "ui_scroll", direction: "down", deviceId });
-    await sleep(1000);
+    await sleep(200);
     // Retry with new screenshot
     const screenshot2 = await takeScreenshot(store, deviceId);
     if (screenshot2) {
@@ -83,7 +83,7 @@ export async function youtubeAgent(store, { query, deviceId = "auto" }) {
           addStep("thought", `Found video: "${best.label}" — tapping to play`);
           await executePhoneAction(store, { type: "ui_tap", target: best.label, deviceId });
           addStep("action", `Tapped: "${best.label}"`, { tool: "ui_tap", params: { target: best.label } });
-          await sleep(1500);
+          await sleep(300);
           addStep("final", `Playing: ${best.label}`);
           return { success: true, steps, video: best.label };
         }
@@ -100,7 +100,7 @@ export async function youtubeAgent(store, { query, deviceId = "auto" }) {
   await executePhoneAction(store, { type: "ui_tap", target: bestVideo.label, deviceId });
   addStep("action", `Tapped: "${bestVideo.label}"`, { tool: "ui_tap", params: { target: bestVideo.label } });
 
-  await sleep(2000);
+  await sleep(300);
 
   // Step 6: Verify play ho raha hai
   const verifyShot = await takeScreenshot(store, deviceId);
@@ -203,7 +203,7 @@ export async function computerUseAgent(store, { goal, deviceId = "auto" }) {
     addStep("observation", result.success ? "Action executed" : `Failed: ${result.error}`);
 
     // Wait for screen to update
-    await sleep(1500);
+    await sleep(300);
   }
 
   addStep("final", `Stopped after ${iteration} iterations`);
@@ -360,7 +360,7 @@ async function takeScreenshot(store, deviceId) {
       source: "computer_use"
     });
     // Wait for screenshot to be captured
-    await sleep(1500);
+    await sleep(300);
     // In real implementation, screenshot would come back via device heartbeat
     // For now, return a placeholder that triggers vision
     return "placeholder_screenshot";
