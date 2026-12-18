@@ -372,17 +372,23 @@ tumhari memory** — wahi moat hai jo Meta ki cloud-VM agent nahi de sakta.
 - **Phase 1:** `brain/src/memory/` — remember/recall/forget + context builder, dedupe,
   profiles. `jarvis_memories`, `jarvis_profiles`.
 - **Phase 2:** `brain/src/agent/` — 30+ tool schemas, deterministic validator, model planner
-  (memory + phone state inject), hybrid fast-path, approval gate, `/api/agent`.
+  (memory + phone state inject), hybrid fast-path, approval gate, **verify** step
+  (`brain/src/agent/verify.mjs` — execute ke baad telemetry se asar confirm hota hai),
+  `/api/agent`.
 - **Phase 4 (base):** `brain/src/proactive/` — goals + milestones, nudge budget/delivery,
   briefing 2.0. `/api/goals`, `/api/proactive/tick`, `/api/briefing`.
 - **Phase 3 (base):** `brain/src/perception/` — screenshot → structured screen state + summary.
   `/api/perception/describe`. (Android capture hook agla step.)
 - **Phase 5 (base):** `brain/src/skills/` — manifests + SSRF-guarded webhook executor.
   `/api/skills`, `/api/skills/run`. (OAuth connectors agla step.)
-- **Chat:** `brain/src/chat/` — multi-turn sessions + memory context. `/api/chat`.
+- **Chat:** `brain/src/chat/` — multi-turn sessions + memory context. `/api/chat/session`.
+- **PR #13 merge:** `ProviderRouter` + 5 providers, `MemoryEngine` (pgvector), `ContextBuilder`,
+  `AgentLoop`, `ToolRegistry`, `SafetyGuard` — sab coexist karte hain, route collision
+  `/api/chat` → `/api/chat/session` se solve.
 - **Dashboard:** nav → **Jarvis X** page (chat, memory, model/budget, traces, goals, skills).
 - **Schema:** `supabase/schema.sql` me 7 naye tables + settings columns.
-- **Tests:** `brain/test/{llm,memory,agent,jarvisx}.test.mjs` — 48/48 pass.
+- **Tests:** `brain/test/{llm,memory,agent,verify,jarvisx}.test.mjs` — 53/53 pass
+  (verify: plan → validate → execute → verify → ack + provider-outage fallback).
 
 **Agla qadam (jab keys confirm hon):** asli model calls + Supabase pgvector embeddings,
 Android screenshot/voice hooks, aur OAuth connectors (§6 ke Phase 3/5/6).

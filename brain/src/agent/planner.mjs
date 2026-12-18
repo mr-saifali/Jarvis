@@ -110,7 +110,7 @@ export async function planWithModel(store, { prompt, device = null, task = null,
  * Hybrid: deterministic fast path first, model only for novel/compound/fallback-intent.
  * @returns {{plan:object, source:'deterministic'|'model'|'fallback', error?:string}}
  */
-export async function planHybrid(store, { prompt, device = null, deterministic = null, allowModel = true }) {
+export async function planHybrid(store, { prompt, device = null, deterministic = null, allowModel = true, planner = null }) {
   const isFallbackIntent = (plan) =>
     plan?.kind === "command" &&
     Array.isArray(plan.actions) &&
@@ -127,8 +127,12 @@ export async function planHybrid(store, { prompt, device = null, deterministic =
   }
 
   try {
-    const plan = await planWithModel(store, { prompt, device });
-    return { plan, source: "model" };
+    const raw = planner
+      ? await planner(store, { prompt, device })
+      : await planWithModel(store, { prompt, device });
+    // Defense in depth: model/injected planner ka plan bhi validator se guzarta hai.
+    // (planWithModel pehle se validate karta hai — validatePlan idempotent hai.)
+    return { plan: validatePlan(raw, prompt), source: "model" };
   } catch (err) {
     if (deterministic) return { plan: deterministic, source: "fallback", error: err.message };
     throw err;
