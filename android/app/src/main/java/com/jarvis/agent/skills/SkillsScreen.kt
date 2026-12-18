@@ -5,6 +5,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -172,8 +176,7 @@ fun SkillsScreen(config: JarvisConfig) {
                         OutlinedButton(
                             onClick = { selectedSkill = null; skillInput = ""; skillResult = "" },
                             modifier = Modifier.clip(RoundedCornerShape(24.dp)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MutedSlate),
-                            border = ButtonDefaults.outlinedButtonBorder.copy?.let { null }
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MutedSlate)
                         ) {
                             Text("CLOSE", fontSize = 12.sp)
                         }
