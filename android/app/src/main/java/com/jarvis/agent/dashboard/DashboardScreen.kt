@@ -6,9 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -25,7 +22,6 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.agent.data.JarvisApiClient
 import com.jarvis.agent.data.JarvisConfig
 import kotlinx.coroutines.launch
-
 private val VoidBlack = Color(0xFF030508)
 private val GlassSurface = Color(0xB00B111A)
 private val GlassBorder = Color(0x2900E5FF)
@@ -34,7 +30,6 @@ private val TitaniumGold = Color(0xFFF5C451)
 private val IceWhite = Color(0xFFF2F8FF)
 private val MutedSlate = Color(0xFF6C8198)
 private val SuccessNeon = Color(0xFF00FF88)
-
 data class Tool(
     val name: String,
     val icon: String,
@@ -42,7 +37,6 @@ data class Tool(
     val desc: String,
     val risk: String = "safe"
 )
-
 val deviceTools = listOf(
     Tool("set_flashlight", "🔦", "DEVICE", "Torch on/off", "safe"),
     Tool("set_brightness", "☀️", "DEVICE", "Screen brightness 5-100%", "safe"),
@@ -75,8 +69,6 @@ val deviceTools = listOf(
     Tool("send_sms", "📩", "DEVICE", "Send SMS", "sensitive"),
     Tool("make_call", "📞", "DEVICE", "Make phone call", "sensitive"),
     Tool("reply_notification", "↩️", "DEVICE", "Reply to notification", "sensitive")
-)
-
 val inspectTools = listOf(
     Tool("inspect_page", "🔎", "INSPECT", "Extract page content"),
     Tool("get_page_links", "🔗", "INSPECT", "Extract all links"),
@@ -86,8 +78,6 @@ val inspectTools = listOf(
     Tool("get_page_forms", "✏️", "INSPECT", "Extract forms"),
     Tool("get_page_meta", "🏷️", "INSPECT", "Page metadata"),
     Tool("compare_pages", "⚖️", "INSPECT", "Compare two pages")
-)
-
 val browserTools = listOf(
     Tool("resolve_url", "🔗", "BROWSER", "Resolve URL"),
     Tool("open_url", "🌐", "BROWSER", "Open webpage"),
@@ -101,8 +91,6 @@ val browserTools = listOf(
     Tool("get_history", "🕐", "BROWSER", "Get history"),
     Tool("new_tab", "➕", "BROWSER", "New tab"),
     Tool("close_tab", "❌", "BROWSER", "Close tab")
-)
-
 val utilitySkills = listOf(
     Tool("get_weather", "🌤️", "UTILITY", "Weather forecast"),
     Tool("get_news", "📰", "UTILITY", "Latest news"),
@@ -115,8 +103,6 @@ val utilitySkills = listOf(
     Tool("get_joke", "😂", "UTILITY", "Jokes"),
     Tool("get_fact", "🧠", "UTILITY", "Fun facts"),
     Tool("convert_currency", "💱", "UTILITY", "Currency conversion")
-)
-
 val aiSkills = listOf(
     Tool("run_code", "💻", "AI", "Run code"),
     Tool("sentiment", "💭", "AI", "Sentiment analysis"),
@@ -127,8 +113,6 @@ val aiSkills = listOf(
     Tool("find_emoji", "😀", "AI", "Find emoji"),
     Tool("lorem_ipsum", "📄", "AI", "Lorem ipsum"),
     Tool("calculate_hours", "⏰", "AI", "Calculate hours")
-)
-
 val phoneSkills = listOf(
     Tool("screen_ocr", "👁️", "PHONE", "Screen OCR"),
     Tool("create_reminder", "⏰", "PHONE", "Create reminder"),
@@ -136,8 +120,6 @@ val phoneSkills = listOf(
     Tool("battery_tips", "🔋", "PHONE", "Battery tips"),
     Tool("focus_mode", "🎯", "PHONE", "Focus mode"),
     Tool("organize_files", "📁", "PHONE", "Organize files")
-)
-
 val productivitySkills = listOf(
     Tool("create_email", "📧", "PROD", "Create email"),
     Tool("plan_day", "📅", "PROD", "Plan your day"),
@@ -147,17 +129,12 @@ val productivitySkills = listOf(
     Tool("find_recipe", "🍳", "PROD", "Find recipe"),
     Tool("generate_invoice", "🧾", "PROD", "Generate invoice"),
     Tool("plan_trip", "✈️", "PROD", "Plan trip")
-)
-
 val webSkills = listOf(
     Tool("web_search", "🔍", "WEB", "Web search"),
     Tool("read_page", "📖", "WEB", "Read page"),
     Tool("summarize", "📝", "WEB", "Summarize content"),
     Tool("shorten_url", "🔗", "WEB", "Shorten URL")
-)
-
 val allTools = deviceTools + inspectTools + browserTools + utilitySkills + aiSkills + phoneSkills + productivitySkills + webSkills
-
 @Composable
 fun DashboardScreen(config: JarvisConfig) {
     val scope = rememberCoroutineScope()
@@ -165,11 +142,9 @@ fun DashboardScreen(config: JarvisConfig) {
     var toolCount by remember { mutableStateOf("...") }
     var selectedCategory by remember { mutableStateOf("ALL") }
     var expandedTool by remember { mutableStateOf<String?>(null) }
-
     val categories = listOf("ALL", "DEVICE", "INSPECT", "BROWSER", "UTILITY", "AI", "PHONE", "PROD", "WEB")
     val filteredTools = if (selectedCategory == "ALL") allTools
         else allTools.filter { it.category == selectedCategory }
-
     LaunchedEffect(Unit) {
         scope.launch {
             try {
@@ -178,11 +153,9 @@ fun DashboardScreen(config: JarvisConfig) {
                 toolCount = "${allTools.size}"
             } catch (e: Exception) {
                 agentStatus = "OFFLINE"
-                toolCount = "${allTools.size}"
             }
         }
     }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -208,21 +181,12 @@ fun DashboardScreen(config: JarvisConfig) {
                 ) {
                     Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (agentStatus == "ONLINE") SuccessNeon else Color(0xFFFF4D6A)))
                     Text(agentStatus, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = if (agentStatus == "ONLINE") SuccessNeon else Color(0xFFFF8FA0))
-                }
-            }
-        }
-
         // QUICK STATS
-        item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatCard("TOOLS", toolCount, ArcCyan, Modifier.weight(1f))
                 StatCard("SKILLS", "${utilitySkills.size + aiSkills.size + phoneSkills.size + productivitySkills.size + webSkills.size}", TitaniumGold, Modifier.weight(1f))
                 StatCard("CATEGORIES", "8", SuccessNeon, Modifier.weight(1f))
-            }
-        }
-
         // CATEGORY FILTER
-        item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 categories.forEach { cat ->
                     val isSelected = selectedCategory == cat
@@ -236,30 +200,16 @@ fun DashboardScreen(config: JarvisConfig) {
                     ) {
                         Text(cat, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = if (isSelected) ArcCyan else MutedSlate)
                     }
-                }
-            }
-        }
-
         // TOOLS COUNT
-        item {
             Text("CAPABILITIES // ${filteredTools.size} TOOLS", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = MutedSlate)
-        }
-
         // TOOL GRID
         items(filteredTools.chunked(2)) { rowItems ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowItems.forEach { tool ->
                     ToolCard(tool, Modifier.weight(1f), expanded = expandedTool == tool.name, onClick = {
                         expandedTool = if (expandedTool == tool.name) null else tool.name
                     })
-                }
                 if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
-            }
-        }
-    }
 }
-
-@Composable
 fun ToolCard(tool: Tool, modifier: Modifier = Modifier, expanded: Boolean = false, onClick: () -> Unit = {}) {
     Column(
         modifier = modifier
@@ -270,13 +220,11 @@ fun ToolCard(tool: Tool, modifier: Modifier = Modifier, expanded: Boolean = fals
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(tool.icon, fontSize = 20.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (tool.risk == "sensitive") {
                     Text("⚠️", fontSize = 10.sp)
-                }
                 Text(
                     tool.category,
                     fontFamily = FontFamily.Monospace,
@@ -293,7 +241,6 @@ fun ToolCard(tool: Tool, modifier: Modifier = Modifier, expanded: Boolean = fals
                         "WEB" -> Color(0xFF4DFFAA)
                         else -> MutedSlate
                     },
-                    modifier = Modifier
                         .background(
                             when (tool.category) {
                                 "DEVICE" -> ArcCyan.copy(alpha = 0.1f)
@@ -310,29 +257,13 @@ fun ToolCard(tool: Tool, modifier: Modifier = Modifier, expanded: Boolean = fals
                         )
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
-            }
-        }
         Text(tool.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IceWhite, fontFamily = FontFamily.Monospace, maxLines = 1)
         Text(tool.desc, fontSize = 9.sp, color = MutedSlate, maxLines = if (expanded) 5 else 2, lineHeight = 12.sp)
         if (expanded) {
             Text("RISK: ${tool.risk.uppercase()}", fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.sp, color = if (tool.risk == "sensitive") TitaniumGold else SuccessNeon)
-        }
-    }
-}
-
-@Composable
 fun StatCard(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .shadow(4.dp, RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
-            .background(GlassSurface)
             .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-            .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
         Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = color)
         Text(label, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = MutedSlate)
-    }
-}

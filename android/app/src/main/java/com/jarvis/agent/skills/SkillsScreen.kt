@@ -6,9 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,7 +26,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-
 private val VoidBlack = Color(0xFF030508)
 private val GlassSurface = Color(0xB00B111A)
 private val GlassBorder = Color(0x2900E5FF)
@@ -38,14 +34,12 @@ private val TitaniumGold = Color(0xFFF5C451)
 private val IceWhite = Color(0xFFF2F8FF)
 private val MutedSlate = Color(0xFF6C8198)
 private val SuccessNeon = Color(0xFF00FF88)
-
 data class Skill(
     val name: String,
     val description: String,
     val category: String,
     val type: String = "utility"
 )
-
 @Composable
 fun SkillsScreen(config: JarvisConfig) {
     val scope = rememberCoroutineScope()
@@ -55,7 +49,6 @@ fun SkillsScreen(config: JarvisConfig) {
     var skillInput by remember { mutableStateOf("") }
     var skillResult by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
-
     // Load skills
     LaunchedEffect(Unit) {
         isLoading = true
@@ -70,11 +63,9 @@ fun SkillsScreen(config: JarvisConfig) {
             }
         }
     }
-
     val categories = listOf("ALL", "UTILITY", "PHONE", "WEB", "AI", "PRODUCTIVITY")
     val filteredSkills = if (selectedCategory == "ALL") skills
         else skills.filter { it.category.equals(selectedCategory, ignoreCase = true) }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -96,12 +87,7 @@ fun SkillsScreen(config: JarvisConfig) {
                 }
                 if (isLoading) {
                     CircularProgressIndicator(color = SuccessNeon, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                }
-            }
-        }
-
         // CATEGORY FILTER
-        item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 categories.forEach { cat ->
                     val isSelected = selectedCategory == cat
@@ -114,11 +100,6 @@ fun SkillsScreen(config: JarvisConfig) {
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(cat, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = if (isSelected) SuccessNeon else MutedSlate)
-                    }
-                }
-            }
-        }
-
         // SKILL DETAIL (if selected)
         selectedSkill?.let { skill ->
             item {
@@ -138,7 +119,6 @@ fun SkillsScreen(config: JarvisConfig) {
                             Text(skill.name.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 1.5.sp, color = SuccessNeon, fontWeight = FontWeight.Bold)
                             Text(skill.description, fontSize = 12.sp, color = MutedSlate)
                         }
-                    }
                     OutlinedTextField(
                         value = skillInput,
                         onValueChange = { skillInput = it },
@@ -172,26 +152,15 @@ fun SkillsScreen(config: JarvisConfig) {
                             shape = RoundedCornerShape(24.dp)
                         ) {
                             Text(if (isLoading) "RUNNING..." else "RUN SKILL", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                        }
                         OutlinedButton(
                             onClick = { selectedSkill = null; skillInput = ""; skillResult = "" },
                             modifier = Modifier.clip(RoundedCornerShape(24.dp)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MutedSlate)
-                        ) {
                             Text("CLOSE", fontSize = 12.sp)
-                        }
-                    }
                     if (skillResult.isNotEmpty()) {
                         Box(
                             modifier = Modifier.fillMaxWidth().background(VoidBlack.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(12.dp)
-                        ) {
                             Text(skillResult, fontSize = 12.sp, color = SuccessNeon, fontFamily = FontFamily.Monospace, lineHeight = 18.sp)
-                        }
-                    }
-                }
-            }
-        }
-
         // SKILLS LIST
         items(filteredSkills.chunked(2)) { rowItems ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -201,14 +170,8 @@ fun SkillsScreen(config: JarvisConfig) {
                         skillInput = ""
                         skillResult = ""
                     })
-                }
                 if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
-            }
-        }
-    }
 }
-
-@Composable
 fun SkillCard(skill: Skill, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val catColor = when (skill.category.uppercase()) {
         "UTILITY" -> Color(0xFFFF8C5A)
@@ -217,7 +180,6 @@ fun SkillCard(skill: Skill, modifier: Modifier = Modifier, onClick: () -> Unit) 
         "AI" -> Color(0xFFB84DFF)
         "PRODUCTIVITY" -> Color(0xFFFF4DAA)
         else -> ArcCyan
-    }
     Column(
         modifier = modifier
             .shadow(4.dp, RoundedCornerShape(14.dp))
@@ -227,7 +189,6 @@ fun SkillCard(skill: Skill, modifier: Modifier = Modifier, onClick: () -> Unit) 
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -242,12 +203,8 @@ fun SkillCard(skill: Skill, modifier: Modifier = Modifier, onClick: () -> Unit) 
                 color = catColor,
                 modifier = Modifier.background(catColor.copy(alpha = 0.1f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp)
             )
-        }
         Text(skill.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = IceWhite, fontFamily = FontFamily.Monospace, maxLines = 1)
         Text(skill.description, fontSize = 9.sp, color = MutedSlate, maxLines = 2, lineHeight = 12.sp)
-    }
-}
-
 private fun fetchSkills(config: JarvisConfig): List<Skill> {
     val base = config.brainUrl.trimEnd('/')
     val url = URL("$base/api/utility/skills")
@@ -256,7 +213,6 @@ private fun fetchSkills(config: JarvisConfig): List<Skill> {
         connectTimeout = 10000
         readTimeout = 15000
         setRequestProperty("X-Jarvis-Token", config.pairingToken)
-    }
     try {
         val text = conn.inputStream.bufferedReader().use { it.readText() }
         val json = JSONObject(text)
@@ -272,26 +228,16 @@ private fun fetchSkills(config: JarvisConfig): List<Skill> {
                     category = cat.uppercase(),
                     type = s.optString("type", "utility")
                 ))
-            }
-        }
         return list
     } finally {
         conn.disconnect()
-    }
-}
-
 private fun runSkill(config: JarvisConfig, skillName: String, input: String): String {
-    val base = config.brainUrl.trimEnd('/')
     val url = URL("$base/api/utility/run")
-    val conn = (url.openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 15000
         readTimeout = 20000
         doOutput = true
         setRequestProperty("Content-Type", "application/json")
-        setRequestProperty("X-Jarvis-Token", config.pairingToken)
-    }
-    try {
         val body = JSONObject().put("skill", skillName).put("input", input).put("params", JSONObject().put("text", input).put("query", input))
         conn.outputStream.use { it.write(body.toString().toByteArray()) }
         val code = conn.responseCode
@@ -299,18 +245,11 @@ private fun runSkill(config: JarvisConfig, skillName: String, input: String): St
             conn.inputStream.bufferedReader().use { it.readText() }
         } else {
             conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
-        }
         return try {
             val json = JSONObject(text)
             json.optString("result", json.optString("output", json.toString(2)))
         } catch (e: Exception) {
             text.take(500)
-        }
-    } finally {
-        conn.disconnect()
-    }
-}
-
 private fun getFallbackSkills(): List<Skill> = listOf(
     Skill("get_weather", "Weather forecast", "UTILITY"),
     Skill("get_news", "Latest news", "UTILITY"),
@@ -350,4 +289,3 @@ private fun getFallbackSkills(): List<Skill> = listOf(
     Skill("find_recipe", "Find recipe", "PRODUCTIVITY"),
     Skill("generate_invoice", "Generate invoice", "PRODUCTIVITY"),
     Skill("plan_trip", "Plan trip", "PRODUCTIVITY")
-)
