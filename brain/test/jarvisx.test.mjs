@@ -84,7 +84,7 @@ test("Chat falls back gracefully without a model", async t => {
   const store = fixture(t);
   const handler = createApiHandler(() => store);
   for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
-  const res = await invokeHandler(handler, { method: "POST", url: "/api/chat", body: { message: "hello Jarvis" } });
+  const res = await invokeHandler(handler, { method: "POST", url: "/api/chat/session", body: { message: "hello Jarvis" } });
   assert.equal(res.status, 200);
   assert.equal(res.data.modelUsed, false);
   assert.match(res.data.reply, /configured nahi/i);

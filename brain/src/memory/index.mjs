@@ -1,5 +1,6 @@
 /**
  * JARVIS X — Memory API: remember / recall / forget / context builder.
+ * Merged PR #13 ka MemoryEngine bhi yahan re-export hota hai.
  */
 import { makeId } from "../store.mjs";
 import { extractFacts } from "./extract.mjs";
@@ -97,3 +98,6 @@ export async function memorySummary(store) {
   const profiles = await (store.getProfiles ? store.getProfiles() : []);
   return { total: memories.length, byKind, profiles: profiles.length };
 }
+
+// Merged PR #13 ka MemoryEngine (Supabase pgvector + local fallback)
+export { MemoryEngine, MEMORY_TYPES, IMPORTANCE } from "./memory-engine.mjs";

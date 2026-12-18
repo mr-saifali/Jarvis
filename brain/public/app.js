@@ -841,7 +841,7 @@ async function refreshAgentPage() {
 }
 
 async function sendChat(message) {
-  const res = await api("/api/chat", {
+  const res = await api("/api/chat/session", {
     method: "POST",
     body: JSON.stringify({ sessionId: chatState.sessionId, message })
   });

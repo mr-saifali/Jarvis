@@ -1,5 +1,6 @@
 /**
  * JARVIS X — LLM facade: config + routing + retry + tracing + budget, sab ek jagah.
+ * Merged PR #13 ka ProviderRouter bhi yahan re-export hota hai.
  */
 import { llmConfig, resolveModel, ModelUnavailable } from "./models.mjs";
 import { callProvider } from "./providers.mjs";
@@ -156,3 +157,11 @@ export function parseJSON(text) {
 export { llmConfig, resolveModel, ModelUnavailable, maskedConfig } from "./models.mjs";
 export { classifyTask, suggestModelUse, planTask, isComplex } from "./router.mjs";
 export { budgetStatus, spendSince } from "./tracing.mjs";
+
+// Merged PR #13 ka multi-provider router — alag system, dono coexist karte hain.
+export { ProviderRouter, getRouter, resetRouter } from "./provider-router.mjs";
+export { AnthropicProvider } from "./providers/anthropic.mjs";
+export { OpenAIProvider } from "./providers/openai.mjs";
+export { OpenRouterProvider } from "./providers/openrouter.mjs";
+export { GeminiProvider } from "./providers/gemini.mjs";
+export { FableProvider } from "./providers/fable.mjs";

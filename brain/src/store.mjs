@@ -15,6 +15,30 @@ export function makeId(prefix = "id") {
   return `${prefix}_${crypto.randomBytes(5).toString("hex")}`;
 }
 
+/**
+ * Memory records ko ek hi shape me laata hai.
+ * Mera extractor { kind, text, salience } likhta hai; merged PR #13 ka
+ * MemoryEngine { type, content, importance } likhta hai — local mode me dono
+ * ek hi `memories` array me rehte hain, isliye recall/summary se pehle normalize karo.
+ */
+export function normalizeMemory(m = {}) {
+  const text = String(m.text ?? m.content ?? "").trim();
+  const kind = m.kind || m.type || "fact";
+  const salience = Number(m.salience ?? (m.importance != null ? m.importance / 10 : 0.5));
+  const created = m.created_at || m.createdAt || new Date().toISOString();
+  return {
+    ...m,
+    id: m.id || makeId("mem"),
+    text,
+    kind,
+    salience,
+    created_at: created,
+    device_id: m.device_id ?? m.deviceId ?? null,
+    private: m.private === true,
+    source: m.source || "user"
+  };
+}
+
 export function defaultSimulatorDevice() {
   const now = new Date().toISOString();
   return {
@@ -122,6 +146,15 @@ export class LocalJsonStore {
       fs.writeFileSync(temp, JSON.stringify(data, null, 2), { mode: 0o600 });
       fs.renameSync(temp, this.filePath);
     } finally { fs.rmSync(temp, { force: true }); }
+  }
+
+  // Raw access — MemoryEngine (merged PR #13) ka local fallback isi file ko use karta hai.
+  readRaw() {
+    return this._read();
+  }
+
+  writeRaw(data) {
+    return this._write(data);
   }
 
   async getSettings() {
@@ -352,6 +385,7 @@ export class LocalJsonStore {
 
   async listMemories(limit = 50) {
     return [...this._read().memories]
+      .map(normalizeMemory)
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
       .slice(0, limit);
   }
@@ -844,7 +878,7 @@ export class SupabaseRestStore {
       this._rest("jarvis_memories", { query: `order=created_at.desc&limit=${limit}` }),
       []
     );
-    return rows || [];
+    return (rows || []).map(normalizeMemory);
   }
 
   async getMemory(id) {
