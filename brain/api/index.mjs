@@ -4,6 +4,7 @@ import {catalog} from '../src/automation-library.mjs';
  * Runs both as Vercel Serverless Function (/api/index.mjs) and inside src/server.mjs
  */
 import { createStoreFromEnv, defaultSimulatorDevice, makeId } from "../src/store.mjs";
+import crypto from "node:crypto";
 import {
   approveCommand,
   cancelCommand,
@@ -95,6 +96,78 @@ async function claimCommands(store, id) {
   return claimed;
 }
 
+// ---------- Auth helpers (crypto.scrypt + HMAC tokens) ----------
+const AUTH_SECRET = process.env.JARVIS_AUTH_SECRET || "jarvis-auth-secret-change-in-production";
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  const [salt, hash] = stored.split(":");
+  if (!salt || !hash) return false;
+  const verify = crypto.scryptSync(password, salt, 64).toString("hex");
+  return crypto.timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(verify, "hex"));
+}
+
+function createAuthToken(userId) {
+  const payload = { uid: userId, iat: Date.now(), exp: Date.now() + 7 * 24 * 60 * 60 * 1000 };
+  const data = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const sig = crypto.createHmac("sha256", AUTH_SECRET).update(data).digest("base64url");
+  return `${data}.${sig}`;
+}
+
+function verifyAuthToken(token) {
+  if (!token) return null;
+  const [data, sig] = token.split(".");
+  if (!data || !sig) return null;
+  const expected = crypto.createHmac("sha256", AUTH_SECRET).update(data).digest("base64url");
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(data, "base64url").toString());
+    if (payload.exp < Date.now()) return null;
+    return payload.uid;
+  } catch { return null; }
+}
+
+// Local user fallback (when Supabase jarvis_users table is missing)
+import fs from "node:fs";
+import path from "node:path";
+const LOCAL_USERS_PATH = path.resolve(process.cwd(), "brain/data/users.json");
+function readLocalUsers() {
+  try { return JSON.parse(fs.readFileSync(LOCAL_USERS_PATH, "utf8")); } catch { return []; }
+}
+function writeLocalUsers(users) {
+  try { fs.mkdirSync(path.dirname(LOCAL_USERS_PATH), { recursive: true }); fs.writeFileSync(LOCAL_USERS_PATH, JSON.stringify(users, null, 2)); } catch {}
+}
+async function findUserByEmail(store, email) {
+  try { const u = await store.getUserByEmail(email); if (u) return u; } catch {}
+  return readLocalUsers().find(u => u.email === email) || null;
+}
+async function findUserById(store, id) {
+  try { const u = await store.getUserById(id); if (u) return u; } catch {}
+  return readLocalUsers().find(u => u.id === id) || null;
+}
+async function saveUser(store, userData) {
+  try { const u = await store.createUser(userData); if (u) return u; } catch {}
+  const users = readLocalUsers();
+  const row = { id: makeId("usr"), created_at: new Date().toISOString(), ...userData };
+  users.push(row);
+  writeLocalUsers(users);
+  return row;
+}
+async function patchUser(store, id, patch) {
+  try { const u = await store.updateUser(id, patch); if (u) return u; } catch {}
+  const users = readLocalUsers();
+  const idx = users.findIndex(u => u.id === id);
+  if (idx < 0) return null;
+  users[idx] = { ...users[idx], ...patch, updated_at: new Date().toISOString() };
+  writeLocalUsers(users);
+  return users[idx];
+}
+
 export function createApiHandler(storeFactory = () => createStoreFromEnv(process.env)) {
   return async function handler(req, res) {
     if (req.method === "OPTIONS") {
@@ -165,12 +238,61 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         });
       }
 
-      const operator = !!process.env.JARVIS_OPERATOR_TOKEN && req.headers.authorization === `Bearer ${process.env.JARVIS_OPERATOR_TOKEN}`;
-      const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && req.headers.authorization === `Bearer ${process.env.CRON_SECRET}`;
+      // ---------------- Auth: Register (public) ----------------
+      if (method === "POST" && pathname === "/api/auth/register") {
+        const body = await readBody(req);
+        const email = String(body.email || "").trim().toLowerCase();
+        const password = String(body.password || "");
+        const name = String(body.name || "").trim() || email.split("@")[0];
+        if (!email || !email.includes("@")) return sendJson(res, 400, { ok: false, error: "Valid email required" });
+        if (password.length < 6) return sendJson(res, 400, { ok: false, error: "Password must be at least 6 characters" });
+        const existing = await findUserByEmail(store, email);
+        if (existing) return sendJson(res, 409, { ok: false, error: "Account already exists" });
+        const user = await saveUser(store, {
+          email, name,
+          password_hash: hashPassword(password),
+          role: "operator"
+        });
+        const token = createAuthToken(user.id);
+        return sendJson(res, 201, { ok: true, token, user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+      }
+
+      // ---------------- Auth: Login (public) ----------------
+      if (method === "POST" && pathname === "/api/auth/login") {
+        const body = await readBody(req);
+        const email = String(body.email || "").trim().toLowerCase();
+        const password = String(body.password || "");
+        if (!email || !password) return sendJson(res, 400, { ok: false, error: "Email and password required" });
+        const user = await findUserByEmail(store, email);
+        if (!user || !verifyPassword(password, user.password_hash)) {
+          return sendJson(res, 401, { ok: false, error: "Invalid email or password" });
+        }
+        await patchUser(store, user.id, { last_login: new Date().toISOString() });
+        const token = createAuthToken(user.id);
+        return sendJson(res, 200, { ok: true, token, user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+      }
+
+      // ---------------- Auth: Get current user (requires token) ----------------
+      if (method === "GET" && pathname === "/api/auth/me") {
+        const authHeader2 = req.headers.authorization || "";
+        const userToken = authHeader2.startsWith("Bearer ") ? authHeader2.slice(7) : null;
+        const userId = verifyAuthToken(userToken);
+        if (!userId) return sendJson(res, 401, { ok: false, error: "Invalid or expired token" });
+        const user = await findUserById(store, userId);
+        if (!user) return sendJson(res, 404, { ok: false, error: "User not found" });
+        return sendJson(res, 200, { ok: true, user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+      }
+
+      const authHeader = req.headers.authorization || "";
+      const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
+      const operator = !!process.env.JARVIS_OPERATOR_TOKEN && bearerToken === process.env.JARVIS_OPERATOR_TOKEN;
+      const authUserId = operator ? null : verifyAuthToken(bearerToken);
+      const authenticated = operator || !!authUserId;
+      const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && bearerToken === process.env.CRON_SECRET;
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
       const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/chat", "/api/chat/session", "/api/perception/describe"];
-      if (deviceRoutes.has(pathname) ? !identity : !operator && !cron && !(identity && identityAllowed.includes(pathname))) return denied();
+      if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityAllowed.includes(pathname))) return denied();
       // Full dashboard state
       if (method === "GET" && pathname === "/api/state") {
 

@@ -49,23 +49,100 @@
 <canvas id="particle-canvas"></canvas>
 
 <!-- ═══════════════════════════════════════════════════════
-     LOGIN — Peak moment
+     AUTH — Login & Sign Up
 ═══════════════════════════════════════════════════════ -->
-<form id="operator-login" class="login-screen">
-  <div class="login-reactor">
-    <div class="reactor-ring r1"></div>
-    <div class="reactor-ring r2"></div>
-    <div class="reactor-ring r3"></div>
-    <div class="reactor-core">J</div>
+<div id="auth-container" class="auth-container">
+  <!-- Login Card -->
+  <div id="auth-login" class="auth-card">
+    <div class="auth-reactor">
+      <div class="reactor-ring r1"></div>
+      <div class="reactor-ring r2"></div>
+      <div class="reactor-core">J</div>
+    </div>
+    <h1 class="auth-title">J.A.R.V.I.S.</h1>
+    <p class="auth-sub">Just A Rather Very Intelligent System</p>
+
+    <form id="login-form" class="auth-form">
+      <div class="auth-field">
+        <label for="login-email">Email</label>
+        <input type="email" id="login-email" placeholder="you@example.com" required autocomplete="email"/>
+      </div>
+      <div class="auth-field">
+        <label for="login-password">Password</label>
+        <input type="password" id="login-password" placeholder="••••••••" required autocomplete="current-password"/>
+      </div>
+      <div class="auth-error hidden" id="login-error"></div>
+      <button type="submit" class="btn btn-primary btn-full btn-lg" id="btn-login">Log In</button>
+    </form>
+
+    <div class="auth-switch">
+      Don't have an account? <button type="button" class="auth-link" id="btn-show-signup">Sign up</button>
+    </div>
+
+    <div class="auth-divider"><span>or</span></div>
+    <button type="button" class="btn btn-outline btn-full" id="btn-operator-login">Operator Token Login</button>
   </div>
-  <h1>J.A.R.V.I.S.</h1>
-  <p class="login-sub">Just A Rather Very Intelligent System</p>
-  <div class="login-field">
-    <input name="secret" type="password" placeholder="Operator token" required aria-label="Operator token" autocomplete="off"/>
+
+  <!-- Sign Up Card -->
+  <div id="auth-signup" class="auth-card hidden">
+    <div class="auth-reactor">
+      <div class="reactor-ring r1"></div>
+      <div class="reactor-ring r2"></div>
+      <div class="reactor-core">J</div>
+    </div>
+    <h1 class="auth-title">Create Account</h1>
+    <p class="auth-sub">Set up your J.A.R.V.I.S. operator profile</p>
+
+    <form id="signup-form" class="auth-form">
+      <div class="auth-field">
+        <label for="signup-name">Name</label>
+        <input type="text" id="signup-name" placeholder="Your name" required autocomplete="name"/>
+      </div>
+      <div class="auth-field">
+        <label for="signup-email">Email</label>
+        <input type="email" id="signup-email" placeholder="you@example.com" required autocomplete="email"/>
+      </div>
+      <div class="auth-field">
+        <label for="signup-password">Password</label>
+        <input type="password" id="signup-password" placeholder="Min 6 characters" required minlength="6" autocomplete="new-password"/>
+      </div>
+      <div class="auth-field">
+        <label for="signup-confirm">Confirm Password</label>
+        <input type="password" id="signup-confirm" placeholder="Repeat password" required autocomplete="new-password"/>
+      </div>
+      <div class="auth-error hidden" id="signup-error"></div>
+      <button type="submit" class="btn btn-primary btn-full btn-lg" id="btn-signup">Create Account</button>
+    </form>
+
+    <div class="auth-switch">
+      Already have an account? <button type="button" class="auth-link" id="btn-show-login">Log in</button>
+    </div>
   </div>
-  <button type="submit" class="btn btn-primary btn-lg">Initialize</button>
-  <div class="login-hint">Press <kbd>Ctrl</kbd>+<kbd>K</kbd> for command palette after login</div>
-</form>
+
+  <!-- Operator Token Card (hidden by default) -->
+  <div id="auth-operator" class="auth-card hidden">
+    <div class="auth-reactor">
+      <div class="reactor-ring r1"></div>
+      <div class="reactor-ring r2"></div>
+      <div class="reactor-core">J</div>
+    </div>
+    <h1 class="auth-title">Operator Access</h1>
+    <p class="auth-sub">Enter your operator token to initialize</p>
+
+    <form id="operator-login" class="auth-form">
+      <div class="auth-field">
+        <label for="operator-token">Operator Token</label>
+        <input type="password" id="operator-token" name="secret" placeholder="Enter token" required autocomplete="off"/>
+      </div>
+      <div class="auth-error hidden" id="operator-error"></div>
+      <button type="submit" class="btn btn-primary btn-full btn-lg">Initialize</button>
+    </form>
+
+    <div class="auth-switch">
+      <button type="button" class="auth-link" id="btn-back-login">Back to login</button>
+    </div>
+  </div>
+</div>
 
 <!-- ═══════════════════════════════════════════════════════
      MAIN APP
