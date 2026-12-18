@@ -122,3 +122,61 @@ Desk commands do not call the Brain, LLM, or Jarvis log. The desk uses device-lo
 **Conditional multi-step commands:** Prefix `workflow:` to explicitly use Flash's validated 2–8-step planner. Example: `workflow: if battery < 30 then brightness 20%; volume 15% else volume 30%; open Spotify`. `agar … toh … warna …` also works. Supported conditions are battery comparisons, charging, locked and unlocked. The Brain checks the target's stored telemetry at submission time (requires a real phone seen within 60 seconds), sends only the selected branch to Gemini, and queues only validated actions. Omitting `else` skips the workflow when false. This is not a continuous trigger; each branch must describe immediate supported actions, not arbitrary phone UI automation.
 
 **Mission Deck** in Android → Ask previews local multi-step routines: Focus sprint, Reading light and Music break. Tap Run to dispatch the displayed steps directly on the handset, even without pairing. Failed steps stop the remaining sequence. Dispatched means Android accepted the action, not proof that a media player started or a timer rang; the screen does not automatically restore previous settings.
+
+---
+
+## 5. Jarvis X — Model Layer, Memory, Agent, Proactive (base built)
+
+Jarvis X is the model-agnostic agent layer on top of the deterministic planner. **API keys are
+env-only** (never in the APK or repo). Keys daalte hi ye active ho jaata hai; bina keys bhi
+Jarvis pura kaam karta hai (deterministic planner + graceful fallback).
+
+### Model routing
+| Kaam | Default model | Env override |
+|---|---|---|
+| Router / extraction / classification | Claude Haiku 5.5 | `JARVIS_LLM_FAST_MODEL` |
+| Planning, chat, memory writes, briefing | Claude Opus 5.5 | `JARVIS_LLM_SMART_MODEL` |
+| Hard / long-horizon goals | Claude Fable 5.2 | `JARVIS_LLM_FRONTIER_MODEL` |
+| Vision / computer-use | GPT-6 Astra | `JARVIS_LLM_VISION_MODEL` |
+| Known commands, routines, schedules | deterministic (no model, $0) | — |
+
+Providers: Anthropic (`ANTHROPIC_API_KEY`), OpenAI (`OPENAI_API_KEY`, `OPENAI_BASE_URL`),
+Google (`GEMINI_API_KEY`), Meta (`META_API_KEY`). Koi bhi subset chalega.
+
+### Memory
+- `yaad rakho: …` / `remember …` → facts extract hote hain (model ya deterministic), dedupe ke saath.
+- `yaad hai kya …` / `what do you remember` → retrieval (keyword scoring; pgvector Supabase par).
+- Dashboard → **Jarvis X** → Memory se list/forget; API: `GET|POST|DELETE /api/memory`.
+- `jarvis_memories`, `jarvis_profiles` tables (`supabase/schema.sql`).
+
+### Agent (plan → act → verify)
+- Novel/compound requests Opus/Fable plan karta hai; har tool ka JSON schema + deterministic
+  validator hai (models arbitrary action nahi bhej sakte). Sensitive actions approval maangti hain.
+- `POST /api/agent` `{prompt, deviceId}`; dashboard chat: `POST /api/chat`.
+- `JARVIS_AGENT_MODE=auto` (novel/compound) ya `prefer` (compound par bhi model).
+
+### Proactive
+- Goals: `POST /api/goals` `{title}` → model milestones (deterministic fallback ke saath).
+- Nudges: `POST /api/proactive/tick` → daily budget ke andar device commands.
+- Briefing 2.0: `GET /api/briefing?deviceId=…` (deterministic facts + model polish).
+
+### Perception (base)
+- `POST /api/perception/describe` `{imageBase64|imageUrl, prompt}` → structured screen state + summary.
+- Android screenshot hook Phase 3 me (brain contract ready hai).
+
+### Skills (base)
+- `GET /api/skills`, `POST /api/skills`, `POST /api/skills/run`.
+- Built-in manifests: http webhook (SSRF-guarded), gmail, calendar, spotify, notion, drive, whatsapp.
+  OAuth connectors Phase 5 me; abhi `needsConnection` return karte hain.
+
+### Observability & budget
+- Har model call `jarvis_traces` me (model, tokens, cost, latency, tool calls); `GET /api/traces`.
+- `GET /api/models` masked config + budget status. Budget caps: `JARVIS_BUDGET_DAILY_USD`,
+  `JARVIS_BUDGET_MONTHLY_USD`, `JARVIS_BUDGET_HARD_STOP`. Over-budget par deterministic mode.
+
+### Tests
+```bash
+cd brain && npm test   # llm, memory, agent, jarvisx API suites included
+```
+
+> Poori roadmap aur cost model: `docs/JARVIS_X_PLAN.md`.

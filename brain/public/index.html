@@ -63,6 +63,11 @@
           <span class="nav-icon">&#128241;</span>
           <span>Control Phone</span>
         </button>
+        <button class="nav-item" data-page="agent">
+          <span class="nav-icon">&#129302;</span>
+          <span>Jarvis X</span>
+          <span class="nav-count" id="count-memories">0</span>
+        </button>
         <button class="nav-item" data-page="schedules">
           <span class="nav-icon">&#9200;</span>
           <span>Schedules</span>
@@ -395,6 +400,55 @@
         </div>
 
         <div id="vault-list" class="doc-list"></div>
+      </section>
+
+      <!-- PAGE 4.5: JARVIS X AGENT -->
+      <section class="page" id="page-agent">
+        <div class="page-header">
+          <div>
+            <h1>Jarvis X · Agent</h1>
+            <p class="page-desc">Memory, model routing, goals aur perception — API keys daalte hi poora active.</p>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-agent-refresh">Refresh</button>
+        </div>
+
+        <div class="block-card">
+          <div class="block-title">Chat with Jarvis X</div>
+          <div id="chat-log" class="logs-box" style="max-height:220px;overflow:auto"></div>
+          <form id="chat-form" class="inline-form">
+            <input type="text" id="chat-input" placeholder="Message Jarvis X…" />
+            <button class="btn btn-primary btn-sm" type="submit">Send</button>
+          </form>
+        </div>
+
+        <div class="block-card">
+          <div class="block-title">Memory</div>
+          <form id="memory-form" class="inline-form">
+            <input type="text" id="memory-input" placeholder="yaad rakho: meri meeting kal 3 baje hai" />
+            <button class="btn btn-outline btn-sm" type="submit">Remember</button>
+          </form>
+          <div id="memory-list" class="doc-list"></div>
+        </div>
+
+        <div class="block-card">
+          <div class="block-title">Model routing &amp; budget</div>
+          <div id="models-status" class="kv-grid"></div>
+          <div id="traces-list" class="logs-box" style="margin-top:8px;max-height:160px;overflow:auto"></div>
+        </div>
+
+        <div class="block-card">
+          <div class="block-title">Goals</div>
+          <form id="goal-form" class="inline-form">
+            <input type="text" id="goal-input" placeholder="Goal: UPSC prep…" />
+            <button class="btn btn-outline btn-sm" type="submit">Add goal</button>
+          </form>
+          <div id="goals-list" class="doc-list"></div>
+        </div>
+
+        <div class="block-card">
+          <div class="block-title">Skills</div>
+          <div id="skills-list" class="doc-list"></div>
+        </div>
       </section>
 
       <!-- PAGE 5: CONNECT PHONE -->
