@@ -439,6 +439,42 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
           ? body.messages
           : [{ role: "user", content: prompt }];
 
+        // SSE streaming mode
+        if (body.stream) {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache");
+          res.setHeader("Connection", "keep-alive");
+          res.setHeader("Access-Control-Allow-Origin", "*");
+
+          const sendEvent = (event, data) => {
+            res.write(`event: ${event}\n`);
+            res.write(`data: ${JSON.stringify(data)}\n\n`);
+          };
+
+          try {
+            sendEvent("start", { provider: "streaming", model: router.selectProvider(body.taskType || "general").name });
+
+            let fullContent = "";
+            for await (const chunk of router.chatStream(messages, {
+              taskType: body.taskType || "general",
+              temperature: body.temperature || 0.7,
+              maxTokens: body.maxTokens || 2048,
+              preferProvider: body.provider || null
+            })) {
+              fullContent += chunk;
+              sendEvent("chunk", { content: chunk });
+            }
+
+            sendEvent("done", { content: fullContent, usage: { totalChars: fullContent.length } });
+          } catch (err) {
+            sendEvent("error", { error: err.message });
+          }
+
+          res.end();
+          return;
+        }
+
         try {
           const result = await router.chat(messages, {
             taskType: body.taskType || "general",
@@ -447,6 +483,15 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
             preferProvider: body.provider || null
           });
 
+          // Store conversation in memory
+          try {
+            const memory = new MemoryEngine(store);
+            await memory.rememberConversation(
+              `User: ${prompt.slice(0, 100)} → AI: ${result.content.slice(0, 200)}`,
+              { provider: result.provider, model: result.model, tokens: result.usage?.total_tokens }
+            );
+          } catch { /* non-critical */ }
+
           return sendJson(res, 200, {
             ok: true,
             content: result.content,
@@ -454,6 +499,59 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
             provider: result.provider || result.routedFrom,
             usage: result.usage,
             routedFrom: result.routedFrom
+          });
+        } catch (err) {
+          return sendJson(res, 502, { ok: false, error: err.message });
+        }
+      }
+
+      // Chat with full context (memories + device state + history)
+      if (method === "POST" && pathname === "/api/chat") {
+        const body = await readBody(req);
+        const prompt = String(body.prompt || "").trim();
+        if (!prompt) return sendJson(res, 400, { ok: false, error: "prompt required" });
+
+        const router = getRouter();
+        if (router.getAvailableProviders().length === 0) {
+          return sendJson(res, 503, { ok: false, error: "No LLM providers configured" });
+        }
+
+        const memory = new MemoryEngine(store);
+        const contextBuilder = new ContextBuilder(store, memory);
+
+        const { messages, meta } = await contextBuilder.build({
+          userMessage: prompt,
+          deviceId: body.deviceId || "auto",
+          source: identity ? "device" : "user",
+          includeMemories: body.includeMemories !== false,
+          includeDeviceState: body.includeDeviceState !== false,
+          includeTimeProfile: true
+        });
+
+        // Classify task type for routing
+        const taskType = prompt.length > 200 || prompt.includes("?")
+          ? "general"
+          : "quick_command";
+
+        try {
+          const result = await router.chat(messages, {
+            taskType,
+            temperature: body.temperature || 0.7,
+            maxTokens: body.maxTokens || 2048
+          });
+
+          // Auto-extract and store facts from conversation
+          try {
+            await memory.extractAndRemember(prompt, { source: "chat" });
+          } catch { /* non-critical */ }
+
+          return sendJson(res, 200, {
+            ok: true,
+            content: result.content,
+            model: result.model,
+            provider: result.provider || result.routedFrom,
+            usage: result.usage,
+            context: meta
           });
         } catch (err) {
           return sendJson(res, 502, { ok: false, error: err.message });
