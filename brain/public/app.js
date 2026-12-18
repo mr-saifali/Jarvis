@@ -990,3 +990,49 @@ if (operatorForm) operatorForm.addEventListener("submit", (e) => {
   const urlParams = new URLSearchParams(window.location.search);
   if (urlParams.get("token") && !appStarted) startApp(urlParams.get("token"));
 })();
+
+/* ═══ APK DOWNLOAD POPUP ═══ */
+(function setupApkPopup() {
+  const popup = $("#apk-popup");
+  if (!popup) return;
+  
+  const closeBtn = $("#apk-popup-close");
+  const dismissBtn = $("#apk-popup-dismiss");
+  const backdrop = $("#apk-popup-backdrop");
+  const downloadBtn = $("#apk-popup-download");
+  
+  // Check if already dismissed in this session
+  const dismissed = sessionStorage.getItem("apk_popup_dismissed");
+  if (dismissed) return;
+  
+  // Show popup after dashboard loads (2 second delay)
+  function showPopup() {
+    const app = $("#app");
+    if (app && app.classList.contains("hidden")) {
+      // App not ready yet, retry
+      setTimeout(showPopup, 500);
+      return;
+    }
+    popup.classList.remove("hidden");
+    // Update download link
+    const url = state.data?.apkUrl || DEFAULT_APK_URL;
+    if (downloadBtn) downloadBtn.href = url;
+  }
+  
+  // Delay popup to show after boot sequence
+  setTimeout(showPopup, 2500);
+  
+  function hidePopup() {
+    popup.classList.add("hidden");
+    sessionStorage.setItem("apk_popup_dismissed", "1");
+  }
+  
+  if (closeBtn) closeBtn.addEventListener("click", hidePopup);
+  if (dismissBtn) dismissBtn.addEventListener("click", hidePopup);
+  if (backdrop) backdrop.addEventListener("click", hidePopup);
+  
+  // Download button also closes popup
+  if (downloadBtn) downloadBtn.addEventListener("click", () => {
+    setTimeout(hidePopup, 500);
+  });
+})();

@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <meta name="description" content="J.A.R.V.I.S. — AI assistant with phone control, web browsing, and intelligent automation"/>
-  <meta name="theme-color" content="#0b0f14"/>
+  <meta name="theme-color" content="#fafafa"/>
   <title>J.A.R.V.I.S.</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -684,6 +684,25 @@
 
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<!-- APK Download Popup -->
+<div id="apk-popup" class="apk-popup hidden">
+  <div class="apk-popup-backdrop" id="apk-popup-backdrop"></div>
+  <div class="apk-popup-card">
+    <button class="apk-popup-close" id="apk-popup-close" aria-label="Close">&times;</button>
+    <div class="apk-popup-icon">📦</div>
+    <h2 class="apk-popup-title">Get Jarvis on Your Phone</h2>
+    <p class="apk-popup-desc">Download the Android app for full phone control, floating chat head, and native notifications.</p>
+    <div class="apk-popup-features">
+      <div class="apk-popup-feature"><span class="apk-f-icon">📱</span> Phone Control</div>
+      <div class="apk-popup-feature"><span class="apk-f-icon">💬</span> Floating Chat Head</div>
+      <div class="apk-popup-feature"><span class="apk-f-icon">🔔</span> Smart Notifications</div>
+      <div class="apk-popup-feature"><span class="apk-f-icon">🎙️</span> Voice Commands</div>
+    </div>
+    <a class="btn btn-primary btn-full btn-lg apk-download-link" href="#" download id="apk-popup-download">📦 Download APK (v2.2.0)</a>
+    <button class="btn btn-ghost btn-full" id="apk-popup-dismiss">Maybe later</button>
+  </div>
 </div>
 
 <script src="/app.js"></script>
