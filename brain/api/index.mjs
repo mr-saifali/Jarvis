@@ -25,6 +25,7 @@ import { computerUseAgent, youtubeAgent } from "../src/agent/computer-use.mjs";
 // Jarvis X base: memory API, chat sessions, proactive, perception, skills, LLM facade
 import { remember, forget, memorySummary } from "../src/memory/index.mjs";
 import { chat } from "../src/chat/index.mjs";
+import { routeAndExecute, detectIntent } from "../src/chat/action-router.mjs";
 import { createGoal, tickProactive, dailyBriefing2 } from "../src/proactive/index.mjs";
 import { describeScreen, summarizeScreen } from "../src/perception/index.mjs";
 import { listSkillManifests, registerSkill, executeSkill } from "../src/skills/registry.mjs";
@@ -597,9 +598,10 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       // ---------------- Jarvis X: session chat (multi-turn + memory) ----------------
       if (method === "POST" && pathname === "/api/chat/session") {
         const body = await readBody(req);
-        const result = await chat(store, {
+        const result = await routeAndExecute(store, {
           sessionId: body.sessionId || null,
           message: body.message,
+          deviceId: identity || body.deviceId || "auto",
           device: identity ? { id: identity } : null
         });
         return sendJson(res, 200, { ok: true, ...result });
