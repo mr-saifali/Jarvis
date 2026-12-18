@@ -24,6 +24,7 @@ import { getAgent, getToolRegistry, getSafetyGuard, SAFETY_LEVELS } from "../src
 import { computerUseAgent, youtubeAgent } from "../src/agent/computer-use.mjs";
 import { executeWithToolCalling, listAgentTools } from "../src/agent/tool-agent.mjs";
 import { inspectPage, getLinks, getImages, getPageText, getElementInfo, getForms, getPageMeta, getPageStructure, comparePages, monitorPage, runInspectTool, INSPECT_TOOLS } from "../src/agent/inspect.mjs";
+import { resolveUrl, openInBrowser, searchAndOpen, findOnPage, scrollPage, browserNavigate, manageTabs, getHistory, getBookmarks, addBookmark, removeBookmark, searchHistory, runBrowserTool, BROWSER_TOOLS } from "../src/agent/browser-control.mjs";
 // Jarvis X base: memory API, chat sessions, proactive, perception, skills, LLM facade
 import { remember, forget, memorySummary } from "../src/memory/index.mjs";
 import { chat } from "../src/chat/index.mjs";
@@ -300,7 +301,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && bearerToken === process.env.CRON_SECRET;
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
       if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityAllowed.includes(pathname))) return denied();
       // Full dashboard state
       if (method === "GET" && pathname === "/api/state") {
@@ -1155,6 +1156,166 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       // List available inspect tools
       if (method === "GET" && pathname === "/api/agent/inspect/tools") {
         return sendJson(res, 200, { ok: true, tools: INSPECT_TOOLS });
+      }
+
+      // ============ BROWSER CONTROL ============
+
+      // Resolve natural language to URL
+      if (method === "POST" && pathname === "/api/agent/browser/resolve") {
+        const body = await readBody(req);
+        const query = String(body.query || "").trim();
+        if (!query) return sendJson(res, 400, { ok: false, error: "query required" });
+        try {
+          const result = await resolveUrl(query, { userId: identity || null });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Open URL in browser
+      if (method === "POST" && pathname === "/api/agent/browser/open") {
+        const body = await readBody(req);
+        const url = String(body.url || "").trim();
+        if (!url) return sendJson(res, 400, { ok: false, error: "url required" });
+        try {
+          const result = await openInBrowser(store, url, { userId: identity || null, deviceId: body.deviceId || "auto" });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Search and open best result
+      if (method === "POST" && pathname === "/api/agent/browser/search") {
+        const body = await readBody(req);
+        const query = String(body.query || "").trim();
+        if (!query) return sendJson(res, 400, { ok: false, error: "query required" });
+        try {
+          const result = await searchAndOpen(store, query, { userId: identity || null, deviceId: body.deviceId || "auto" });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Find text on page
+      if (method === "POST" && pathname === "/api/agent/browser/find") {
+        const body = await readBody(req);
+        const text = String(body.text || "").trim();
+        if (!text) return sendJson(res, 400, { ok: false, error: "text required" });
+        try {
+          const result = await findOnPage(store, text, { deviceId: body.deviceId || "auto" });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Scroll page
+      if (method === "POST" && pathname === "/api/agent/browser/scroll") {
+        const body = await readBody(req);
+        const direction = String(body.direction || "down").trim();
+        try {
+          const result = await scrollPage(store, direction, { deviceId: body.deviceId || "auto" });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Browser back/forward
+      if (method === "POST" && pathname === "/api/agent/browser/navigate") {
+        const body = await readBody(req);
+        const action = String(body.action || "back").trim();
+        try {
+          const result = await browserNavigate(store, action, { deviceId: body.deviceId || "auto" });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Manage tabs
+      if (method === "POST" && pathname === "/api/agent/browser/tabs") {
+        const body = await readBody(req);
+        const action = String(body.action || "new").trim();
+        try {
+          const result = await manageTabs(store, action, { url: body.url || null, deviceId: body.deviceId || "auto" });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Get browsing history (user account)
+      if (method === "GET" && pathname === "/api/agent/browser/history") {
+        if (!identity) return sendJson(res, 401, { ok: false, error: "Login required" });
+        try {
+          const limit = parseInt(new URL(req.url, "http://localhost").searchParams.get("limit") || "20");
+          const result = await getHistory(store, identity, { limit });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Get bookmarks (user account)
+      if (method === "GET" && pathname === "/api/agent/browser/bookmarks") {
+        if (!identity) return sendJson(res, 401, { ok: false, error: "Login required" });
+        try {
+          const result = await getBookmarks(store, identity);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Add bookmark (user account)
+      if (method === "POST" && pathname === "/api/agent/browser/bookmarks") {
+        if (!identity) return sendJson(res, 401, { ok: false, error: "Login required" });
+        const body = await readBody(req);
+        const url = String(body.url || "").trim();
+        if (!url) return sendJson(res, 400, { ok: false, error: "url required" });
+        try {
+          const result = await addBookmark(store, identity, { url, title: body.title || "", tags: body.tags || [] });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Remove bookmark (user account)
+      if (method === "DELETE" && pathname === "/api/agent/browser/bookmarks") {
+        if (!identity) return sendJson(res, 401, { ok: false, error: "Login required" });
+        const body = await readBody(req);
+        const url = String(body.url || "").trim();
+        if (!url) return sendJson(res, 400, { ok: false, error: "url required" });
+        try {
+          const result = await removeBookmark(store, identity, url);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Search history (user account)
+      if (method === "POST" && pathname === "/api/agent/browser/history/search") {
+        if (!identity) return sendJson(res, 401, { ok: false, error: "Login required" });
+        const body = await readBody(req);
+        const query = String(body.query || "").trim();
+        if (!query) return sendJson(res, 400, { ok: false, error: "query required" });
+        try {
+          const result = await searchHistory(store, identity, query);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // List browser tools
+      if (method === "GET" && pathname === "/api/agent/browser/tools") {
+        return sendJson(res, 200, { ok: true, tools: BROWSER_TOOLS });
       }
 
       // Memory: store a fact/preference

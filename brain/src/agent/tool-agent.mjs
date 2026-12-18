@@ -16,6 +16,7 @@ import { getRouter } from "../llm/provider-router.mjs";
 import { toolForModel, validateToolCall, isSensitiveTool } from "./tools.mjs";
 import { getSafetyGuard, SAFETY_LEVELS } from "./safety-guard.mjs";
 import { INSPECT_TOOLS, runInspectTool } from "./inspect.mjs";
+import { BROWSER_TOOLS, runBrowserTool } from "./browser-control.mjs";
 import { llmConfig } from "../llm/index.mjs";
 
 const MAX_ITERATIONS = 15;
@@ -73,7 +74,12 @@ export async function executeWithToolCalling(store, {
     description: t.description,
     parameters: t.parameters
   }));
-  const tools = [...deviceTools, ...inspectToolSchemas];
+  const browserToolSchemas = BROWSER_TOOLS.map(t => ({
+    name: t.name,
+    description: t.description,
+    parameters: t.parameters
+  }));
+  const tools = [...deviceTools, ...inspectToolSchemas, ...browserToolSchemas];
   const safety = getSafetyGuard(store);
   const steps = [];
   let totalTokens = 0;
@@ -279,10 +285,20 @@ export async function executeWithToolCalling(store, {
  */
 async function executeTool(store, toolName, args, context) {
   try {
-    // Check if it's an inspect tool first
+    // Check if it's an inspect tool
     const inspectTool = INSPECT_TOOLS.find(t => t.name === toolName);
     if (inspectTool) {
       const result = await runInspectTool(toolName, args);
+      return {
+        success: result.ok !== false,
+        result: JSON.stringify(result).substring(0, 2000)
+      };
+    }
+
+    // Check if it's a browser tool
+    const browserTool = BROWSER_TOOLS.find(t => t.name === toolName);
+    if (browserTool) {
+      const result = await runBrowserTool(store, toolName, args, context);
       return {
         success: result.ok !== false,
         result: JSON.stringify(result).substring(0, 2000)
@@ -373,12 +389,14 @@ export function listAgentTools() {
   const deviceTools = toolForModel();
   const allTools = [
     ...deviceTools.map(t => ({ ...t, sensitive: isSensitiveTool(t.name), category: "device" })),
-    ...INSPECT_TOOLS.map(t => ({ ...t, sensitive: false, category: "inspect" }))
+    ...INSPECT_TOOLS.map(t => ({ ...t, sensitive: false, category: "inspect" })),
+    ...BROWSER_TOOLS.map(t => ({ ...t, sensitive: t.name.includes("bookmark") || t.name.includes("history"), category: "browser" }))
   ];
   return {
     total: allTools.length,
     deviceTools: deviceTools.length,
     inspectTools: INSPECT_TOOLS.length,
+    browserTools: BROWSER_TOOLS.length,
     tools: allTools.map(t => ({
       name: t.name,
       description: t.description,
