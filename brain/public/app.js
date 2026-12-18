@@ -2,7 +2,7 @@
    J.A.R.V.I.S. — Complete HUD Application
 ═══════════════════════════════════════════════════════ */
 const DEFAULT_APK_URL = "https://github.com/mr-saifali/Jarvis/releases/download/latest/jarvis-agent.apk";
-const state = { data: null, selectedDeviceId: "auto", activePage: "home", toastTimer: null, chatHistory: [], cmdIndex: -1 };
+const state = { data: null, selectedDeviceId: "auto", activePage: "chat", toastTimer: null, chatHistory: [], cmdIndex: -1 };
 const chatState = { sessionId: null };
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -46,21 +46,37 @@ function runBootSequence() {
   ];
   let i = 0;
   const tick = () => {
-    if (i >= steps.length) {
-      setTimeout(() => {
-        overlay.classList.add("done");
-        $("#app").classList.remove("hidden");
-        $("#operator-login").style.display = "none";
-        initApp();
-      }, 400);
-      return;
+    try {
+      if (i >= steps.length) {
+        setTimeout(() => {
+          try {
+            overlay.classList.add("done");
+            $("#app").classList.remove("hidden");
+            const lf = $("#operator-login"); if (lf) lf.style.display = "none";
+            initApp();
+          } catch (e) {
+            console.error("Boot finish error:", e);
+            // Force show app even if init fails
+            overlay.classList.add("done");
+            $("#app").classList.remove("hidden");
+            const lf = $("#operator-login"); if (lf) lf.style.display = "none";
+          }
+        }, 400);
+        return;
+      }
+      const s = steps[i++];
+      if (fill) fill.style.width = s.pct + "%";
+      if (status) status.textContent = s.msg;
+      if (log) { log.innerHTML += `<div>${esc(s.log)}</div>`; log.scrollTop = log.scrollHeight; }
+      setTimeout(tick, 280 + Math.random() * 200);
+    } catch (e) {
+      console.error("Boot tick error:", e);
+      // Force finish on error
+      overlay.classList.add("done");
+      $("#app").classList.remove("hidden");
+      const lf = $("#operator-login"); if (lf) lf.style.display = "none";
+      try { initApp(); } catch (e2) { console.error(e2); }
     }
-    const s = steps[i++];
-    fill.style.width = s.pct + "%";
-    status.textContent = s.msg;
-    log.innerHTML += `<div>${esc(s.log)}</div>`;
-    log.scrollTop = log.scrollHeight;
-    setTimeout(tick, 280 + Math.random() * 200);
   };
   setTimeout(tick, 600);
 }
@@ -346,10 +362,13 @@ async function refreshState() {
     state.data = await api("/api/state");
     renderAll();
   } catch (err) {
+    // Supabase might be unreachable — don't crash, just show offline
     const conn = $("#hud-conn"); const dot = $("#hud-dot");
-    if (conn) conn.textContent = "Offline";
+    if (conn) conn.textContent = "Degraded";
     if (dot) dot.className = "hud-dot offline";
-    console.error(err);
+    console.warn("State refresh failed:", err.message);
+    // Still render whatever we have
+    if (state.data) renderAll();
   }
 }
 
@@ -373,11 +392,14 @@ function switchPage(page) {
   $$(".page").forEach(p => p.classList.toggle("active", p.id === `page-${page}`));
   // Close more menu
   const mm = $("#more-menu"); if (mm) mm.classList.add("hidden");
-  // Load page data
-  if (page === "memory") loadMemory();
-  if (page === "agent") loadAgent();
-  if (page === "models") loadModels();
-  if (page === "home") renderHome();
+  // Load page data on demand
+  try {
+    if (page === "memory") loadMemory();
+    if (page === "agent") loadAgent();
+    if (page === "models") loadModels();
+    if (page === "home") renderHome();
+    if (page === "chat") { const ci = $("#chat-input"); if (ci) ci.focus(); }
+  } catch (e) { console.warn("Page load:", e); }
 }
 
 /* ═══ AI CHAT ═══ */
@@ -403,13 +425,19 @@ async function sendChatMessage(message) {
   body.appendChild(typingDiv);
   body.scrollTop = body.scrollHeight;
   try {
-    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${operatorToken}` }, body: JSON.stringify({ prompt: message, deviceId: state.selectedDeviceId }) });
+    // Jarvis X session chat (multi-turn + memory)
+    const res = await fetch("/api/chat/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${operatorToken}` },
+      body: JSON.stringify({ sessionId: chatState.sessionId, message })
+    });
     const data = await res.json();
     const t = $("#chat-typing"); if (t) t.remove();
     if (data.ok) {
-      const meta = [data.provider, data.model].filter(Boolean).join(" · ");
-      addChatMessage("ai", data.content, meta);
-      state.chatHistory.push({ role: "assistant", content: data.content });
+      chatState.sessionId = data.sessionId || chatState.sessionId;
+      const meta = data.modelUsed ? "Jarvis X" : "Deterministic";
+      addChatMessage("ai", data.reply || data.content || "No response", meta);
+      state.chatHistory.push({ role: "assistant", content: data.reply || data.content });
     } else addChatMessage("ai", `Error: ${data.error || "Unknown error"}`);
   } catch (err) {
     const t = $("#chat-typing"); if (t) t.remove();
@@ -836,12 +864,12 @@ function bindHintChips() {
 
 /* ═══ INIT ═══ */
 function initApp() {
-  initParticles();
-  updateClock();
-  setInterval(updateClock, 30000);
-  setupListeners();
-  refreshState();
-  setInterval(refreshState, 3000);
+  try { initParticles(); } catch (e) { console.warn("Particles:", e); }
+  try { updateClock(); setInterval(updateClock, 30000); } catch (e) { console.warn("Clock:", e); }
+  try { setupListeners(); } catch (e) { console.warn("Listeners:", e); }
+  // Chat is default page — no need to load home data
+  try { refreshState(); } catch (e) { console.warn("Refresh:", e); }
+  setInterval(() => { try { refreshState(); } catch (e) {} }, 3000);
 }
 
 // Login handler
