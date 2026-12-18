@@ -11,6 +11,10 @@ import {
   evaluateRules,
   tickScheduler
 } from "../src/engine.mjs";
+import { getRouter } from "../src/llm/provider-router.mjs";
+import { MemoryEngine, MEMORY_TYPES } from "../src/memory/memory-engine.mjs";
+import { ContextBuilder } from "../src/context/context-builder.mjs";
+import { getAgent, getToolRegistry, getSafetyGuard, SAFETY_LEVELS } from "../src/agent/index.mjs";
 
 const APK_DIRECT_URL =
   process.env.JARVIS_APK_URL ||
@@ -411,6 +415,276 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         );
         const triggered = await evaluateRules(store, "notification", notif, deviceId);
         return sendJson(res, 200, { ok: true, notification: notif, triggered });
+      }
+
+      // === PHASE 1+2: LLM, Memory, Agent Routes ===
+
+      // Multi-model chat (unified interface)
+      if (method === "POST" && pathname === "/api/llm/chat") {
+        const body = await readBody(req);
+        const prompt = String(body.prompt || "").trim();
+        if (!prompt) return sendJson(res, 400, { ok: false, error: "prompt required" });
+
+        const router = getRouter();
+        const availableProviders = router.getAvailableProviders();
+
+        if (availableProviders.length === 0) {
+          return sendJson(res, 503, {
+            ok: false,
+            error: "No LLM providers configured. Set API keys in environment or Settings."
+          });
+        }
+
+        const messages = Array.isArray(body.messages) && body.messages.length > 0
+          ? body.messages
+          : [{ role: "user", content: prompt }];
+
+        // SSE streaming mode
+        if (body.stream) {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache");
+          res.setHeader("Connection", "keep-alive");
+          res.setHeader("Access-Control-Allow-Origin", "*");
+
+          const sendEvent = (event, data) => {
+            res.write(`event: ${event}\n`);
+            res.write(`data: ${JSON.stringify(data)}\n\n`);
+          };
+
+          try {
+            sendEvent("start", { provider: "streaming", model: router.selectProvider(body.taskType || "general").name });
+
+            let fullContent = "";
+            for await (const chunk of router.chatStream(messages, {
+              taskType: body.taskType || "general",
+              temperature: body.temperature || 0.7,
+              maxTokens: body.maxTokens || 2048,
+              preferProvider: body.provider || null
+            })) {
+              fullContent += chunk;
+              sendEvent("chunk", { content: chunk });
+            }
+
+            sendEvent("done", { content: fullContent, usage: { totalChars: fullContent.length } });
+          } catch (err) {
+            sendEvent("error", { error: err.message });
+          }
+
+          res.end();
+          return;
+        }
+
+        try {
+          const result = await router.chat(messages, {
+            taskType: body.taskType || "general",
+            temperature: body.temperature || 0.7,
+            maxTokens: body.maxTokens || 2048,
+            preferProvider: body.provider || null
+          });
+
+          // Store conversation in memory
+          try {
+            const memory = new MemoryEngine(store);
+            await memory.rememberConversation(
+              `User: ${prompt.slice(0, 100)} → AI: ${result.content.slice(0, 200)}`,
+              { provider: result.provider, model: result.model, tokens: result.usage?.total_tokens }
+            );
+          } catch { /* non-critical */ }
+
+          return sendJson(res, 200, {
+            ok: true,
+            content: result.content,
+            model: result.model,
+            provider: result.provider || result.routedFrom,
+            usage: result.usage,
+            routedFrom: result.routedFrom
+          });
+        } catch (err) {
+          return sendJson(res, 502, { ok: false, error: err.message });
+        }
+      }
+
+      // Chat with full context (memories + device state + history)
+      if (method === "POST" && pathname === "/api/chat") {
+        const body = await readBody(req);
+        const prompt = String(body.prompt || "").trim();
+        if (!prompt) return sendJson(res, 400, { ok: false, error: "prompt required" });
+
+        const router = getRouter();
+        if (router.getAvailableProviders().length === 0) {
+          return sendJson(res, 503, { ok: false, error: "No LLM providers configured" });
+        }
+
+        const memory = new MemoryEngine(store);
+        const contextBuilder = new ContextBuilder(store, memory);
+
+        const { messages, meta } = await contextBuilder.build({
+          userMessage: prompt,
+          deviceId: body.deviceId || "auto",
+          source: identity ? "device" : "user",
+          includeMemories: body.includeMemories !== false,
+          includeDeviceState: body.includeDeviceState !== false,
+          includeTimeProfile: true
+        });
+
+        // Classify task type for routing
+        const taskType = prompt.length > 200 || prompt.includes("?")
+          ? "general"
+          : "quick_command";
+
+        try {
+          const result = await router.chat(messages, {
+            taskType,
+            temperature: body.temperature || 0.7,
+            maxTokens: body.maxTokens || 2048
+          });
+
+          // Auto-extract and store facts from conversation
+          try {
+            await memory.extractAndRemember(prompt, { source: "chat" });
+          } catch { /* non-critical */ }
+
+          return sendJson(res, 200, {
+            ok: true,
+            content: result.content,
+            model: result.model,
+            provider: result.provider || result.routedFrom,
+            usage: result.usage,
+            context: meta
+          });
+        } catch (err) {
+          return sendJson(res, 502, { ok: false, error: err.message });
+        }
+      }
+
+      // LLM router status
+      if (method === "GET" && pathname === "/api/llm/status") {
+        const router = getRouter();
+        return sendJson(res, 200, {
+          ok: true,
+          ...router.getStatus()
+        });
+      }
+
+      // Agent execution (autonomous multi-step)
+      if (method === "POST" && pathname === "/api/agent/execute") {
+        const body = await readBody(req);
+        const goal = String(body.goal || body.prompt || "").trim();
+        if (!goal) return sendJson(res, 400, { ok: false, error: "goal required" });
+
+        const agent = getAgent(store);
+        const result = await agent.execute({
+          goal,
+          deviceId: body.deviceId || "auto",
+          source: identity ? "device" : "user",
+          requireApproval: Boolean(body.requireApproval)
+        });
+
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      // Agent tools list
+      if (method === "GET" && pathname === "/api/agent/tools") {
+        const tools = getToolRegistry();
+        return sendJson(res, 200, {
+          ok: true,
+          tools: tools.list().map(t => ({
+            name: t.name,
+            category: t.category,
+            description: t.description,
+            sensitive: t.sensitive,
+            requiresUnlock: t.requiresUnlock
+          })),
+          total: tools.list().length
+        });
+      }
+
+      // Safety guard status
+      if (method === "GET" && pathname === "/api/agent/safety") {
+        const guard = getSafetyGuard(store);
+        return sendJson(res, 200, {
+          ok: true,
+          stats: guard.getStats(),
+          auditLog: guard.getAuditLog(20)
+        });
+      }
+
+      // Memory: store a fact/preference
+      if (method === "POST" && pathname === "/api/memory/remember") {
+        const body = await readBody(req);
+        const content = String(body.content || "").trim();
+        if (!content) return sendJson(res, 400, { ok: false, error: "content required" });
+
+        const memory = new MemoryEngine(store);
+        const result = await memory.remember({
+          type: body.type || MEMORY_TYPES.FACT,
+          content,
+          metadata: body.metadata || {},
+          importance: body.importance || 5,
+          tags: body.tags || [],
+          deviceId: body.deviceId || null,
+          source: identity ? "device" : "user"
+        });
+
+        return sendJson(res, 200, { ok: true, memory: result });
+      }
+
+      // Memory: recall/search
+      if (method === "POST" && pathname === "/api/memory/recall") {
+        const body = await readBody(req);
+        const query = String(body.query || "").trim();
+
+        const memory = new MemoryEngine(store);
+        const results = await memory.recall(query, {
+          limit: body.limit || 10,
+          type: body.type || null,
+          deviceId: body.deviceId || null,
+          minImportance: body.minImportance || 1,
+          includeConversations: Boolean(body.includeConversations)
+        });
+
+        return sendJson(res, 200, { ok: true, memories: results, count: results.length });
+      }
+
+      // Memory: stats
+      if (method === "GET" && pathname === "/api/memory/stats") {
+        const memory = new MemoryEngine(store);
+        const stats = await memory.stats();
+        return sendJson(res, 200, { ok: true, stats });
+      }
+
+      // Memory: delete a memory
+      if (method === "DELETE" && pathname === "/api/memory/delete") {
+        const urlParams = new URL(req.url, "http://localhost").searchParams;
+        const memoryId = urlParams.get("id");
+        if (!memoryId) return sendJson(res, 400, { ok: false, error: "id required" });
+
+        const memory = new MemoryEngine(store);
+        await memory.forget(memoryId);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      // Context preview (what would be sent to LLM)
+      if (method === "POST" && pathname === "/api/context/preview") {
+        const body = await readBody(req);
+        const memory = new MemoryEngine(store);
+        const builder = new ContextBuilder(store, memory);
+
+        const result = await builder.build({
+          userMessage: body.message || "Hello",
+          deviceId: body.deviceId || "auto",
+          source: "user",
+          includeMemories: body.includeMemories !== false,
+          includeDeviceState: body.includeDeviceState !== false,
+          includeTimeProfile: body.includeTimeProfile !== false
+        });
+
+        return sendJson(res, 200, {
+          ok: true,
+          messages: result.messages,
+          meta: result.meta
+        });
       }
 
       return sendJson(res, 404, { ok: false, error: `Not found: ${method} ${pathname}` });
