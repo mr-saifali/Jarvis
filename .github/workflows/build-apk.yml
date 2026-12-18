@@ -65,6 +65,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Upload installable debug APK
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jarvis-debug-apk-${{ github.run_id }}-${{ github.run_attempt }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [test-brain, build-apk]
