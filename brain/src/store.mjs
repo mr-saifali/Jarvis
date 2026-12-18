@@ -78,6 +78,7 @@ function defaultLocalState() {
       pairing_token: "",
       confirm_sensitive_actions: true,
       timezone: "Asia/Kolkata",
+      operator_profile: { name: "Sir", callSign: "ALPHA", title: "PERSONAL OPERATOR", language: "en-IN" },
       llm_config: {
         provider: "openai-compatible",
         baseUrl: "https://api.openai.com/v1/chat/completions",
@@ -384,8 +385,9 @@ export class LocalJsonStore {
     return row;
   }
 
-  async listMemories(limit = 50) {
+  async listMemories(limit = 50, deviceId = null) {
     return [...this._read().memories]
+      .filter((memory) => !deviceId || memory.device_id === deviceId)
       .map(normalizeMemory)
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
       .slice(0, limit);
@@ -395,10 +397,11 @@ export class LocalJsonStore {
     return this._read().memories.find((m) => m.id === id) || null;
   }
 
-  async searchMemories(query, limit = 10) {
+  async searchMemories(query, limit = 10, deviceId = null) {
     const terms = String(query || "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
-    if (!terms.length) return this.listMemories(limit);
+    if (!terms.length) return this.listMemories(limit, deviceId);
     const scored = this._read().memories
+      .filter((memory) => !deviceId || memory.device_id === deviceId)
       .map((m) => {
         const text = String(m.text || "").toLowerCase();
         let matched = 0;
@@ -646,6 +649,7 @@ export class SupabaseRestStore {
       pairing_token: "",
       confirm_sensitive_actions: true,
       timezone: "Asia/Kolkata",
+      operator_profile: { name: "Sir", callSign: "ALPHA", title: "PERSONAL OPERATOR", language: "en-IN" },
       llm_config: {
         provider: "openai-compatible",
         baseUrl: "https://api.openai.com/v1/chat/completions",
@@ -900,24 +904,24 @@ export class SupabaseRestStore {
     return rows?.[0] || memory;
   }
 
-  async listMemories(limit = 50) {
+  async listMemories(limit = 50, deviceId = null) {
+    const scope = deviceId ? `&device_id=eq.${encodeURIComponent(deviceId)}` : "";
     const rows = await this._safe(
-      this._rest("jarvis_memories", { query: `order=created_at.desc&limit=${limit}` }),
+      this._rest("jarvis_memories", { query: `order=created_at.desc&limit=${limit}${scope}` }),
       []
     );
     return (rows || []).map(normalizeMemory);
   }
 
   async getMemory(id) {
-    const rows = await this._safe(
-      this._rest("jarvis_memories", { query: `id=eq.${encodeURIComponent(id)}&limit=1` }),
-      []
-    );
+    const rows = await this._rest("jarvis_memories", {
+      query: `id=eq.${encodeURIComponent(id)}&limit=1`
+    });
     return rows?.[0] || null;
   }
 
-  async searchMemories(query, limit = 10) {
-    const rows = await this.listMemories(200);
+  async searchMemories(query, limit = 10, deviceId = null) {
+    const rows = await this.listMemories(200, deviceId);
     const terms = String(query || "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
     if (!terms.length) return rows.slice(0, limit);
     return rows
@@ -935,11 +939,11 @@ export class SupabaseRestStore {
   }
 
   async deleteMemory(id) {
-    await this._safe(
-      this._rest("jarvis_memories", { method: "DELETE", query: `id=eq.${encodeURIComponent(id)}` }),
-      null
-    );
-    return true;
+    const rows = await this._rest("jarvis_memories", {
+      method: "DELETE",
+      query: `id=eq.${encodeURIComponent(id)}`
+    });
+    return Array.isArray(rows) && rows.length > 0;
   }
 
   async upsertProfile(profile) {

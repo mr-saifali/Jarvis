@@ -51,6 +51,7 @@ fun MemoryScreen(config: JarvisConfig) {
     var searchQuery by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var statusIsError by remember { mutableStateOf(false) }
 
     // Load memories on first composition
     LaunchedEffect(Unit) {
@@ -58,8 +59,10 @@ fun MemoryScreen(config: JarvisConfig) {
         scope.launch {
             try {
                 memories = withContext(Dispatchers.IO) { fetchMemories(config) }
+                statusIsError = false
             } catch (e: Exception) {
                 status = "Load failed: ${e.message}"
+                statusIsError = true
             } finally {
                 isLoading = false
             }
@@ -125,13 +128,26 @@ fun MemoryScreen(config: JarvisConfig) {
                         if (newMemory.isBlank()) return@Button
                         val text = newMemory
                         scope.launch {
-                            try {
+                            val saved = try {
                                 withContext(Dispatchers.IO) { addMemory(config, text) }
-                                memories = withContext(Dispatchers.IO) { fetchMemories(config) }
-                                newMemory = ""
-                                status = "Memory saved!"
                             } catch (e: Exception) {
-                                status = "Save failed: ${e.message}"
+                                status = "Save unconfirmed: ${e.message}. Check the list before retrying."
+                                statusIsError = true
+                                return@launch
+                            }
+                            if (saved == 0) {
+                                status = "No memory saved; Brain accepted no new fact"
+                                statusIsError = true
+                                return@launch
+                            }
+                            newMemory = ""
+                            status = "Memory saved"
+                            statusIsError = false
+                            try {
+                                memories = withContext(Dispatchers.IO) { fetchMemories(config) }
+                            } catch (e: Exception) {
+                                status = "Memory saved, but list refresh failed. Reopen Memory to verify."
+                                statusIsError = true
                             }
                         }
                     },
@@ -143,7 +159,12 @@ fun MemoryScreen(config: JarvisConfig) {
                     Text("SAVE TO VAULT", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.5.sp)
                 }
                 if (status.isNotEmpty()) {
-                    Text(status, fontSize = 11.sp, color = SuccessNeon, fontFamily = FontFamily.Monospace)
+                    Text(
+                        status,
+                        fontSize = 11.sp,
+                        color = if (statusIsError) Color(0xFFFF8FA0) else SuccessNeon,
+                        fontFamily = FontFamily.Monospace
+                    )
                 }
             }
         }
@@ -165,16 +186,24 @@ fun MemoryScreen(config: JarvisConfig) {
         }
 
         // MEMORY LIST
-        items(filteredMemories) { memory ->
+        items(filteredMemories, key = { it.id }) { memory ->
             MemoryCard(
                 memory = memory,
                 onDelete = {
                     scope.launch {
                         try {
-                            withContext(Dispatchers.IO) { deleteMemory(config, memory.id) }
-                            memories = memories.filter { it.id != memory.id }
+                            val deleted = withContext(Dispatchers.IO) { deleteMemory(config, memory.id) }
+                            if (deleted > 0) {
+                                memories = memories.filter { it.id != memory.id }
+                                status = "Memory deleted"
+                                statusIsError = false
+                            } else {
+                                status = "Brain confirmed no deletion; refresh before retrying"
+                                statusIsError = true
+                            }
                         } catch (e: Exception) {
-                            status = "Delete failed"
+                            status = "Delete unconfirmed: ${e.message ?: "connection error"}. Refresh before retrying."
+                            statusIsError = true
                         }
                     }
                 }
@@ -204,6 +233,7 @@ fun MemoryScreen(config: JarvisConfig) {
 @Composable
 fun MemoryCard(memory: Memory, onDelete: () -> Unit) {
     var showDelete by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -231,7 +261,7 @@ fun MemoryCard(memory: Memory, onDelete: () -> Unit) {
         Text(memory.text, fontSize = 13.sp, color = IceWhite, lineHeight = 18.sp)
         if (showDelete) {
             Button(
-                onClick = onDelete,
+                onClick = { confirmDelete = true },
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0x33FF4D6A), contentColor = Color(0xFFFF8FA0)),
                 shape = RoundedCornerShape(12.dp),
@@ -240,6 +270,22 @@ fun MemoryCard(memory: Memory, onDelete: () -> Unit) {
                 Text("DELETE MEMORY", fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.5.sp)
             }
         }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this memory?") },
+            text = { Text("This permanently deletes the selected memory. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDelete()
+                }) { Text("DELETE") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("CANCEL") }
+            }
+        )
     }
 }
 
@@ -272,7 +318,7 @@ private fun fetchMemories(config: JarvisConfig): List<Memory> {
     }
 }
 
-private fun addMemory(config: JarvisConfig, text: String) {
+private fun addMemory(config: JarvisConfig, text: String): Int {
     val base = config.brainUrl.trimEnd('/')
     val url = URL("$base/api/memory")
     val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -285,15 +331,16 @@ private fun addMemory(config: JarvisConfig, text: String) {
     }
     try {
         conn.outputStream.use { it.write(JSONObject().put("text", text).toString().toByteArray()) }
-        conn.inputStream.bufferedReader().use { it.readText() }
+        val response = conn.inputStream.bufferedReader().use { it.readText() }
+        return JSONObject(response).optJSONArray("remembered")?.length() ?: 0
     } finally {
         conn.disconnect()
     }
 }
 
-private fun deleteMemory(config: JarvisConfig, id: String) {
+private fun deleteMemory(config: JarvisConfig, id: String): Int {
     val base = config.brainUrl.trimEnd('/')
-    val url = URL("$base/api/memory?id=$id")
+    val url = URL("$base/api/memory?id=${java.net.URLEncoder.encode(id, "UTF-8")}")
     val conn = (url.openConnection() as HttpURLConnection).apply {
         requestMethod = "DELETE"
         connectTimeout = 10000
@@ -301,7 +348,8 @@ private fun deleteMemory(config: JarvisConfig, id: String) {
         setRequestProperty("X-Jarvis-Token", config.pairingToken)
     }
     try {
-        conn.inputStream.bufferedReader().use { it.readText() }
+        val response = conn.inputStream.bufferedReader().use { it.readText() }
+        return JSONObject(response).optInt("deleted", 0)
     } finally {
         conn.disconnect()
     }

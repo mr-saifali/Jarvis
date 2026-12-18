@@ -8,8 +8,10 @@
  * 3. User: "Torch on karo aur brightness 80% karo" → Multiple actions → Execute all
  */
 
-import { dispatchCommand } from "../engine.mjs";
+import { dispatchCommand, resolveTargetDevice } from "../engine.mjs";
 import { llmConfig, llmJSON } from "../llm/index.mjs";
+import { chat } from "./session.mjs";
+import { handleDirectJarvisRequest, stripWakeWord, resolveOperatorProfile } from "../jarvis-request.mjs";
 
 // Action keywords — ye words dikhe toh command hai, question nahi
 const ACTION_KEYWORDS = {
@@ -143,9 +145,57 @@ Examples:
  * Main function: Chat message ko process karo
  * Returns: { reply, actionResult, intent }
  */
-export async function routeAndExecute(store, { message, sessionId, deviceId = "auto", device = null }) {
-  const text = String(message || "").trim();
-  if (!text) return { reply: "Message required.", intent: null, actionResult: null };
+export async function routeAndExecute(store, { message, sessionId, deviceId = "auto", device = null, operator = null, source = "user" }) {
+  const rawText = String(message || "").trim();
+  if (!rawText) return { reply: "Message required.", intent: null, actionResult: null };
+  const text = stripWakeWord(rawText);
+  const settings = await store.getSettings();
+  let session = sessionId ? await store.getSession(sessionId) : null;
+  const ensureSession = async () => {
+    if (!session) {
+      const { makeId } = await import("../store.mjs");
+      session = await store.createSession({
+        id: makeId("chat"),
+        device_id: device?.id || (deviceId === "auto" ? null : deviceId),
+        title: rawText.slice(0, 80),
+        messages: []
+      });
+    }
+    sessionId = session.id;
+    return session;
+  };
+  const directDevice = device?.telemetry ? device : await resolveTargetDevice(store, deviceId).catch(() => device);
+  const profile = resolveOperatorProfile(settings, operator || directDevice?.operator_profile || null);
+  const direct = await handleDirectJarvisRequest(store, {
+    prompt: rawText,
+    settings,
+    device: directDevice,
+    operator,
+    source,
+    deviceId
+  });
+  if (direct) {
+    session = await ensureSession();
+    const reply = direct.summary;
+    const history = Array.isArray(session.messages) ? session.messages : [];
+    await store.updateSession(sessionId, {
+      messages: [
+        ...history,
+        { role: "user", content: rawText },
+        { role: "assistant", content: reply }
+      ].slice(-40)
+    });
+    return {
+      reply,
+      intent: { type: "direct", actions: [], confidence: 1 },
+      actionResult: direct,
+      sessionId,
+      executed: false,
+      modelUsed: false,
+      direct: true
+    };
+  }
+  if (!text) return { reply: "Say a command after “Jarvis”, for example: Jarvis, status report.", intent: null, actionResult: null, sessionId };
 
   // Step 1: Detect intent
   let intent = detectIntent(text);
@@ -159,6 +209,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
   let actionResult = null;
   let actionSummary = "";
   let reply = "";
+  let modelUsed = false;
 
   const needsAction = intent.type === "action" || intent.type === "mixed";
   const needsReply = intent.type === "question" || intent.type === "mixed" || intent.type === "unknown";
@@ -171,25 +222,25 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
       dispatchCommand(store, {
         prompt: text,
         deviceId,
-        source: "user",
-        skipApproval: false
+        source,
+        operator,
       }).then(result => {
         actionResult = result;
-        actionSummary = result.summary || result.kind || "Action executed";
+        actionSummary = result.summary || result.kind || "Command submitted";
       }).catch(err => {
         actionResult = { error: err.message };
-        actionSummary = `Action failed: ${err.message}`;
+        actionSummary = `Command not accepted: ${err.message}`;
       })
     );
   }
 
   if (needsReply) {
     promises.push(
-      import("./session.mjs").then(({ chat }) =>
-        chat(store, { sessionId, message: text, device })
-      ).then(chatResult => {
+      chat(store, { sessionId, message: text, device: directDevice, operator })
+      .then(chatResult => {
         reply = chatResult.reply;
         sessionId = chatResult.sessionId;
+        modelUsed = chatResult.modelUsed === true;
       }).catch(() => {
         reply = "Sorry, I couldn't process that.";
       })
@@ -199,31 +250,39 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
   // Wait for both to complete
   await Promise.all(promises);
 
-  // Step 4: Build reply for pure action (no chat reply needed)
+  // Step 4: Build an honest reply for pure actions (queued is not executed).
   if (intent.type === "action" && !needsReply) {
-    // For pure actions, give a confirmation reply
+    const commandStatus = actionResult?.command?.status;
     if (actionResult && !actionResult.error) {
-      reply = `✅ ${actionSummary}`;
-      if (actionResult.kind === "briefing") {
-        reply = actionResult.summary;
+      if (commandStatus === "awaiting_approval") {
+        reply = `Understood, ${profile.name}. This sensitive action is waiting for your explicit approval. Nothing has been sent or changed yet.`;
+      } else if (commandStatus === "queued") {
+        reply = `Command received, ${profile.name}. ${actionResult.command?.result_message || "The steps are queued for this phone"}. Execution is not confirmed until the handset acknowledges it.`;
+      } else if (commandStatus === "failed") {
+        reply = `I could not complete that command, ${profile.name}. ${actionResult.command?.result_message || actionSummary}`;
+      } else if (commandStatus === "completed") {
+        reply = `Completed: ${actionResult.command?.result_message || actionSummary}`;
+      } else if (commandStatus) {
+        reply = `Command status is ${commandStatus}, ${profile.name}. ${actionResult.command?.result_message || actionSummary} No completion is being assumed.`;
+      } else {
+        reply = actionSummary;
       }
-      if (actionResult.kind === "schedule") {
-        reply = `⏰ Schedule created: ${actionResult.task?.name || "Task"}\n${actionResult.summary}`;
-      }
-      if (actionResult.kind === "rule") {
-        reply = `🔄 Automation created: ${actionResult.rule?.name || "Rule"}`;
-      }
+      if (actionResult.kind === "briefing") reply = actionResult.summary;
+      if (actionResult.kind === "schedule") reply = `⏰ Schedule created: ${actionResult.task?.name || "Task"}\n${actionResult.summary}`;
+      if (actionResult.kind === "rule") reply = `🔄 Automation created: ${actionResult.rule?.name || "Rule"}`;
     } else {
       reply = `❌ ${actionSummary}`;
     }
   }
 
+  const commandStatus = actionResult?.command?.status;
   return {
     reply,
     intent,
     actionResult,
     sessionId,
-    executed: intent.type === "action" || intent.type === "mixed",
-    modelUsed: intent.type === "question" || intent.type === "mixed" ? true : false
+    executed: commandStatus === "completed",
+    dispatchStatus: commandStatus || (actionResult?.kind || null),
+    modelUsed
   };
 }

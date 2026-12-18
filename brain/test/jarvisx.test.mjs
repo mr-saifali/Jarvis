@@ -7,6 +7,10 @@ import { LocalJsonStore } from "../src/store.mjs";
 import { createApiHandler } from "../api/index.mjs";
 import { candidateNudges } from "../src/proactive/goals.mjs";
 import { listSkillManifests, isSafePublicUrl } from "../src/skills/registry.mjs";
+import { AgentLoop } from "../src/agent/agent-loop.mjs";
+import { SafetyGuard, SAFETY_LEVELS } from "../src/agent/safety-guard.mjs";
+import { evaluateRules } from "../src/engine.mjs";
+import { ABILITY_CATALOG, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
 
 process.env.JARVIS_OPERATOR_TOKEN = "test-operator";
 process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({ "pixel-real": "test-device" });
@@ -80,15 +84,396 @@ test("Memory endpoints remember, list and forget", async t => {
   assert.equal((await store.listMemories()).length, 0);
 });
 
+test("Device memory routes stay scoped and require explicit owned deletes", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  const previousTokens = process.env.JARVIS_DEVICE_TOKENS;
+  process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({
+    "pixel-real": "test-device",
+    "pixel-other": "other-device"
+  });
+  t.after(() => { process.env.JARVIS_DEVICE_TOKENS = previousTokens; });
+  for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
+  const realHeaders = { "x-jarvis-token": "test-device" };
+  const otherHeaders = { "x-jarvis-token": "other-device" };
+
+  await store.createMemory({ id: "mem-real", kind: "fact", text: "real only", device_id: "pixel-real" });
+  await store.createMemory({ id: "mem-other", kind: "fact", text: "other only", device_id: "pixel-other" });
+  await store.upsertProfile({ id: "global-profile", subject: "user", predicate: "role", object: "operator" });
+
+  const realList = await invokeHandler(handler, { url: "/api/memory", headers: realHeaders });
+  assert.equal(realList.status, 200);
+  assert.deepEqual(realList.data.memories.map((memory) => memory.id), ["mem-real"]);
+  assert.equal(realList.data.summary.total, 1);
+  assert.equal(realList.data.summary.profiles, 0);
+  const otherList = await invokeHandler(handler, { url: "/api/memory", headers: otherHeaders });
+  assert.deepEqual(otherList.data.memories.map((memory) => memory.id), ["mem-other"]);
+
+  const crossDelete = await invokeHandler(handler, {
+    method: "DELETE",
+    url: "/api/memory?id=mem-other",
+    headers: realHeaders
+  });
+  assert.equal(crossDelete.status, 404);
+  assert.ok(await store.getMemory("mem-other"));
+
+  const broadDelete = await invokeHandler(handler, {
+    method: "DELETE",
+    url: "/api/memory?all=true",
+    headers: realHeaders
+  });
+  assert.equal(broadDelete.status, 400);
+  assert.ok(await store.getMemory("mem-real"));
+
+  const deleted = await invokeHandler(handler, {
+    method: "DELETE",
+    url: "/api/memory?id=mem-real",
+    headers: realHeaders
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.data.deleted, 1);
+  assert.equal(await store.getMemory("mem-real"), null);
+  assert.ok(await store.getMemory("mem-other"));
+
+  const text = "yaad rakho: meri meeting kal 3 baje hai";
+  const otherAdd = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/memory",
+    headers: otherHeaders,
+    body: { text }
+  });
+  const realAdd = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/memory",
+    headers: realHeaders,
+    body: { text }
+  });
+  assert.equal(otherAdd.status, 200);
+  assert.equal(realAdd.status, 200);
+  assert.equal(otherAdd.data.remembered.length, 1);
+  assert.equal(realAdd.data.remembered.length, 1);
+  const otherId = otherAdd.data.remembered[0].id;
+  const realId = realAdd.data.remembered[0].id;
+  assert.notEqual(otherId, realId);
+  assert.ok(await store.getMemory(otherId), "same-text add must not delete another device's memory");
+  assert.ok(await store.getMemory(realId));
+});
+
+test("Supabase memory scope and delete results stay truthful", async t => {
+  const http = await import("node:http");
+  const { SupabaseRestStore } = await import("../src/store.mjs");
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    requests.push({ method: req.method, url: req.url });
+    res.setHeader("Content-Type", "application/json");
+    if (url.pathname !== "/rest/v1/jarvis_memories") {
+      res.statusCode = 404;
+      return res.end(JSON.stringify({ message: "not found" }));
+    }
+    if (url.searchParams.get("id") === "eq.mem-error") {
+      res.statusCode = 500;
+      return res.end(JSON.stringify({ message: "backend failed" }));
+    }
+    if (req.method === "DELETE") {
+      const deleted = url.searchParams.get("id") === "eq.mem-real";
+      return res.end(JSON.stringify(deleted ? [{ id: "mem-real" }] : []));
+    }
+    return res.end(JSON.stringify([{
+      id: "mem-real",
+      kind: "fact",
+      text: "real only",
+      device_id: "pixel-real",
+      created_at: new Date().toISOString()
+    }]));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const store = new SupabaseRestStore(`http://127.0.0.1:${server.address().port}`, "mock-key");
+
+  const rows = await store.listMemories(100, "pixel-real");
+  assert.equal(rows.length, 1);
+  const listRequest = requests.find((request) => request.method === "GET");
+  const listUrl = new URL(listRequest.url, "http://127.0.0.1");
+  assert.equal(listUrl.searchParams.get("device_id"), "eq.pixel-real");
+  assert.equal(await store.deleteMemory("mem-real"), true);
+  assert.equal(await store.deleteMemory("mem-missing"), false);
+  await assert.rejects(store.getMemory("mem-error"), /500/);
+  await assert.rejects(store.deleteMemory("mem-error"), /500/);
+});
+
 test("Chat falls back gracefully without a model", async t => {
   const store = fixture(t);
   const handler = createApiHandler(() => store);
   for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
-  const res = await invokeHandler(handler, { method: "POST", url: "/api/chat/session", body: { message: "hello Jarvis" } });
+  const res = await invokeHandler(handler, { method: "POST", url: "/api/chat/session", body: { message: "What is photosynthesis?" } });
   assert.equal(res.status, 200);
   assert.equal(res.data.modelUsed, false);
   assert.match(res.data.reply, /configured nahi/i);
   assert.ok(res.data.sessionId);
+});
+
+test("Local JARVIS persona answers persist without claiming model use", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
+
+  const greeting = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/chat/session",
+    body: { message: "Hey Jarvis" }
+  });
+  assert.equal(greeting.status, 200);
+  assert.equal(greeting.data.direct, true);
+  assert.equal(greeting.data.modelUsed, false);
+  assert.match(greeting.data.reply, /JARVIS core is ready/i);
+  const session = await store.getSession(greeting.data.sessionId);
+  assert.equal(session.messages.length, 2);
+  assert.equal(session.messages[0].content, "Hey Jarvis");
+
+  const followUp = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/chat/session",
+    body: { message: "status report", sessionId: greeting.data.sessionId }
+  });
+  assert.equal(followUp.status, 200);
+  assert.equal(followUp.data.modelUsed, false);
+  assert.match(followUp.data.reply, /Simulator telemetry: battery 78%/);
+  assert.match(followUp.data.reply, /No settings were changed/);
+  assert.equal((await store.getSession(greeting.data.sessionId)).messages.length, 4);
+});
+
+test("Ability catalog keeps approval-gated device actions truthful", () => {
+  const catalog = ABILITY_CATALOG;
+  assert.deepEqual(validateAbilityCatalog(), []);
+  for (const id of ["system-screenshot", "ui-automation", "whatsapp-ui", "notification-reply", "sms", "calls"]) {
+    const ability = catalog.find((entry) => entry.id === id);
+    assert.equal(ability.sensitive, true, id);
+    assert.ok(ability.execution.includes("approval"), id);
+    assert.ok(ability.requirementKeys.includes("approval"), id);
+  }
+  for (const id of ["notification-digest", "cloud-vault"]) {
+    const ability = catalog.find((entry) => entry.id === id);
+    assert.ok(ability.execution.includes("approval"), id);
+    assert.ok(ability.requirementKeys.includes("approval"), id);
+  }
+});
+
+test("Device operator profile persists without inventing capabilities", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  const deviceHeaders = { "x-jarvis-token": "test-device" };
+  const registered = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/devices/register",
+    headers: deviceHeaders,
+    body: {
+      deviceId: "pixel-real",
+      name: "Pixel Test",
+      capabilities: { accessibility: false },
+      telemetry: { battery: 64 },
+      operator: { name: "Ada", callSign: "alpha", title: "Operator", language: "en-IN" }
+    }
+  });
+  assert.equal(registered.status, 200);
+  assert.equal(registered.data.device.operator_profile.name, "Ada");
+  assert.equal(registered.data.device.operator_profile.callSign, "ALPHA");
+  assert.equal(registered.data.device.capabilities.accessibility, false);
+
+  const heartbeat = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/devices/heartbeat",
+    headers: deviceHeaders,
+    body: { deviceId: "pixel-real", telemetry: { battery: 63 }, capabilities: { accessibility: false } }
+  });
+  assert.equal(heartbeat.status, 200);
+  assert.equal(heartbeat.data.device.operator_profile.name, "Ada");
+
+  const status = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/command",
+    headers: deviceHeaders,
+    body: { deviceId: "pixel-real", prompt: "status report" }
+  });
+  assert.equal(status.status, 200);
+  assert.equal(status.data.kind, "persona");
+  assert.match(status.data.summary, /Status report, Ada/);
+  assert.match(status.data.summary, /battery 63%/);
+  assert.equal(status.data.command, undefined);
+});
+
+test("Device polling withholds sensitive commands until explicit approval", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  const deviceHeaders = { "x-jarvis-token": "test-device" };
+  const registered = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/devices/register",
+    headers: deviceHeaders,
+    body: { deviceId: "pixel-real", name: "Pixel Test", capabilities: {}, telemetry: {} }
+  });
+  assert.equal(registered.status, 200);
+
+  await store.createCommand({
+    id: "cmd-queued-unapproved",
+    prompt: "Send an unapproved message",
+    summary: "Unapproved",
+    source: "user",
+    device_id: "pixel-real",
+    device_name: "Pixel Test",
+    actions: [{ type: "send_message", recipient: "Mom", message: "hello", status: "queued" }],
+    status: "queued"
+  });
+  const premature = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/devices/heartbeat",
+    headers: deviceHeaders,
+    body: { deviceId: "pixel-real", capabilities: {}, telemetry: {} }
+  });
+  assert.equal(premature.status, 200);
+  assert.equal(premature.data.commands.length, 0);
+  assert.equal((await store.getCommand("cmd-queued-unapproved")).status, "queued");
+
+  await store.createCommand({
+    id: "cmd-awaiting-approval",
+    prompt: "Send an approved message",
+    summary: "Approval test",
+    source: "user",
+    device_id: "pixel-real",
+    device_name: "Pixel Test",
+    actions: [{ type: "send_message", recipient: "Mom", message: "hello", status: "awaiting_approval" }],
+    status: "awaiting_approval"
+  });
+  const approved = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/commands/cmd-awaiting-approval/approve"
+  });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.data.command.status, "queued");
+  assert.equal(approved.data.command.actions[0].approved, true);
+
+  const polling = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/devices/heartbeat",
+    headers: deviceHeaders,
+    body: { deviceId: "pixel-real", capabilities: {}, telemetry: {} }
+  });
+  assert.deepEqual(polling.data.commands.map((command) => command.id), ["cmd-awaiting-approval"]);
+  assert.equal(polling.data.commands[0].actions[0].approved, true);
+});
+
+test("Sensitive actions cannot bypass approval and queued work is not completion", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
+  await store.updateSettings({ confirm_sensitive_actions: false });
+
+  const sensitive = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/agent",
+    body: { prompt: "WhatsApp Mom saying hello", skipApproval: true }
+  });
+  assert.equal(sensitive.status, 200);
+  assert.equal(sensitive.data.command.status, "awaiting_approval");
+  assert.ok(sensitive.data.command.actions.some((action) => action.type === "send_message"));
+  assert.ok(sensitive.data.command.actions.every((action) => action.status === "awaiting_approval"));
+
+  const guard = new SafetyGuard(store, { requireApprovalForSensitive: false });
+  const evaluation = guard.evaluate({
+    prompt: "Send a message",
+    actions: [{ type: "send_message" }]
+  });
+  assert.equal(evaluation.level, SAFETY_LEVELS.APPROVAL);
+  assert.equal(evaluation.requiresApproval, true);
+
+  const agent = new AgentLoop(store);
+  const blocked = await agent._executeTool("send_message", {
+    recipient: "Mom",
+    message: "hello"
+  }, { deviceId: "sim-pixel-9", source: "user", requireApproval: false });
+  assert.equal(blocked.status, "approval_required");
+  assert.equal(blocked.blocked, true);
+
+  const queued = await agent._toolSetBrightness({ level: 55 }, "sim-pixel-9");
+  assert.equal(queued.status, "queued");
+  assert.equal(queued.success, false);
+  assert.equal(queued.command.status, "queued");
+  assert.match(queued.result, /Not executed or verified yet/);
+  assert.doesNotMatch(queued.result, /Brightness set/);
+});
+
+test("AgentLoop continues after completed tools but stops at queued work", async t => {
+  const store = fixture(t);
+  const makeAgent = (toolResult) => {
+    const agent = new AgentLoop(store);
+    let modelCalls = 0;
+    agent.router = {
+      getAvailableProviders: () => ["mock"],
+      chat: async () => {
+        modelCalls += 1;
+        return {
+          content: modelCalls === 1
+            ? "THOUGHT: run one step\nACTION: get_current_time\nPARAMS: {}"
+            : "FINAL: Step finished",
+          usage: { total_tokens: 1 }
+        };
+      }
+    };
+    agent.tools = { list: () => [] };
+    agent.safety = {
+      evaluate: () => ({ level: SAFETY_LEVELS.SAFE }),
+      audit: async () => {}
+    };
+    agent.contextBuilder = { build: async () => ({ messages: [{ role: "system", content: "test" }] }) };
+    agent.memory = { rememberConversation: async () => {} };
+    agent._executeTool = async () => toolResult;
+    return { agent, calls: () => modelCalls };
+  };
+
+  const completed = makeAgent({ success: true, status: "completed", result: "Step completed" });
+  const completedResult = await completed.agent.execute({ goal: "Complete one step" });
+  assert.equal(completedResult.success, true);
+  assert.equal(completedResult.result, "Step finished");
+  assert.equal(completed.calls(), 2);
+
+  const queued = makeAgent({ success: false, status: "queued", result: "Queued, not executed" });
+  const queuedResult = await queued.agent.execute({ goal: "Queue one step" });
+  assert.equal(queuedResult.success, false);
+  assert.equal(queuedResult.status, "queued");
+  assert.equal(queued.calls(), 1);
+});
+
+test("Automation runs cannot disable sensitive-action approval", async t => {
+  const store = fixture(t);
+  await store.updateSettings({ confirm_sensitive_actions: false });
+  await store.createRule({
+    id: "rule-sensitive-test",
+    name: "Sensitive test rule",
+    prompt: "Test rule",
+    event_type: "notification",
+    condition: { app: "WhatsApp" },
+    actions: [{
+      type: "send_message",
+      app: "WhatsApp",
+      recipient: "Mom",
+      message: "hello",
+      label: "Send test message"
+    }],
+    enabled: true,
+    cooldown_seconds: 0,
+    target_device_id: "sim-pixel-9"
+  });
+
+  const fired = await evaluateRules(store, "notification", {
+    id: "notification-test",
+    app: "WhatsApp",
+    sender: "Mom",
+    text: "hello"
+  }, "sim-pixel-9");
+  assert.equal(fired.length, 1);
+  const command = await store.getCommand(fired[0].commandId);
+  assert.equal(command.status, "awaiting_approval");
+  assert.ok(command.actions.every((action) => action.status === "awaiting_approval"));
 });
 
 test("Agent endpoint: deterministic command bina model ke chalta hai, novel prompt 503", async t => {

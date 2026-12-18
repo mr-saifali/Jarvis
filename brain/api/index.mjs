@@ -15,13 +15,12 @@ import {
   tickScheduler
 } from "../src/engine.mjs";
 import { assistantPlan } from "../src/assistant.mjs";
-import { planCommand } from "../src/planner.mjs";
+import { planCommand, planHasSensitiveActions } from "../src/planner.mjs";
 // Merged PR #13: multi-provider router, MemoryEngine, ContextBuilder, AgentLoop
 import { getRouter } from "../src/llm/provider-router.mjs";
 import { MemoryEngine, MEMORY_TYPES } from "../src/memory/memory-engine.mjs";
 import { ContextBuilder } from "../src/context/context-builder.mjs";
 import { getAgent, getToolRegistry, getSafetyGuard, SAFETY_LEVELS } from "../src/agent/index.mjs";
-import { computerUseAgent, youtubeAgent } from "../src/agent/computer-use.mjs";
 import { executeWithToolCalling, listAgentTools } from "../src/agent/tool-agent.mjs";
 import { inspectPage, getLinks, getImages, getPageText, getElementInfo, getForms, getPageMeta, getPageStructure, comparePages, monitorPage, runInspectTool, INSPECT_TOOLS } from "../src/agent/inspect.mjs";
 import { resolveUrl, openInBrowser, searchAndOpen, findOnPage, scrollPage, browserNavigate, manageTabs, getHistory, getBookmarks, addBookmark, removeBookmark, searchHistory, runBrowserTool, BROWSER_TOOLS } from "../src/agent/browser-control.mjs";
@@ -38,9 +37,11 @@ import { webSkills, webSearch, readWebPage, summarizeText, shortenUrl, generateQ
 import { aiSkills, runCode, analyzeSentiment, getTTSConfig, generateName, romanNumeral, calculateAge, findEmoji, generateLorem, calculateHours } from "../src/skills/ai-skills.mjs";
 import { productivitySkills, createEmailDraft, planDay, trackHealth, planWorkout, planStudy, findRecipe, generateInvoice, planTrip } from "../src/skills/productivity-skills.mjs";
 import { maskedConfig, budgetStatus, llmConfig } from "../src/llm/index.mjs";
+import { listAbilities, abilitySummary, getAbility, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
+import { sanitizeOperatorProfile } from "../src/persona/jarvis-persona.mjs";
 
 // Deploy verification ke liye — /api/health (public) ye version dikhata hai.
-const BRAIN_VERSION = "1.1.0";
+const BRAIN_VERSION = "1.2.0";
 
 const APK_DIRECT_URL =
   process.env.JARVIS_APK_URL ||
@@ -54,6 +55,17 @@ function sendJson(res, status, payload) {
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Jarvis-Token");
   res.end(JSON.stringify(payload));
+}
+
+function skillPayload(result, extra = {}) {
+  const error = result?.error || (result?.ok === false ? (result.message || "Skill execution failed") : "");
+  return {
+    ...extra,
+    ok: !error,
+    status: error ? "failed" : "completed",
+    ...(error ? { error: String(error) } : {}),
+    result
+  };
 }
 
 async function readBody(req) {
@@ -93,13 +105,22 @@ function deviceIdentity(req) {
     .filter(([, secret]) => secret === token);
   return matches.length === 1 && !["sim-pixel-9", "auto"].includes(matches[0][0]) ? matches[0][0] : null;
 }
-function publicSettings({confirm_sensitive_actions, timezone, llm_config = {}}) {
+function publicSettings({confirm_sensitive_actions, timezone, llm_config = {}, operator_profile = {}}) {
   const {enabled, provider, model, baseUrl, apiKey} = llm_config;
-  return {confirm_sensitive_actions, timezone, llm_config: {enabled, provider, model, baseUrl, apiKey: apiKey ? "••••••••" : ""}};
+  return {
+    confirm_sensitive_actions,
+    timezone,
+    operator_profile: sanitizeOperatorProfile(operator_profile),
+    llm_config: {enabled, provider, model, baseUrl, apiKey: apiKey ? "••••••••" : ""}
+  };
 }
 async function claimCommands(store, id) {
   const claimed = [];
   for (const cmd of await store.listPendingCommandsForDevice(id)) {
+    const actions = Array.isArray(cmd.actions) ? cmd.actions : [];
+    // A queued label alone is not proof of consent. Sensitive device steps need
+    // the approval marker written by approveCommand before they can be claimed.
+    if (planHasSensitiveActions(actions) && !actions.every((action) => action.approved === true)) continue;
     const row = await store.updateCommand(cmd.id, {status: "executing"}, "queued");
     if (row) claimed.push(row);
   }
@@ -301,8 +322,38 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && bearerToken === process.env.CRON_SECRET;
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/memory", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
       if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityAllowed.includes(pathname))) return denied();
+
+      // Shared, honest capability matrix used by the dashboard and Android app.
+      if (method === "GET" && pathname === "/api/abilities") {
+        const catalogErrors = validateAbilityCatalog();
+        if (catalogErrors.length) return sendJson(res, 500, { ok: false, error: "Ability catalog validation failed", details: catalogErrors });
+        const category = urlObj.searchParams.get("category");
+        const status = urlObj.searchParams.get("status");
+        const query = urlObj.searchParams.get("q") || urlObj.searchParams.get("query") || "";
+        const abilities = listAbilities({ category, status, query });
+        return sendJson(res, 200, {
+          ok: true,
+          abilities,
+          summary: abilitySummary(),
+          filters: { category, status, query },
+          statusMeaning: {
+            ready: "Implementation exists; listed permissions and device support still apply.",
+            limited: "Implementation exists with Android, provider, or verification limits.",
+            api: "Available through a named Brain API skill, not necessarily as a voice command.",
+            setup: "Connector, model, or device hook is not implemented yet."
+          }
+        });
+      }
+      const abilityMatch = pathname.match(/^\/api\/abilities\/([^/]+)$/);
+      if (method === "GET" && abilityMatch) {
+        const ability = getAbility(decodeURIComponent(abilityMatch[1]));
+        return ability
+          ? sendJson(res, 200, { ok: true, ability })
+          : sendJson(res, 404, { ok: false, error: "Ability not found" });
+      }
+
       // Full dashboard state
       if (method === "GET" && pathname === "/api/state") {
 
@@ -347,11 +398,13 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         if (!prompt) {
           return sendJson(res, 400, { ok: false, error: "Command prompt is required" });
         }
+        if (prompt.length > 4000) return sendJson(res, 400, { ok: false, error: "Keep commands under 4000 characters" });
         if (identity && body.deviceId !== identity) return denied();
         const result = await dispatchCommand(store, {
           prompt,
-          deviceId: body.deviceId || "auto",
-          source: identity ? "device" : "user"
+          deviceId: identity || body.deviceId || "auto",
+          source: identity ? "device" : "user",
+          operator: body.operator || null
         });
         return sendJson(res, 200, { ok: true, ...result });
       }
@@ -413,7 +466,13 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
           patch.confirm_sensitive_actions = body.confirm_sensitive_actions;
         }
         if (typeof body.timezone === "string" && body.timezone.trim()) {
-          patch.timezone = body.timezone.trim();
+          patch.timezone = body.timezone.trim().slice(0, 80);
+        }
+        if (body.operator_profile && typeof body.operator_profile === "object" && !Array.isArray(body.operator_profile)) {
+          patch.operator_profile = sanitizeOperatorProfile({
+            ...(current.operator_profile || {}),
+            ...body.operator_profile
+          });
         }
         if (body.llm_config && typeof body.llm_config === "object") {
           const nextKey =
@@ -471,11 +530,9 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
           type: "android",
           online: true,
           last_seen_at: new Date().toISOString(),
-          capabilities: body.capabilities || {
-            accessibility: true,
-            notifications: true
-          },
-          telemetry: body.telemetry || {}
+          capabilities: body.capabilities || {},
+          telemetry: body.telemetry || {},
+          ...(body.operator ? { operator_profile: sanitizeOperatorProfile(body.operator) } : {})
         });
         await store.addLog("info", "bridge", `Device registered: ${device.name} (${device.id})`);
         return sendJson(res, 200, { ok: true, device });
@@ -502,7 +559,12 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
           online: true,
           last_seen_at: new Date().toISOString(),
           capabilities: body.capabilities || existing?.capabilities || {},
-          telemetry
+          telemetry,
+          ...(body.operator
+            ? { operator_profile: sanitizeOperatorProfile(body.operator) }
+            : existing?.operator_profile
+              ? { operator_profile: sanitizeOperatorProfile(existing.operator_profile) }
+              : {})
         });
 
         await evaluateRules(store, "telemetry", telemetry, device.id, new Date(), existing?.telemetry);
@@ -605,14 +667,19 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
           sessionId: body.sessionId || null,
           message: body.message,
           deviceId: identity || body.deviceId || "auto",
-          device: identity ? { id: identity } : null
+          device: identity ? { id: identity } : null,
+          operator: body.operator || null,
+          source: identity ? "device" : "user"
         });
         return sendJson(res, 200, { ok: true, ...result });
       }
 
       // ---------------- Jarvis X: memory ----------------
       if (method === "GET" && pathname === "/api/memory") {
-        const [memories, summary] = await Promise.all([store.listMemories(100), memorySummary(store)]);
+        const [memories, summary] = await Promise.all([
+          store.listMemories(100, identity),
+          memorySummary(store, identity)
+        ]);
         return sendJson(res, 200, { ok: true, memories, summary });
       }
       if (method === "POST" && pathname === "/api/memory") {
@@ -624,11 +691,18 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       }
       if (method === "DELETE" && pathname === "/api/memory") {
         const body = await readBody(req);
-        const result = await forget(store, {
-          id: body.id || urlObj.searchParams.get("id") || null,
-          query: body.query || urlObj.searchParams.get("q") || urlObj.searchParams.get("query") || null,
-          all: body.all === true || urlObj.searchParams.get("all") === "true"
-        });
+        const id = body.id || urlObj.searchParams.get("id") || null;
+        const query = body.query || urlObj.searchParams.get("q") || urlObj.searchParams.get("query") || null;
+        const all = body.all === true || urlObj.searchParams.get("all") === "true";
+        // A phone may delete only one of its own memories after explicit UI
+        // confirmation. Broad/all deletes remain operator-only.
+        if (identity && (!id || query || all)) {
+          return sendJson(res, 400, { ok: false, error: "Device deletes require one explicit memory id" });
+        }
+        const result = await forget(store, { id, query, all, deviceId: identity });
+        if (identity && result.deleted === 0) {
+          return sendJson(res, 404, { ok: false, error: "Memory not found", deleted: 0, ids: [] });
+        }
         return sendJson(res, 200, { ok: true, ...result });
       }
 
@@ -742,7 +816,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
           if (skill) {
             try {
               const result = await skill.execute(args);
-              return sendJson(res, 200, { ok: true, skill: skillName, type: skill.category, result });
+              return sendJson(res, 200, skillPayload(result, { skill: skillName, type: skill.category }));
             } catch (err) {
               return sendJson(res, 500, { ok: false, error: err.message });
             }
@@ -756,48 +830,48 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       if (method === "GET" && pathname === "/api/utility/weather") {
         const city = urlObj.searchParams.get("city") || "Patna";
         const result = await getWeather({ city });
-        return sendJson(res, 200, { ok: true, result });
+        return sendJson(res, 200, skillPayload(result));
       }
 
       if (method === "GET" && pathname === "/api/utility/news") {
         const category = urlObj.searchParams.get("category") || "general";
         const count = parseInt(urlObj.searchParams.get("count") || "5");
         const result = await getNews({ category, count });
-        return sendJson(res, 200, { ok: true, result });
+        return sendJson(res, 200, skillPayload(result));
       }
 
       if (method === "POST" && pathname === "/api/utility/translate") {
         const body = await readBody(req);
         const result = await translate({ text: body.text, from: body.from || "auto", to: body.to || "en" });
-        return sendJson(res, 200, { ok: true, result });
+        return sendJson(res, 200, skillPayload(result));
       }
 
       if (method === "POST" && pathname === "/api/utility/math") {
         const body = await readBody(req);
         const result = solveMath({ expression: body.expression });
-        return sendJson(res, 200, { ok: true, result });
+        return sendJson(res, 200, skillPayload(result));
       }
 
       if (method === "POST" && pathname === "/api/utility/define") {
         const body = await readBody(req);
         const result = await defineWord({ word: body.word });
-        return sendJson(res, 200, { ok: true, result });
+        return sendJson(res, 200, skillPayload(result));
       }
 
       if (method === "POST" && pathname === "/api/utility/convert") {
         const body = await readBody(req);
         if (body.type === "currency") {
           const result = await convertCurrency({ amount: body.amount, from: body.from, to: body.to });
-          return sendJson(res, 200, { ok: true, result });
+          return sendJson(res, 200, skillPayload(result));
         }
         const result = convertUnit({ value: body.value, from: body.from, to: body.to });
-        return sendJson(res, 200, { ok: true, result });
+        return sendJson(res, 200, skillPayload(result));
       }
 
       if (method === "GET" && pathname === "/api/utility/fun") {
         const type = urlObj.searchParams.get("type") || "joke";
         const result = type === "fact" ? await getFact() : await getJoke();
-        return sendJson(res, 200, { ok: true, result });
+        return sendJson(res, 200, skillPayload(result));
       }
 
       // === PHASE 1+2 (merged PR #13): LLM, Memory, Agent Routes ===
@@ -960,11 +1034,10 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         const result = await executeWithToolCalling(store, {
           goal,
           deviceId: body.deviceId || identity || "auto",
-          source: identity ? "device" : "user",
-          requireApproval: Boolean(body.requireApproval)
+          source: identity ? "device" : "user"
         });
 
-        return sendJson(res, 200, { ok: true, ...result });
+        return sendJson(res, 200, { ok: result.success !== false, ...result });
       }
 
       // Native tool calling agent — list available tools
@@ -999,36 +1072,14 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         });
       }
 
-      // Computer Use Agent: screenshot → understand → act → repeat
-      if (method === "POST" && pathname === "/api/agent/computer-use") {
-        const body = await readBody(req);
-        const goal = String(body.goal || "").trim();
-        if (!goal) return sendJson(res, 400, { ok: false, error: "goal required" });
-        try {
-          const result = await computerUseAgent(store, {
-            goal,
-            deviceId: body.deviceId || identity || "auto"
-          });
-          return sendJson(res, 200, { ok: true, ...result });
-        } catch (err) {
-          return sendJson(res, 500, { ok: false, error: err.message });
-        }
-      }
-
-      // YouTube Agent: "R2H video dikhao" → auto search + play
-      if (method === "POST" && pathname === "/api/agent/youtube") {
-        const body = await readBody(req);
-        const query = String(body.query || "").trim();
-        if (!query) return sendJson(res, 400, { ok: false, error: "query required" });
-        try {
-          const result = await youtubeAgent(store, {
-            query,
-            deviceId: body.deviceId || identity || "auto"
-          });
-          return sendJson(res, 200, { ok: true, ...result });
-        } catch (err) {
-          return sendJson(res, 500, { ok: false, error: err.message });
-        }
+      // Autonomous screenshot → tap loops are not exposed without a distinct
+      // approval grant. Exact UI actions can still use /api/command + approval.
+      if (method === "POST" && (pathname === "/api/agent/computer-use" || pathname === "/api/agent/youtube")) {
+        return sendJson(res, 409, {
+          ok: false,
+          status: "approval_required",
+          error: "Autonomous screenshot-driven UI execution is disabled. Submit an exact command through /api/command and approve it explicitly; use a normal YouTube search handoff instead of auto-play."
+        });
       }
 
       // ============ LIVE PAGE INSPECTION ============

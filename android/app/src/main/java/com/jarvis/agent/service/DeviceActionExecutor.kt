@@ -26,7 +26,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.jarvis.agent.data.JarvisConfig
 import com.jarvis.agent.data.JarvisLogStore
+import com.jarvis.agent.data.OperatorProfileStore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,6 +37,12 @@ class DeviceActionExecutor(private val context: Context) {
 
     companion object {
         private const val ALERT_CHANNEL = "jarvis_alerts"
+        private val APPROVAL_REQUIRED_TYPES = setOf(
+            "send_message", "send_sms", "make_call", "reply_notification",
+            "take_screenshot", "ui_tap", "ui_scroll", "lock_screen",
+            "summarize_notifications", "save_to_vault", "delete_memory",
+            "delete_file", "delete_vault_entry", "run_code"
+        )
     }
 
     suspend fun executeActions(actions: JSONArray, speakResult: Boolean = false, silent: Boolean = false): Pair<String, JSONArray> {
@@ -49,6 +58,21 @@ class DeviceActionExecutor(private val context: Context) {
             val type = action.optString("type", "")
             val requiresUnlock = action.optBoolean("requiresUnlock", false)
 
+            // Brain-completed cloud steps are included in mixed command payloads. Preserve
+            // their result instead of executing or acknowledging them a second time.
+            if (action.optString("status", "") == "done") {
+                resultActions.put(action)
+                continue
+            }
+            // Local parsers never emit these types. This second gate also stops a
+            // malformed or prematurely queued payload from bypassing Brain approval.
+            if (type in APPROVAL_REQUIRED_TYPES && !action.optBoolean("approved", false)) {
+                blocked++
+                action.put("status", "blocked")
+                action.put("detail", "Explicit approval required — action was not executed")
+                resultActions.put(action)
+                continue
+            }
             if (blocked > 0 && action.optBoolean("stopOnFailure")) {
                 resultActions.put(action.put("status", "skipped").put("detail", "Earlier workflow step failed"))
                 continue
@@ -74,12 +98,14 @@ class DeviceActionExecutor(private val context: Context) {
         }
 
         val config = JarvisConfig(context)
-        if (!silent && (speakResult || config.voiceFeedback) && !spokeExplicitly && executed > 0 && lastLabel.isNotBlank()) {
-            JarvisVoiceEngine.speak(context, "Done, sir. $lastLabel")
+        val status = if (actions.length() == 0 || blocked > 0) "failed" else "completed"
+        if (!silent && status == "completed" && (speakResult || config.voiceFeedback) && !spokeExplicitly && executed > 0 && lastLabel.isNotBlank()) {
+            val operator = OperatorProfileStore(context).profile
+            withContext(Dispatchers.Main) {
+                JarvisVoiceEngine.speak(context, "Done, ${operator.name}. $lastLabel", operator.language)
+            }
         }
 
-        val workflow = (0 until actions.length()).any { actions.optJSONObject(it)?.optBoolean("stopOnFailure") == true }
-        val status = if ((executed == 0 || workflow) && blocked > 0) "failed" else "completed"
         return status to resultActions
     }
 
@@ -112,6 +138,10 @@ class DeviceActionExecutor(private val context: Context) {
                     )
                 }
                 "set_dnd" -> setDnd(action.optBoolean("enabled", true))
+                "set_battery_saver" -> {
+                    JarvisLogStore.append("Battery saver toggle is restricted; open Battery settings instead")
+                    false
+                }
                 "set_brightness" -> setBrightness(action.optInt("level", 50))
                 "set_flashlight" -> setFlashlight(action.optBoolean("enabled", true))
                 "set_volume" -> setVolume(
@@ -121,7 +151,9 @@ class DeviceActionExecutor(private val context: Context) {
                 "media_control" -> dispatchMediaKey(action.optString("command", "play_pause"))
                 "speak_tts" -> {
                     val text = action.optString("text", action.optString("message", ""))
-                    JarvisVoiceEngine.speak(context, text)
+                    withContext(Dispatchers.Main) {
+                        JarvisVoiceEngine.speak(context, text)
+                    }
                     true
                 }
                 "ring_phone" -> ringPhone(action.optString("message", "Jarvis is locating your phone"))
@@ -150,8 +182,8 @@ class DeviceActionExecutor(private val context: Context) {
                 "navigate_home" -> JarvisAccessibilityService.instance?.goHome() ?: false
                 "navigate_back" -> JarvisAccessibilityService.instance?.goBack() ?: false
                 else -> {
-                    JarvisLogStore.append("Handled cloud/noop step: $type")
-                    true
+                    JarvisLogStore.append("Unsupported action rejected: $type")
+                    false
                 }
             }
         } catch (e: Exception) {
@@ -333,7 +365,12 @@ class DeviceActionExecutor(private val context: Context) {
 
     private fun openUrl(url: String): Boolean {
         if (url.isBlank()) return false
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        val uri = Uri.parse(url)
+        if (uri.scheme?.lowercase() !in setOf("http", "https", "google.navigation")) {
+            JarvisLogStore.append("Rejected non-web URI scheme")
+            return false
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)

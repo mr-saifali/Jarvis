@@ -35,11 +35,13 @@ export class SafetyGuard {
   constructor(store, config = {}) {
     this.store = store;
     this.config = {
-      requireApprovalForSensitive: config.requireApprovalForSensitive ?? true,
       maxDailyCommands: config.maxDailyCommands || 500,
       maxDailyTokens: config.maxDailyTokens || 1000000,
       enableInjectionDetection: config.enableInjectionDetection ?? true,
-      ...config
+      ...config,
+      // Sensitive-action confirmation is a standing safety invariant, not a
+      // caller-configurable option.
+      requireApprovalForSensitive: true
     };
 
     // In-memory rate tracking (per process)
@@ -82,7 +84,11 @@ export class SafetyGuard {
 
     // 3. Check if actions require approval
     const sensitiveActions = actions.filter(a =>
-      a.sensitive || ['send_message', 'send_sms', 'make_call'].includes(a.type)
+      a.sensitive || [
+        'send_message', 'send_sms', 'make_call', 'reply_notification',
+        'take_screenshot', 'ui_tap', 'ui_scroll', 'lock_screen',
+        'summarize_notifications', 'save_to_vault', 'save_note'
+      ].includes(a.type)
     );
 
     if (sensitiveActions.length > 0 && this.config.requireApprovalForSensitive) {

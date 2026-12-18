@@ -323,7 +323,6 @@ export async function openInBrowser(store, url, { userId = null, deviceId = "aut
       prompt: `Open ${url} in browser`,
       deviceId,
       source,
-      skipApproval: false
     });
 
     return {
@@ -368,7 +367,6 @@ export async function findOnPage(store, text, { deviceId = "auto", source = "use
       prompt: `Find "${text}" on current page`,
       deviceId,
       source,
-      skipApproval: false
     });
 
     return { ok: true, text, result: result.summary || "Searching..." };
@@ -387,7 +385,6 @@ export async function scrollPage(store, direction = "down", { deviceId = "auto",
       prompt: `Scroll ${direction}`,
       deviceId,
       source,
-      skipApproval: false
     });
 
     return { ok: true, direction, result: result.summary || "Scrolled" };
@@ -403,7 +400,7 @@ export async function browserNavigate(store, action, { deviceId = "auto", source
   try {
     const { dispatchCommand } = await import("../engine.mjs");
     const prompt = action === "back" ? "Go back in browser" : "Go forward in browser";
-    const result = await dispatchCommand(store, { prompt, deviceId, source, skipApproval: false });
+    const result = await dispatchCommand(store, { prompt, deviceId, source });
 
     return { ok: true, action, result: result.summary || "Navigated" };
   } catch (err) {
@@ -435,7 +432,7 @@ export async function manageTabs(store, action, { url = null, deviceId = "auto",
         return { ok: false, error: `Unknown action: ${action}` };
     }
 
-    const result = await dispatchCommand(store, { prompt, deviceId, source, skipApproval: false });
+    const result = await dispatchCommand(store, { prompt, deviceId, source });
     return { ok: true, action, result: result.summary || "Done" };
   } catch (err) {
     return { ok: false, error: err.message };

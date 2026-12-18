@@ -20,7 +20,7 @@ export async function remember(store, { text, source = "user", deviceId = null, 
   const facts = await extractFacts(text, { store, allowModel });
   if (!facts.length) return { remembered: [], skipped: true };
 
-  const existing = await store.listMemories(200);
+  const existing = await store.listMemories(200, deviceId);
   const remembered = [];
   for (const fact of facts) {
     const key = norm(fact.text);
@@ -40,8 +40,8 @@ export async function remember(store, { text, source = "user", deviceId = null, 
   return { remembered, skipped: false };
 }
 
-export async function recall(store, query, { limit = 8 } = {}) {
-  const memories = await store.searchMemories(query, limit);
+export async function recall(store, query, { limit = 8, deviceId = null } = {}) {
+  const memories = await store.searchMemories(query, limit, deviceId);
   return memories.map((m) => ({
     id: m.id,
     kind: m.kind,
@@ -54,22 +54,22 @@ export async function recall(store, query, { limit = 8 } = {}) {
 /**
  * Bhoolna: id se, query se (top matches), ya sab (all=true, sirf explicit).
  */
-export async function forget(store, { id = null, query = null, all = false } = {}) {
-  if (all) {
-    const allRows = await store.listMemories(500);
-    for (const row of allRows) await store.deleteMemory(row.id);
-    return { deleted: allRows.length };
-  }
+export async function forget(store, { id = null, query = null, all = false, deviceId = null } = {}) {
+  const remove = async (rows) => {
+    const ids = [];
+    for (const row of rows) {
+      if (await store.deleteMemory(row.id)) ids.push(row.id);
+    }
+    return { deleted: ids.length, ids };
+  };
+  if (all) return remove(await store.listMemories(500, deviceId));
   if (id) {
-    await store.deleteMemory(id);
-    return { deleted: 1, ids: [id] };
+    const row = await store.getMemory(id);
+    if (!row || (deviceId && row.device_id !== deviceId)) return { deleted: 0, ids: [] };
+    return remove([row]);
   }
-  if (query) {
-    const matches = await store.searchMemories(query, 10);
-    for (const row of matches) await store.deleteMemory(row.id);
-    return { deleted: matches.length, ids: matches.map((m) => m.id) };
-  }
-  return { deleted: 0 };
+  if (query) return remove(await store.searchMemories(query, 10, deviceId));
+  return { deleted: 0, ids: [] };
 }
 
 /**
@@ -91,11 +91,11 @@ export async function buildContext(store, query, { maxChars = 1200, limit = 8 } 
   return block;
 }
 
-export async function memorySummary(store) {
-  const memories = await store.listMemories(500);
+export async function memorySummary(store, deviceId = null) {
+  const memories = await store.listMemories(500, deviceId);
   const byKind = {};
   for (const m of memories) byKind[m.kind || "fact"] = (byKind[m.kind || "fact"] || 0) + 1;
-  const profiles = await (store.getProfiles ? store.getProfiles() : []);
+  const profiles = deviceId ? [] : await (store.getProfiles ? store.getProfiles() : []);
   return { total: memories.length, byKind, profiles: profiles.length };
 }
 

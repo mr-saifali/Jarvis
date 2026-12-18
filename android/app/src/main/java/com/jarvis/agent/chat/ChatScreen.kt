@@ -15,14 +15,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.agent.data.JarvisApiClient
 import com.jarvis.agent.data.JarvisConfig
+import com.jarvis.agent.data.OperatorProfileStore
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 // HUD colors
 private val VoidBlack = Color(0xFF030508)
@@ -39,13 +40,14 @@ data class ChatMessage(
     val role: String, // "user" | "jarvis" | "system"
     val text: String,
     val intent: String = "",
-    val actionResult: String = "",
-    val modelUsed: String = ""
+    val actionResult: String = ""
 )
 
 @Composable
 fun ChatScreen(config: JarvisConfig) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val api = remember(config) { JarvisApiClient(config) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var inputText by remember { mutableStateOf("") }
     var isTyping by remember { mutableStateOf(false) }
@@ -107,7 +109,7 @@ fun ChatScreen(config: JarvisConfig) {
                 Text("⚡", fontSize = 48.sp)
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    "JARVIS ONLINE",
+                    "JARVIS CHAT",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 14.sp,
                     letterSpacing = 3.sp,
@@ -116,7 +118,7 @@ fun ChatScreen(config: JarvisConfig) {
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    "Ask me anything. I can control your phone,\nbrowse the web, run skills, and more.",
+                    "Ask questions or submit phone commands.\nAbility limits and approval states stay visible with each response.",
                     fontSize = 13.sp,
                     color = MutedSlate,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -163,13 +165,19 @@ fun ChatScreen(config: JarvisConfig) {
 
                 scope.launch {
                     try {
-                        val api = JarvisApiClient(config)
-                        val result = api.sendChatMessage(text)
+                        val result = api.sendChatMessage(text, OperatorProfileStore(context).profile)
                         val reply = result.optString("reply", result.optString("response", "I received your message."))
-                        val intent = result.optString("intent", "")
-                        val actionResult = result.optString("actionResult", "")
-                        val modelUsed = result.optString("modelUsed", "")
-                        messages.add(ChatMessage("jarvis", reply, intent, actionResult, modelUsed))
+                        val intent = result.optJSONObject("intent")?.optString("type", "").orEmpty()
+                        val action = result.optJSONObject("actionResult")
+                        val command = action?.optJSONObject("command")
+                        val status = result.optString("dispatchStatus", "").ifBlank {
+                            command?.optString("status", "").orEmpty()
+                        }.ifBlank {
+                            action?.optString("status", action?.optString("kind", "")).orEmpty()
+                        }.ifBlank {
+                            if (action?.has("error") == true) "failed" else ""
+                        }
+                        messages.add(ChatMessage("jarvis", reply, intent, status))
                     } catch (e: Exception) {
                         messages.add(ChatMessage("system", "Error: ${e.message ?: "Connection failed"}"))
                     } finally {
@@ -185,6 +193,11 @@ fun ChatScreen(config: JarvisConfig) {
 fun ChatBubble(msg: ChatMessage) {
     val isUser = msg.role == "user"
     val isSystem = msg.role == "system"
+    val actionColor = when (msg.actionResult.lowercase()) {
+        "completed" -> SuccessNeon
+        "failed", "error", "blocked", "cancelled" -> Color(0xFFFF4D6A)
+        else -> TitaniumGold
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -259,17 +272,17 @@ fun ChatBubble(msg: ChatMessage) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "⚡ ACTION",
+                    if (msg.actionResult == "completed") "✓ STATUS" else "◆ STATUS",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 8.sp,
                     letterSpacing = 1.5.sp,
-                    color = SuccessNeon
+                    color = actionColor
                 )
                 Text(
                     msg.actionResult.take(60),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
-                    color = MutedSlate,
+                    color = actionColor,
                     maxLines = 1
                 )
             }
