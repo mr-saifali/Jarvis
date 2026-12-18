@@ -15,14 +15,19 @@
 import { getRouter } from "../llm/provider-router.mjs";
 import { toolForModel, validateToolCall, isSensitiveTool } from "./tools.mjs";
 import { getSafetyGuard, SAFETY_LEVELS } from "./safety-guard.mjs";
+import { INSPECT_TOOLS, runInspectTool } from "./inspect.mjs";
 import { llmConfig } from "../llm/index.mjs";
 
 const MAX_ITERATIONS = 15;
 const MAX_TOOL_RESULTS = 5000; // chars per tool result
 
-const SYSTEM_PROMPT = `You are J.A.R.V.I.S., an autonomous AI agent with access to phone control tools.
+const SYSTEM_PROMPT = `You are J.A.R.V.I.S., an autonomous AI agent with access to phone control tools AND web page inspection tools.
 
-You can take actions on the user's Android phone using the provided tools.
+You can take actions on the user's Android phone AND inspect any web page live.
+
+## Tools Categories
+- **Device tools**: Control phone (flashlight, volume, apps, alarms, etc.)
+- **Inspect tools**: Fetch and analyze web pages (links, images, text, forms, meta, compare)
 
 ## Rules
 1. Use tools to accomplish the user's request step by step
@@ -31,7 +36,8 @@ You can take actions on the user's Android phone using the provided tools.
 4. If a step fails, analyze why and try an alternative or stop
 5. For sensitive actions (messages, calls), the system will handle approval
 6. Complete the task as efficiently as possible — minimum steps
-7. If you need information, use search/read tools first
+7. For web research, use inspect tools first to gather information
+8. For phone actions, use device tools directly
 
 ## When Done
 When the task is complete, respond with a final summary (no tool call).
@@ -61,7 +67,13 @@ export async function executeWithToolCalling(store, {
   }
 
   const router = getRouter();
-  const tools = toolForModel();
+  const deviceTools = toolForModel();
+  const inspectToolSchemas = INSPECT_TOOLS.map(t => ({
+    name: t.name,
+    description: t.description,
+    parameters: t.parameters
+  }));
+  const tools = [...deviceTools, ...inspectToolSchemas];
   const safety = getSafetyGuard(store);
   const steps = [];
   let totalTokens = 0;
@@ -267,7 +279,17 @@ export async function executeWithToolCalling(store, {
  */
 async function executeTool(store, toolName, args, context) {
   try {
-    // Import dispatchCommand for phone actions
+    // Check if it's an inspect tool first
+    const inspectTool = INSPECT_TOOLS.find(t => t.name === toolName);
+    if (inspectTool) {
+      const result = await runInspectTool(toolName, args);
+      return {
+        success: result.ok !== false,
+        result: JSON.stringify(result).substring(0, 2000)
+      };
+    }
+
+    // Otherwise, it's a phone/device tool — use dispatchCommand
     const { dispatchCommand } = await import("../engine.mjs");
 
     // Map tool name to dispatch prompt
@@ -348,14 +370,21 @@ function buildPromptFromTool(toolName, args) {
  * List all available tools with their schemas
  */
 export function listAgentTools() {
-  const tools = toolForModel();
+  const deviceTools = toolForModel();
+  const allTools = [
+    ...deviceTools.map(t => ({ ...t, sensitive: isSensitiveTool(t.name), category: "device" })),
+    ...INSPECT_TOOLS.map(t => ({ ...t, sensitive: false, category: "inspect" }))
+  ];
   return {
-    total: tools.length,
-    tools: tools.map(t => ({
+    total: allTools.length,
+    deviceTools: deviceTools.length,
+    inspectTools: INSPECT_TOOLS.length,
+    tools: allTools.map(t => ({
       name: t.name,
       description: t.description,
       parameters: t.parameters,
-      sensitive: isSensitiveTool(t.name)
+      sensitive: t.sensitive,
+      category: t.category
     }))
   };
 }

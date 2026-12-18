@@ -23,6 +23,7 @@ import { ContextBuilder } from "../src/context/context-builder.mjs";
 import { getAgent, getToolRegistry, getSafetyGuard, SAFETY_LEVELS } from "../src/agent/index.mjs";
 import { computerUseAgent, youtubeAgent } from "../src/agent/computer-use.mjs";
 import { executeWithToolCalling, listAgentTools } from "../src/agent/tool-agent.mjs";
+import { inspectPage, getLinks, getImages, getPageText, getElementInfo, getForms, getPageMeta, getPageStructure, comparePages, monitorPage, runInspectTool, INSPECT_TOOLS } from "../src/agent/inspect.mjs";
 // Jarvis X base: memory API, chat sessions, proactive, perception, skills, LLM facade
 import { remember, forget, memorySummary } from "../src/memory/index.mjs";
 import { chat } from "../src/chat/index.mjs";
@@ -299,7 +300,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && bearerToken === process.env.CRON_SECRET;
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
       if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityAllowed.includes(pathname))) return denied();
       // Full dashboard state
       if (method === "GET" && pathname === "/api/state") {
@@ -1027,6 +1028,133 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         } catch (err) {
           return sendJson(res, 500, { ok: false, error: err.message });
         }
+      }
+
+      // ============ LIVE PAGE INSPECTION ============
+
+      // Inspect any web page
+      if (method === "POST" && pathname === "/api/agent/inspect") {
+        const body = await readBody(req);
+        const url = String(body.url || "").trim();
+        if (!url) return sendJson(res, 400, { ok: false, error: "url required" });
+
+        try {
+          const result = await inspectPage(url, { maxText: body.maxText || 5000 });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Extract links from a page
+      if (method === "POST" && pathname === "/api/agent/inspect/links") {
+        const body = await readBody(req);
+        const url = String(body.url || "").trim();
+        if (!url) return sendJson(res, 400, { ok: false, error: "url required" });
+        try {
+          const result = await getLinks(url);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Extract images from a page
+      if (method === "POST" && pathname === "/api/agent/inspect/images") {
+        const body = await readBody(req);
+        const url = String(body.url || "").trim();
+        if (!url) return sendJson(res, 400, { ok: false, error: "url required" });
+        try {
+          const result = await getImages(url);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Extract text from a page
+      if (method === "POST" && pathname === "/api/agent/inspect/text") {
+        const body = await readBody(req);
+        const url = String(body.url || "").trim();
+        if (!url) return sendJson(res, 400, { ok: false, error: "url required" });
+        try {
+          const result = await getPageText(url);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Find specific elements on a page
+      if (method === "POST" && pathname === "/api/agent/inspect/element") {
+        const body = await readBody(req);
+        const url = String(body.url || "").trim();
+        const selector = String(body.selector || "").trim();
+        if (!url || !selector) return sendJson(res, 400, { ok: false, error: "url and selector required" });
+        try {
+          const result = await getElementInfo(url, selector);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Extract forms from a page
+      if (method === "POST" && pathname === "/api/agent/inspect/forms") {
+        const body = await readBody(req);
+        const url = String(body.url || "").trim();
+        if (!url) return sendJson(res, 400, { ok: false, error: "url required" });
+        try {
+          const result = await getForms(url);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Extract meta tags from a page
+      if (method === "POST" && pathname === "/api/agent/inspect/meta") {
+        const body = await readBody(req);
+        const url = String(body.url || "").trim();
+        if (!url) return sendJson(res, 400, { ok: false, error: "url required" });
+        try {
+          const result = await getPageMeta(url);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Get page structure
+      if (method === "POST" && pathname === "/api/agent/inspect/structure") {
+        const body = await readBody(req);
+        const url = String(body.url || "").trim();
+        if (!url) return sendJson(res, 400, { ok: false, error: "url required" });
+        try {
+          const result = await getPageStructure(url);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // Compare two pages
+      if (method === "POST" && pathname === "/api/agent/inspect/compare") {
+        const body = await readBody(req);
+        const url1 = String(body.url1 || "").trim();
+        const url2 = String(body.url2 || "").trim();
+        if (!url1 || !url2) return sendJson(res, 400, { ok: false, error: "url1 and url2 required" });
+        try {
+          const result = await comparePages(url1, url2);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // List available inspect tools
+      if (method === "GET" && pathname === "/api/agent/inspect/tools") {
+        return sendJson(res, 200, { ok: true, tools: INSPECT_TOOLS });
       }
 
       // Memory: store a fact/preference
