@@ -14,8 +14,48 @@ import java.net.URL
 data class BrainCommand(
     val id: String,
     val prompt: String,
-    val actions: JSONArray
-)
+    val actions: JSONArray,
+    val summary: String = "",
+    val resultMessage: String = "",
+    val verification: String = ""
+) {
+    val ackMessage: String
+        get() {
+            val parts = mutableListOf<String>()
+            if (summary.isNotBlank()) parts.add(summary.trim())
+            if (verification.isNotBlank()) parts.add(verification.trim())
+            if (resultMessage.isNotBlank() && resultMessage.trim() !in parts) parts.add(resultMessage.trim())
+            return parts.joinToString(" · ").ifEmpty { "Executed on Android device" }
+        }
+}
+
+/**
+ * Brain ka verification object chhote text me — "Verified 2/2" ya
+ * "Verify: 1/2 ok · failed: set_dnd (dnd)".
+ */
+internal fun verificationSummary(verification: JSONObject?): String {
+    if (verification == null) return ""
+    val checks = verification.optJSONArray("checks") ?: JSONArray()
+    if (checks.length() == 0) return ""
+    val verified = verification.optInt("verified", 0)
+    val failed = verification.optInt("failed", 0)
+    val unverifiable = verification.optInt("unverifiable", 0)
+    val bad = mutableListOf<String>()
+    for (i in 0 until checks.length()) {
+        val c = checks.optJSONObject(i) ?: continue
+        if (!c.optBoolean("ok", true)) {
+            bad.add("${c.optString("type", "step")} (${c.optString("key", "state")})")
+        }
+    }
+    val head = if (failed == 0) "Verified $verified/${checks.length()}"
+    else "Verify: $verified/${checks.length()} ok"
+    val tail = when {
+        bad.isNotEmpty() -> " · failed: ${bad.joinToString(", ")}"
+        unverifiable > 0 -> " · $unverifiable unverifiable"
+        else -> ""
+    }
+    return head + tail
+}
 
 class PairingRequired : Exception("Check the Brain URL and this phone’s device token in Setup, then tap Save & Connect.")
 
@@ -84,7 +124,10 @@ class JarvisApiClient(private val config: JarvisConfig) {
                     BrainCommand(
                         id = obj.getString("id"),
                         prompt = obj.optString("prompt", ""),
-                        actions = obj.optJSONArray("actions") ?: JSONArray()
+                        actions = obj.optJSONArray("actions") ?: JSONArray(),
+                        summary = obj.optString("summary", ""),
+                        resultMessage = obj.optString("result_message", ""),
+                        verification = verificationSummary(obj.optJSONObject("verification"))
                     )
                 )
             }

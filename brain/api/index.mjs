@@ -13,6 +13,8 @@ import {
   resolveTargetDevice,
   tickScheduler
 } from "../src/engine.mjs";
+import { assistantPlan } from "../src/assistant.mjs";
+import { planCommand } from "../src/planner.mjs";
 // Merged PR #13: multi-provider router, MemoryEngine, ContextBuilder, AgentLoop
 import { getRouter } from "../src/llm/provider-router.mjs";
 import { MemoryEngine, MEMORY_TYPES } from "../src/memory/memory-engine.mjs";
@@ -441,11 +443,22 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         if (!prompt) return sendJson(res, 400, { ok: false, error: "prompt is required" });
         const deviceId = identity || body.deviceId || "auto";
         try {
+          // Deterministic plan hamesha backup ban ke rehta hai — model na ho to bhi kaam chalta hai.
+          let deterministic = null;
+          try {
+            const settings = await store.getSettings();
+            deterministic =
+              (await assistantPlan(store, settings, prompt, identity ? "device" : "user")) ||
+              (await planCommand(prompt, settings.llm_config));
+          } catch {
+            deterministic = null;
+          }
           const result = await dispatchAgentCommand(store, {
             prompt,
             deviceId,
             source: identity ? "device" : "user",
-            sessionId: body.sessionId || null
+            sessionId: body.sessionId || null,
+            deterministic
           });
           return sendJson(res, 200, { ok: true, ...result });
         } catch (err) {
