@@ -16,43 +16,31 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.jarvis.agent.data.JarvisApiClient
 import com.jarvis.agent.data.JarvisConfig
@@ -68,6 +56,26 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+// ═══════════════════════════════════════════════════════
+// J.A.R.V.I.S. — Obsidian Void & Liquid Glass HUD
+// Arc Reactor Cyan + Titanium Gold
+// ═══════════════════════════════════════════════════════
+
+object HudColors {
+    val VoidBlack = Color(0xFF030508)
+    val GlassSurface = Color(0xB00B111A)
+    val GlassBorder = Color(0x2900E5FF)
+    val GlassHighlight = Color(0x14FFFFFF)
+    val ArcCyan = Color(0xFF00E5FF)
+    val ArcCyanDim = Color(0xFF0088AA)
+    val TitaniumGold = Color(0xFFF5C451)
+    val IceWhite = Color(0xFFF2F8FF)
+    val MutedSlate = Color(0xFF6C8198)
+    val SuccessNeon = Color(0xFF00FF88)
+    val AmberWarning = Color(0xFFFFB800)
+    val ErrorRed = Color(0xFFFF4D6A)
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,20 +86,168 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFF38BDF8),
-                    background = Color(0xFF070B12),
-                    surface = Color(0xFF0E1522)
+                    primary = HudColors.ArcCyan,
+                    background = HudColors.VoidBlack,
+                    surface = HudColors.GlassSurface,
+                    onPrimary = HudColors.VoidBlack,
+                    onBackground = HudColors.IceWhite,
+                    onSurface = HudColors.IceWhite
                 )
             ) {
-                JarvisScreen(config = config)
+                JarvisHudScreen(config = config)
             }
         }
     }
 }
 
+// ═══ HUD GLASS CARD ═══
+@Composable
+fun HudGlassCard(
+    modifier: Modifier = Modifier,
+    accent: Color = HudColors.ArcCyan,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(8.dp, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(HudColors.GlassSurface)
+            .border(1.dp, HudColors.GlassBorder, RoundedCornerShape(18.dp))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content
+    )
+}
+
+// ═══ HUD BADGE ═══
+@Composable
+fun HudBadge(text: String, color: Color = HudColors.ArcCyan) {
+    Text(
+        text = text.uppercase(),
+        fontFamily = FontFamily.Monospace,
+        fontSize = 10.sp,
+        letterSpacing = 1.5.sp,
+        color = color,
+        modifier = Modifier
+            .background(color.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    )
+}
+
+// ═══ HUD BUTTON ═══
+@Composable
+fun HudButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    gold: Boolean = false,
+    enabled: Boolean = true
+) {
+    val bgColor = when {
+        gold -> HudColors.TitaniumGold
+        primary -> Brush.horizontalGradient(listOf(HudColors.ArcCyan, HudColors.ArcCyanDim))
+        else -> Brush.horizontalGradient(listOf(Color(0x3300E5FF), Color(0x1A00E5FF)))
+    }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .shadow(if (primary || gold) 12.dp else 4.dp, RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(24.dp)),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (gold) HudColors.TitaniumGold else if (primary) HudColors.ArcCyan else Color(0x2200E5FF),
+            contentColor = if (gold || primary) HudColors.VoidBlack else HudColors.ArcCyan,
+            disabledContainerColor = Color(0x1100E5FF),
+            disabledContentColor = HudColors.MutedSlate
+        ),
+        shape = RoundedCornerShape(24.dp),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
+    ) {
+        Text(
+            text = text,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            letterSpacing = 0.5.sp
+        )
+    }
+}
+
+// ═══ ARC REACTOR ═══
+@Composable
+fun ArcReactorCore(size: Int = 120, onTap: () -> Unit = {}) {
+    val infiniteTransition = rememberInfiniteTransition(label = "reactor")
+    val rotation by infiniteTransition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing)),
+        label = "spin"
+    )
+    val pulse by infiniteTransition.animateFloat(
+        initialValue = 0.7f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = EaseInOutCubic)),
+        label = "pulse"
+    )
+
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onTap)
+            .background(
+                Brush.radialGradient(
+                    listOf(
+                        HudColors.ArcCyan.copy(alpha = 0.3f * pulse),
+                        HudColors.ArcCyan.copy(alpha = 0.05f),
+                        Color.Transparent
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        // Outer ring
+        Box(
+            modifier = Modifier
+                .size(size.dp)
+                .padding(4.dp)
+                .clip(CircleShape)
+                .border(2.dp, HudColors.ArcCyan.copy(alpha = 0.6f), CircleShape)
+                .rotate(rotation)
+        )
+        // Middle ring
+        Box(
+            modifier = Modifier
+                .size((size * 0.7).dp)
+                .clip(CircleShape)
+                .border(1.5.dp, HudColors.TitaniumGold.copy(alpha = 0.5f), CircleShape)
+                .rotate(-rotation * 0.5f)
+        )
+        // Core
+        Box(
+            modifier = Modifier
+                .size((size * 0.35).dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        listOf(HudColors.ArcCyan, HudColors.ArcCyanDim)
+                    )
+                )
+                .shadow(20.dp, CircleShape)
+        )
+        // Inner glow
+        Box(
+            modifier = Modifier
+                .size((size * 0.15).dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.9f * pulse))
+        )
+    }
+}
+
+// ═══ MAIN HUD SCREEN ═══
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun JarvisScreen(config: JarvisConfig) {
+fun JarvisHudScreen(config: JarvisConfig) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val logs by JarvisLogStore.logs.collectAsState()
@@ -99,10 +255,11 @@ fun JarvisScreen(config: JarvisConfig) {
     var brainUrl by remember { mutableStateOf(config.brainUrl) }
     var pairingToken by remember { mutableStateOf(config.pairingToken) }
     var voiceFeedback by remember { mutableStateOf(config.voiceFeedback) }
-    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (config.pairingToken.isBlank()) "Setup" else "Ask") }
+    var section by rememberSaveable { mutableStateOf(if (config.pairingToken.isBlank()) "Setup" else "Ask") }
     var commandText by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf("Ready to connect") }
     var permTick by remember { mutableStateOf(0) }
+    var chatHeadActive by remember { mutableStateOf(false) }
 
     val runtimePermsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -134,7 +291,6 @@ fun JarvisScreen(config: JarvisConfig) {
         }
     }
 
-    // Re-read permission state when permTick changes
     permTick.let { }
     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -146,315 +302,507 @@ fun JarvisScreen(config: JarvisConfig) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     } else true
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF070B12))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item("header") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("J A R V I S   /   PERSONAL ASSISTANT", style = MaterialTheme.typography.labelMedium, color = Color(0xFF79D9FF))
-                Text(when(section) { "Ask" -> "What do you need?"; "Desk" -> "Your workspace"; else -> "Connect your phone" },
-                    style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                Text(when(section) { "Ask" -> "Speak, type, or use a quick action."; "Desk" -> "Turn messages into tasks, keep notes and plan your time."; else -> "Pair the Brain first, then enable the permissions you need." },
-                    style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB3C5DA))
-                androidx.compose.material3.TabRow(selectedTabIndex = listOf("Ask", "Desk", "Setup").indexOf(section)) {
-                    listOf("Ask", "Desk", "Setup").forEach { name ->
-                        androidx.compose.material3.Tab(selected = section == name, onClick = { section = name }, text = { Text(name) })
-                    }
-                }
-            }
-        }
-        if (section == "Desk") {
-            item("follow") {
-                Button(modifier = Modifier.fillMaxWidth(), onClick = { context.startActivity(Intent(context, com.jarvis.agent.inbox.FollowActivity::class.java)) }) {
-                    Text("Open follow-ups · Kya baaki hai?")
-                }
-            }
-            item("desk") { com.jarvis.agent.personal.DeskCard() }
-            item("writer") { com.jarvis.agent.personal.WriterCard() }
-        }
-        if (section == "Ask") item("result") {
-            Text(statusText, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB3C5DA))
-        }
-        if (section == "Ask") item("mission-deck") { com.jarvis.agent.personal.MissionDeck() }
-        // Voice & Command Card
-        if (section == "Ask") item("command") {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1522))) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Command centre", fontWeight = FontWeight.SemiBold, color = Color.White)
-
-                    Button(
-                        onClick = {
-                            try {
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Jarvis...")
-                                }
-                                voiceLauncher.launch(intent)
-                            } catch (e: Exception) {
-                                JarvisLogStore.append("Voice input unavailable: ${e.message}")
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
-                    ) {
-                        Text("Speak to Jarvis", color = Color.White)
-                    }
-
-                    OutlinedTextField(
-                        value = commandText,
-                        onValueChange = { commandText = it },
-                        label = { Text("Type command (e.g. Flashlight on, Open WhatsApp...)") },
-                        modifier = Modifier.fillMaxWidth()
+    Box(modifier = Modifier.fillMaxSize().background(HudColors.VoidBlack)) {
+        // Subtle nebula glow at top
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(300.dp)
+                .background(
+                    Brush.radialGradient(
+                        listOf(
+                            HudColors.ArcCyan.copy(alpha = 0.06f),
+                            Color.Transparent
+                        ),
+                        center = androidx.compose.ui.geometry.Offset(0.5f, 0f)
                     )
+                )
+        )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            val prompt = commandText.trim()
-                            if (prompt.isNotEmpty()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // ═══ TOP HUD HEADER ═══
+            HudHeader(config = config, statusText = statusText, chatHeadActive = chatHeadActive)
+
+            // ═══ SCROLLABLE CONTENT ═══
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(vertical = 16.dp)
+            ) {
+                // ── ASK SCREEN ──
+                if (section == "Ask") {
+                    item("reactor") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ArcReactorCore(size = 140, onTap = {
+                                try {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Jarvis...")
+                                    }
+                                    voiceLauncher.launch(intent)
+                                } catch (e: Exception) {
+                                    JarvisLogStore.append("Voice input unavailable: ${e.message}")
+                                }
+                            })
+                            Text(
+                                "TAP CORE TO SPEAK // VOICE ENGINE READY",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                letterSpacing = 1.5.sp,
+                                color = HudColors.MutedSlate,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+
+                    item("input") {
+                        HudGlassCard {
+                            Text("COMMAND INPUT", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.MutedSlate)
+                            OutlinedTextField(
+                                value = commandText,
+                                onValueChange = { commandText = it },
+                                placeholder = { Text("Type command e.g. Flashlight on, Open WhatsApp...", color = HudColors.MutedSlate, fontSize = 13.sp) },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = HudColors.ArcCyan,
+                                    unfocusedBorderColor = HudColors.GlassBorder,
+                                    focusedTextColor = HudColors.IceWhite,
+                                    unfocusedTextColor = HudColors.IceWhite,
+                                    cursorColor = HudColors.ArcCyan
+                                ),
+                                shape = RoundedCornerShape(24.dp),
+                                singleLine = true
+                            )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                HudButton(
+                                    text = "SEND COMMAND",
+                                    primary = true,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        if (commandText.isNotBlank()) {
+                                            scope.launch {
+                                                try {
+                                                    statusText = JarvisApiClient(config).sendCommand(commandText).optString("summary", "Sent: $commandText")
+                                                    commandText = ""
+                                                } catch (e: Exception) {
+                                                    statusText = "Error: ${e.message}"
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                                HudButton(
+                                    text = "🎙 TEST VOICE",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        try {
+                                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Jarvis...")
+                                            }
+                                            voiceLauncher.launch(intent)
+                                        } catch (e: Exception) {
+                                            JarvisLogStore.append("Voice input unavailable: ${e.message}")
+                                        }
+                                    }
+                                )
+                            }
+                            if (statusText.isNotEmpty()) {
+                                Text(statusText, fontSize = 12.sp, color = HudColors.MutedSlate, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
+
+                    item("quick-actions") {
+                        Text("QUICK ACTIONS", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.MutedSlate)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QuickTile("LUX.ON", "🔦", Modifier.weight(1f)) {
+                                scope.launch {
+                                    try { statusText = JarvisApiClient(config).sendCommand("Turn on flashlight").optString("summary", "Flashlight ON") }
+                                    catch (e: Exception) { statusText = "Error: ${e.message}" }
+                                }
+                            }
+                            QuickTile("LUX.OFF", "💡", Modifier.weight(1f)) {
+                                scope.launch {
+                                    try { statusText = JarvisApiClient(config).sendCommand("Turn off flashlight").optString("summary", "Flashlight OFF") }
+                                    catch (e: Exception) { statusText = "Error: ${e.message}" }
+                                }
+                            }
+                            QuickTile("CAPTURE", "📷", Modifier.weight(1f)) {
+                                scope.launch {
+                                    try { statusText = JarvisApiClient(config).sendCommand("Take a screenshot").optString("summary", "Screenshot taken") }
+                                    catch (e: Exception) { statusText = "Error: ${e.message}" }
+                                }
+                            }
+                            QuickTile("MUTE", "🔇", Modifier.weight(1f)) {
+                                scope.launch {
+                                    try { statusText = JarvisApiClient(config).sendCommand("Mute").optString("summary", "Muted") }
+                                    catch (e: Exception) { statusText = "Error: ${e.message}" }
+                                }
+                            }
+                        }
+                    }
+
+                    item("mission-deck") { com.jarvis.agent.personal.MissionDeck() }
+
+                    item("tip") {
+                        HudGlassCard {
+                            Text("QUICK SETTINGS TIP", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.TitaniumGold)
+                            Text("Add \"Ask Jarvis\" tile for cross-app override.", fontSize = 13.sp, color = HudColors.MutedSlate)
+                        }
+                    }
+                }
+
+                // ── DESK SCREEN ──
+                if (section == "Desk") {
+                    item("desk-header") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("YOUR WORKSPACE", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = HudColors.IceWhite, letterSpacing = (-1).sp)
+                            Text("Turn messages into tasks, keep notes and plan your time.", fontSize = 14.sp, color = HudColors.MutedSlate)
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Text("TASKS.PENDING", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.ArcCyan)
+                                Text("FOCUS.LOCAL", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.TitaniumGold)
+                            }
+                        }
+                    }
+
+                    item("follow-ribbon") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .shadow(8.dp, RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            HudColors.TitaniumGold.copy(alpha = 0.2f),
+                                            HudColors.ArcCyan.copy(alpha = 0.1f)
+                                        )
+                                    )
+                                )
+                                .border(1.dp, HudColors.TitaniumGold.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                                .clickable { context.startActivity(Intent(context, com.jarvis.agent.inbox.FollowActivity::class.java)) }
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(HudColors.TitaniumGold)
+                                        .shadow(8.dp, CircleShape)
+                                )
+                                Text("Kya baaki hai?", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HudColors.IceWhite)
+                            }
+                            Text("OPEN FOLLOW-UPS ↗", fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp, color = HudColors.TitaniumGold)
+                        }
+                    }
+
+                    item("desk") { com.jarvis.agent.personal.DeskCard() }
+                    item("writer") { com.jarvis.agent.personal.WriterCard() }
+                }
+
+                // ── SETUP SCREEN ──
+                if (section == "Setup") {
+                    item("diag-strip") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DiagChip("PHONE ID", config.deviceId.takeLast(12), HudColors.ArcCyan, Modifier.weight(1f))
+                            DiagChip("CHAT HEAD", if (chatHeadActive) "ACTIVE" else "DISABLED", if (chatHeadActive) HudColors.SuccessNeon else HudColors.MutedSlate, Modifier.weight(1f))
+                            DiagChip("BRAIN LINK", if (config.pairingToken.isNotBlank()) "READY" else "PENDING", if (config.pairingToken.isNotBlank()) HudColors.SuccessNeon else HudColors.AmberWarning, Modifier.weight(1f))
+                        }
+                    }
+
+                    item("assistant") { com.jarvis.agent.quick.AssistantSetup() }
+
+                    item("pair") {
+                        HudGlassCard {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("📡", fontSize = 16.sp)
+                                Text("CLOUD BRAIN UPLINK", fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.5.sp, color = HudColors.ArcCyan, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedTextField(
+                                value = brainUrl, onValueChange = { brainUrl = it },
+                                label = { Text("Brain URL", color = HudColors.MutedSlate, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = HudColors.ArcCyan, unfocusedBorderColor = HudColors.GlassBorder,
+                                    focusedTextColor = HudColors.IceWhite, unfocusedTextColor = HudColors.IceWhite,
+                                    cursorColor = HudColors.ArcCyan, focusedLabelColor = HudColors.ArcCyan
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            OutlinedTextField(
+                                value = pairingToken, onValueChange = { pairingToken = it },
+                                label = { Text("Pairing Token", color = HudColors.MutedSlate, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = HudColors.ArcCyan, unfocusedBorderColor = HudColors.GlassBorder,
+                                    focusedTextColor = HudColors.IceWhite, unfocusedTextColor = HudColors.IceWhite,
+                                    cursorColor = HudColors.ArcCyan, focusedLabelColor = HudColors.ArcCyan
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("NEURAL TTS SYNTHESIS", fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp, color = HudColors.IceWhite)
+                                Switch(
+                                    checked = voiceFeedback,
+                                    onCheckedChange = { voiceFeedback = it; config.voiceFeedback = it },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = HudColors.ArcCyan, checkedTrackColor = HudColors.ArcCyan.copy(alpha = 0.3f))
+                                )
+                            }
+                            HudButton(text = "SAVE & CONNECT", primary = true, modifier = Modifier.fillMaxWidth(), onClick = {
+                                config.brainUrl = brainUrl; config.pairingToken = pairingToken
                                 scope.launch {
                                     try {
-                                        statusText = JarvisApiClient(config).sendCommand(prompt).optString("summary", "Sent: $prompt")
-                                        JarvisLogStore.append(statusText)
-                                        commandText = ""
+                                        JarvisApiClient(config).registerDevice(JSONObject(), JSONObject())
+                                        JarvisForegroundService.start(context)
+                                        statusText = "Connected & Heartbeat Active (3s)"
+                                        JarvisLogStore.append("Paired with $brainUrl")
+                                        if (voiceFeedback) JarvisVoiceEngine.speak(context, "Jarvis online and connected to cloud brain.")
                                     } catch (e: Exception) {
-                                        statusText = "Command error: ${e.message}"
-                                        JarvisLogStore.append(statusText)
+                                        statusText = "Connection failed: ${e.message}"
+                                        JarvisLogStore.append("Pair error: ${e.message}")
                                     }
                                 }
-                            }
-                        }) {
-                            Text("Send command")
-                        }
-                        OutlinedButton(onClick = {
-                            JarvisVoiceEngine.speak(context, "At your service, sir. All systems are online.")
-                        }) {
-                            Text("Test Voice")
-                        }
-                    }
-
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        QuickChip("Flashlight On") {
-                            scope.launch {
-                                val arr = JSONArray().put(JSONObject().put("type", "set_flashlight").put("enabled", true).put("label", "Flashlight on"))
-                                DeviceActionExecutor(context).executeActions(arr, voiceFeedback)
-                            }
-                        }
-                        QuickChip("Flashlight Off") {
-                            scope.launch {
-                                val arr = JSONArray().put(JSONObject().put("type", "set_flashlight").put("enabled", false).put("label", "Flashlight off"))
-                                DeviceActionExecutor(context).executeActions(arr, voiceFeedback)
-                            }
-                        }
-                        QuickChip("Screenshot") {
-                            scope.launch {
-                                val arr = JSONArray().put(JSONObject().put("type", "take_screenshot").put("label", "Took screenshot"))
-                                DeviceActionExecutor(context).executeActions(arr, voiceFeedback)
-                            }
-                        }
-                        QuickChip("Mute") {
-                            scope.launch {
-                                val arr = JSONArray().put(JSONObject().put("type", "set_volume").put("mode", "mute").put("label", "Muted audio"))
-                                DeviceActionExecutor(context).executeActions(arr, voiceFeedback)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (section == "Ask") item("tile-tip") { Text("Tip: add Ask Jarvis in Quick Settings to send commands from another app.", color = Color(0xFFB3C5DA)) }
-        if (section == "Setup") item("default-assistant") { com.jarvis.agent.quick.AssistantSetup() }
-        // Cloud Brain Pairing Card
-        if (section == "Setup") item("pair") {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1522))) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Phone ID: ${config.deviceId} · $statusText", style = MaterialTheme.typography.bodySmall, color = Color(0xFFB3C5DA))
-                    Text("Cloud Brain Connection", fontWeight = FontWeight.SemiBold, color = Color.White)
-                    OutlinedTextField(
-                        value = brainUrl,
-                        onValueChange = { brainUrl = it },
-                        label = { Text("Brain URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = pairingToken,
-                        onValueChange = { pairingToken = it },
-                        label = { Text("Pairing Token") },
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Jarvis Voice Replies (TTS)", color = Color.White)
-                        Switch(
-                            checked = voiceFeedback,
-                            onCheckedChange = {
-                                voiceFeedback = it
-                                config.voiceFeedback = it
-                            }
-                        )
-                    }
-                    Button(onClick = {
-                        config.brainUrl = brainUrl
-                        config.pairingToken = pairingToken
-                        scope.launch {
-                            try {
-                                JarvisApiClient(config).registerDevice(JSONObject(), JSONObject())
-                                JarvisForegroundService.start(context)
-                                statusText = "Connected & Heartbeat Active (3s)"
-                                JarvisLogStore.append("Paired with $brainUrl")
-                                if (voiceFeedback) {
-                                    JarvisVoiceEngine.speak(context, "Jarvis online and connected to cloud brain.")
+                            })
+                            HudButton(
+                                text = if (chatHeadActive) "🟢 CHAT HEAD ACTIVE" else "💬 ENABLE FLOATING CHAT HEAD",
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    if (chatHeadActive) {
+                                        FloatingChatHeadService.stop(context); chatHeadActive = false; statusText = "Chat head disabled"
+                                    } else {
+                                        if (android.provider.Settings.canDrawOverlays(context)) {
+                                            FloatingChatHeadService.start(context); chatHeadActive = true; statusText = "Chat head active — look for the J bubble!"
+                                        } else {
+                                            val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))
+                                            context.startActivity(intent); statusText = "Grant 'Display over other apps' permission first"
+                                        }
+                                    }
                                 }
-                            } catch (e: Exception) {
-                                statusText = "Connection failed: ${e.message}"
-                                JarvisLogStore.append("Pair error: ${e.message}")
-                            }
-                        }
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Save & Connect")
-                    }
-
-                    // Floating Chat Head toggle
-                    var chatHeadActive by remember { mutableStateOf(false) }
-                    Button(
-                        onClick = {
-                            if (chatHeadActive) {
-                                FloatingChatHeadService.stop(context)
-                                chatHeadActive = false
-                                statusText = "Chat head disabled"
-                            } else {
-                                // Check overlay permission first
-                                if (android.provider.Settings.canDrawOverlays(context)) {
-                                    FloatingChatHeadService.start(context)
-                                    chatHeadActive = true
-                                    statusText = "Chat head active — look for the J bubble!"
-                                } else {
-                                    val intent = android.content.Intent(
-                                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                        android.net.Uri.parse("package:${context.packageName}")
-                                    )
-                                    context.startActivity(intent)
-                                    statusText = "Grant 'Display over other apps' permission first"
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (chatHeadActive) Color(0xFF22D3EE) else Color(0xFF0E7490)
-                        )
-                    ) {
-                        Text(if (chatHeadActive) "🟢 Chat Head Active (Tap to Disable)" else "💬 Enable Floating Chat Head")
-                    }
-                }
-            }
-        }
-
-        // Permissions Card
-        if (section == "Setup") item("permissions") {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1522))) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("All Android Permissions", fontWeight = FontWeight.SemiBold, color = Color.White)
-
-                    Button(
-                        onClick = {
-                            val list = mutableListOf(
-                                Manifest.permission.SEND_SMS,
-                                Manifest.permission.CALL_PHONE,
-                                Manifest.permission.RECORD_AUDIO
                             )
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                list.add(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            runtimePermsLauncher.launch(list.toTypedArray())
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Grant SMS, Call, Mic & Notifications")
+                        }
                     }
 
-                    PermissionRow("SMS & Phone Call", smsGranted && callGranted) {
-                        runtimePermsLauncher.launch(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE))
-                    }
-                    PermissionRow("Mic & Notifications", micGranted && notifPermGranted) {
-                        val list = mutableListOf(Manifest.permission.RECORD_AUDIO)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) list.add(Manifest.permission.POST_NOTIFICATIONS)
-                        runtimePermsLauncher.launch(list.toTypedArray())
-                    }
-                    PermissionRow("Accessibility Service", JarvisAccessibilityService.isReady()) {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    }
-                    PermissionRow("Notification Access", JarvisNotificationService.isReady()) {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                    }
-                    PermissionRow("Unrestricted Battery", batteryUnrestricted) {
-                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                            data = Uri.parse("package:${context.packageName}")
+                    item("permissions") {
+                        HudGlassCard {
+                            Text("ALL ANDROID PERMISSIONS // CLEARANCE MATRIX", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.TitaniumGold)
+                            HudButton(text = "🛡 GRANT SMS, CALL, MIC & NOTIFICATIONS", primary = true, modifier = Modifier.fillMaxWidth(), onClick = {
+                                val list = mutableListOf(Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE, Manifest.permission.RECORD_AUDIO)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) list.add(Manifest.permission.POST_NOTIFICATIONS)
+                                runtimePermsLauncher.launch(list.toTypedArray())
+                            })
+                            HudPermRow("SMS & Phone Call", smsGranted && callGranted) { runtimePermsLauncher.launch(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE)) }
+                            HudPermRow("Mic & Notifications", micGranted && notifPermGranted) {
+                                val list = mutableListOf(Manifest.permission.RECORD_AUDIO)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) list.add(Manifest.permission.POST_NOTIFICATIONS)
+                                runtimePermsLauncher.launch(list.toTypedArray())
+                            }
+                            HudPermRow("Accessibility Service", JarvisAccessibilityService.isReady()) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                            HudPermRow("Notification Access", JarvisNotificationService.isReady()) { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                            HudPermRow("Unrestricted Battery", batteryUnrestricted) {
+                                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply { data = Uri.parse("package:${context.packageName}") }
+                                context.startActivity(intent)
+                            }
+                            HudPermRow("Do Not Disturb Access", nm.isNotificationPolicyAccessGranted) { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                            HudPermRow("Modify System Settings", Settings.System.canWrite(context)) {
+                                val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply { data = Uri.parse("package:${context.packageName}") }
+                                context.startActivity(intent)
+                            }
                         }
-                        context.startActivity(intent)
                     }
-                    PermissionRow("Do Not Disturb Access", nm.isNotificationPolicyAccessGranted) {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+
+                    item("telemetry-title") {
+                        Text("RECENT ACTIVITY // TELEMETRY", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.MutedSlate)
                     }
-                    PermissionRow("Modify System Settings", Settings.System.canWrite(context)) {
-                        val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
-                            data = Uri.parse("package:${context.packageName}")
-                        }
-                        context.startActivity(intent)
+                    items(logs) { line ->
+                        Text(text = line, color = HudColors.SuccessNeon, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     }
                 }
             }
-        }
 
-        if (section == "Setup") item("telemetry") {
-            Text("Recent activity", fontWeight = FontWeight.SemiBold, color = Color.White)
-            Spacer(modifier = Modifier.height(4.dp))
-        }
-
-        if (section == "Setup") items(logs) { line ->
-            Text(
-                text = line,
-                color = Color(0xFF34D399),
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall
-            )
+            // ═══ BOTTOM FLOATING GLASS DOCK ═══
+            HudBottomDock(selected = section, onSelect = { section = it })
         }
     }
 }
 
+// ═══ TOP HUD HEADER ═══
 @Composable
-fun QuickChip(label: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick) {
-        Text(label, style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-@Composable
-fun PermissionRow(label: String, granted: Boolean, onGrant: () -> Unit) {
+fun HudHeader(config: JarvisConfig, statusText: String, chatHeadActive: Boolean) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(HudColors.VoidBlack.copy(alpha = 0.95f))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, color = Color.White)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            ArcReactorCore(size = 36)
+            Column {
+                Text("JARVIS", fontWeight = FontWeight.Black, fontSize = 18.sp, letterSpacing = 4.sp, color = HudColors.IceWhite)
+                Text("PERSONAL ASSISTANT OS", fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 2.sp, color = HudColors.MutedSlate)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .background(HudColors.SuccessNeon.copy(alpha = 0.1f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(HudColors.SuccessNeon))
+                Text("ONLINE", fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.sp, color = HudColors.SuccessNeon)
+            }
             Text(
-                text = if (granted) "Granted" else "Tap Grant to enable",
-                color = if (granted) Color(0xFF34D399) else Color(0xFFFBBF24),
-                style = MaterialTheme.typography.bodySmall
+                config.deviceId.takeLast(12),
+                fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.sp,
+                color = HudColors.MutedSlate,
+                modifier = Modifier.background(HudColors.GlassSurface, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 3.dp)
             )
         }
-        OutlinedButton(onClick = onGrant) {
-            Text(if (granted) "Settings" else "Grant")
+    }
+}
+
+// ═══ BOTTOM FLOATING GLASS DOCK ═══
+@Composable
+fun HudBottomDock(selected: String, onSelect: (String) -> Unit) {
+    val tabs = listOf(
+        Triple("Ask", "⚡", "CORE"),
+        Triple("Desk", "📋", "WORKSPACE"),
+        Triple("Setup", "🔗", "NEURAL LINK")
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 12.dp)
+            .shadow(16.dp, RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(28.dp))
+            .background(HudColors.GlassSurface)
+            .border(1.dp, HudColors.GlassBorder, RoundedCornerShape(28.dp))
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        tabs.forEach { (name, icon, label) ->
+            val isSelected = selected == name
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        if (isSelected) HudColors.ArcCyan.copy(alpha = 0.15f) else Color.Transparent
+                    )
+                    .clickable { onSelect(name) }
+                    .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(icon, fontSize = 16.sp)
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        name.uppercase(),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.5.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isSelected) HudColors.ArcCyan else HudColors.MutedSlate
+                    )
+                    Text(
+                        label,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 7.sp,
+                        letterSpacing = 1.sp,
+                        color = if (isSelected) HudColors.ArcCyan.copy(alpha = 0.6f) else HudColors.MutedSlate.copy(alpha = 0.5f)
+                    )
+                }
+            }
         }
+    }
+}
+
+// ═══ QUICK ACTION TILE ═══
+@Composable
+fun QuickTile(label: String, icon: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier = modifier
+            .shadow(4.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(HudColors.GlassSurface)
+            .border(1.dp, HudColors.GlassBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(icon, fontSize = 24.sp)
+        Text(label, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = HudColors.ArcCyan)
+    }
+}
+
+// ═══ DIAGNOSTIC CHIP ═══
+@Composable
+fun DiagChip(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .background(HudColors.GlassSurface, RoundedCornerShape(8.dp))
+            .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(label, fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.5.sp, color = HudColors.MutedSlate)
+        Text(value, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = color, maxLines = 1)
+    }
+}
+
+// ═══ PERMISSION ROW (HUD Style) ═══
+@Composable
+fun HudPermRow(label: String, granted: Boolean, onGrant: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (granted) HudColors.SuccessNeon else HudColors.AmberWarning)
+                    .shadow(4.dp, CircleShape)
+            )
+            Column {
+                Text(label, color = HudColors.IceWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    if (granted) "GRANTED" else "TAP TO AUTHORIZE",
+                    fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.sp,
+                    color = if (granted) HudColors.SuccessNeon else HudColors.AmberWarning
+                )
+            }
+        }
+        Text(
+            if (granted) "SETTINGS" else "GRANT",
+            fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp,
+            color = HudColors.ArcCyan,
+            modifier = Modifier
+                .background(HudColors.ArcCyan.copy(alpha = 0.1f), RoundedCornerShape(6.dp))
+                .clickable(onClick = onGrant)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        )
     }
 }
