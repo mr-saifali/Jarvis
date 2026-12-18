@@ -31,6 +31,7 @@ function copyText(text, label) {
 /* ═══ BOOT SEQUENCE ═══ */
 function runBootSequence() {
   const overlay = $("#boot-overlay");
+  if (overlay) overlay.classList.remove("hidden");
   const status = $("#boot-status");
   const fill = $("#boot-fill");
   const log = $("#boot-log");
