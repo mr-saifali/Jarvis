@@ -21,6 +21,7 @@ import { getRouter } from "../src/llm/provider-router.mjs";
 import { MemoryEngine, MEMORY_TYPES } from "../src/memory/memory-engine.mjs";
 import { ContextBuilder } from "../src/context/context-builder.mjs";
 import { getAgent, getToolRegistry, getSafetyGuard, SAFETY_LEVELS } from "../src/agent/index.mjs";
+import { computerUseAgent, youtubeAgent } from "../src/agent/computer-use.mjs";
 // Jarvis X base: memory API, chat sessions, proactive, perception, skills, LLM facade
 import { remember, forget, memorySummary } from "../src/memory/index.mjs";
 import { chat } from "../src/chat/index.mjs";
@@ -291,7 +292,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && bearerToken === process.env.CRON_SECRET;
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/chat", "/api/chat/session", "/api/perception/describe"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/chat", "/api/chat/session", "/api/perception/describe"];
       if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityAllowed.includes(pathname))) return denied();
       // Full dashboard state
       if (method === "GET" && pathname === "/api/state") {
@@ -888,6 +889,38 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
           stats: guard.getStats(),
           auditLog: guard.getAuditLog(20)
         });
+      }
+
+      // Computer Use Agent: screenshot → understand → act → repeat
+      if (method === "POST" && pathname === "/api/agent/computer-use") {
+        const body = await readBody(req);
+        const goal = String(body.goal || "").trim();
+        if (!goal) return sendJson(res, 400, { ok: false, error: "goal required" });
+        try {
+          const result = await computerUseAgent(store, {
+            goal,
+            deviceId: body.deviceId || identity || "auto"
+          });
+          return sendJson(res, 200, { ok: true, ...result });
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
+      }
+
+      // YouTube Agent: "R2H video dikhao" → auto search + play
+      if (method === "POST" && pathname === "/api/agent/youtube") {
+        const body = await readBody(req);
+        const query = String(body.query || "").trim();
+        if (!query) return sendJson(res, 400, { ok: false, error: "query required" });
+        try {
+          const result = await youtubeAgent(store, {
+            query,
+            deviceId: body.deviceId || identity || "auto"
+          });
+          return sendJson(res, 200, { ok: true, ...result });
+        } catch (err) {
+          return sendJson(res, 500, { ok: false, error: err.message });
+        }
       }
 
       // Memory: store a fact/preference

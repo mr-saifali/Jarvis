@@ -58,6 +58,7 @@ import com.jarvis.agent.data.JarvisApiClient
 import com.jarvis.agent.data.JarvisConfig
 import com.jarvis.agent.data.JarvisLogStore
 import com.jarvis.agent.service.DeviceActionExecutor
+import com.jarvis.agent.service.FloatingChatHeadService
 import com.jarvis.agent.service.JarvisAccessibilityService
 import com.jarvis.agent.service.JarvisForegroundService
 import com.jarvis.agent.service.JarvisNotificationService
@@ -321,6 +322,38 @@ fun JarvisScreen(config: JarvisConfig) {
                         }
                     }, modifier = Modifier.fillMaxWidth()) {
                         Text("Save & Connect")
+                    }
+
+                    // Floating Chat Head toggle
+                    var chatHeadActive by remember { mutableStateOf(false) }
+                    Button(
+                        onClick = {
+                            if (chatHeadActive) {
+                                FloatingChatHeadService.stop(context)
+                                chatHeadActive = false
+                                statusText = "Chat head disabled"
+                            } else {
+                                // Check overlay permission first
+                                if (android.provider.Settings.canDrawOverlays(context)) {
+                                    FloatingChatHeadService.start(context)
+                                    chatHeadActive = true
+                                    statusText = "Chat head active — look for the J bubble!"
+                                } else {
+                                    val intent = android.content.Intent(
+                                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        android.net.Uri.parse("package:${context.packageName}")
+                                    )
+                                    context.startActivity(intent)
+                                    statusText = "Grant 'Display over other apps' permission first"
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (chatHeadActive) Color(0xFF22D3EE) else Color(0xFF0E7490)
+                        )
+                    ) {
+                        Text(if (chatHeadActive) "🟢 Chat Head Active (Tap to Disable)" else "💬 Enable Floating Chat Head")
                     }
                 }
             }

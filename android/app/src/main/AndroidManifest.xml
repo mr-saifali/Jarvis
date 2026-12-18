@@ -19,6 +19,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <queries>
         <intent>
@@ -115,6 +116,11 @@
             android:name=".service.JarvisForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Floating Chat Head (overlay bubble) -->
+        <service
+            android:name=".service.FloatingChatHeadService"
+            android:exported="false" />
 
         <!-- Auto-Start after Device Reboot -->
         <receiver android:name=".worker.ReminderActions" android:exported="false" />
