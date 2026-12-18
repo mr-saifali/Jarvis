@@ -45,7 +45,15 @@ jobs:
 
       - name: Test and build debug APK
         working-directory: android
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+        run: |
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon 2>&1 | tee /tmp/gradle-out.log
+          EXIT=${PIPESTATUS[0]}
+          if [ "$EXIT" -ne 0 ]; then
+            echo "::group::Kotlin/Gradle Errors"
+            grep -E "^e: |error:|FAILURE: |What went wrong|Execution failed|Unresolved reference|Cannot access|Too many arguments|No value passed" /tmp/gradle-out.log | head -80
+            echo "::endgroup::"
+          fi
+          exit $EXIT
 
   release:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
