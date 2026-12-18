@@ -30,6 +30,9 @@ import { describeScreen, summarizeScreen } from "../src/perception/index.mjs";
 import { listSkillManifests, registerSkill, executeSkill } from "../src/skills/registry.mjs";
 import { utilitySkills, getWeather, getNews, translate, convertUnit, defineWord, solveMath, findSynonyms, getIPInfo, getJoke, getFact, convertCurrency } from "../src/skills/utility-skills.mjs";
 import { phoneSkills, screenOCR, createSmartReminder, analyzeAppUsage, getBatteryTips, getFocusModeConfig, organizeFiles } from "../src/skills/phone-skills.mjs";
+import { webSkills, webSearch, readWebPage, summarizeText, shortenUrl, generateQR, lookupIP, checkPasswordStrength, analyzeText, generatePalette } from "../src/skills/web-skills.mjs";
+import { aiSkills, runCode, analyzeSentiment, getTTSConfig, generateName, romanNumeral, calculateAge, findEmoji, generateLorem, calculateHours } from "../src/skills/ai-skills.mjs";
+import { productivitySkills, createEmailDraft, planDay, trackHealth, planWorkout, planStudy, findRecipe, generateInvoice, planTrip } from "../src/skills/productivity-skills.mjs";
 import { maskedConfig, budgetStatus, llmConfig } from "../src/llm/index.mjs";
 
 // Deploy verification ke liye — /api/health (public) ye version dikhata hai.
@@ -700,13 +703,25 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         }
       }
 
-      // ---------------- Utility Skills (Weather, News, Translate, etc.) ----------------
+      // ---------------- All Skills (Utility, Phone, Web, AI, Productivity) ----------------
       if (method === "GET" && pathname === "/api/utility/skills") {
+        const allSkills = [
+          ...utilitySkills.map(s => ({ ...s, type: "utility" })),
+          ...phoneSkills.map(s => ({ ...s, type: "phone" })),
+          ...webSkills.map(s => ({ ...s, type: "web" })),
+          ...aiSkills.map(s => ({ ...s, type: "ai" })),
+          ...productivitySkills.map(s => ({ ...s, type: "productivity" }))
+        ];
         return sendJson(res, 200, {
           ok: true,
           utility: utilitySkills.map(s => ({ name: s.name, description: s.description, category: s.category })),
           phone: phoneSkills.map(s => ({ name: s.name, description: s.description, category: s.category, sensitive: s.sensitive })),
-          total: utilitySkills.length + phoneSkills.length
+          web: webSkills.map(s => ({ name: s.name, description: s.description, category: s.category })),
+          ai: aiSkills.map(s => ({ name: s.name, description: s.description, category: s.category })),
+          productivity: productivitySkills.map(s => ({ name: s.name, description: s.description, category: s.category })),
+          all: allSkills.map(s => ({ name: s.name, description: s.description, category: s.category, type: s.type })),
+          total: allSkills.length,
+          categories: [...new Set(allSkills.map(s => s.category))]
         });
       }
 
@@ -715,29 +730,21 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         const skillName = String(body.skill || "").trim();
         const args = body.arguments || body.args || {};
 
-        // Find in utility skills
-        const utilSkill = utilitySkills.find(s => s.name === skillName);
-        if (utilSkill) {
-          try {
-            const result = await utilSkill.execute(args);
-            return sendJson(res, 200, { ok: true, skill: skillName, result });
-          } catch (err) {
-            return sendJson(res, 500, { ok: false, error: err.message });
+        // Search all skill registries
+        const allSkillLists = [utilitySkills, phoneSkills, webSkills, aiSkills, productivitySkills];
+        for (const list of allSkillLists) {
+          const skill = list.find(s => s.name === skillName);
+          if (skill) {
+            try {
+              const result = await skill.execute(args);
+              return sendJson(res, 200, { ok: true, skill: skillName, type: skill.category, result });
+            } catch (err) {
+              return sendJson(res, 500, { ok: false, error: err.message });
+            }
           }
         }
 
-        // Find in phone skills
-        const phoneSkill = phoneSkills.find(s => s.name === skillName);
-        if (phoneSkill) {
-          try {
-            const result = await phoneSkill.execute(args);
-            return sendJson(res, 200, { ok: true, skill: skillName, result });
-          } catch (err) {
-            return sendJson(res, 500, { ok: false, error: err.message });
-          }
-        }
-
-        return sendJson(res, 404, { ok: false, error: `Unknown skill: ${skillName}. Use GET /api/utility/skills to list available.` });
+        return sendJson(res, 404, { ok: false, error: `Unknown skill: ${skillName}. Use GET /api/utility/skills to list all ${utilitySkills.length + phoneSkills.length + webSkills.length + aiSkills.length + productivitySkills.length} skills.` });
       }
 
       // Convenience endpoints for common operations
