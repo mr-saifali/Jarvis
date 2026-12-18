@@ -21,8 +21,36 @@ import { getSafetyGuard } from "./safety-guard.mjs";
 /**
  * Natural language query ko URL me convert karo
  * "NCERT Class 10 Science page 45" → exact URL
+ * Cached for instant repeat queries
  */
+const _urlCache = new Map();
+const URL_CACHE_MAX = 500;
+
 export async function resolveUrl(query, { userId = null, useSearch = true } = {}) {
+  const q = query.toLowerCase().trim();
+
+  // Check cache first (instant for repeats)
+  const cacheKey = `${q}|${useSearch}`;
+  if (_urlCache.has(cacheKey)) {
+    return { ..._urlCache.get(cacheKey), cached: true };
+  }
+
+  const result = await _resolveUrlUncached(query, { userId, useSearch });
+
+  // Cache successful resolutions
+  if (result.ok) {
+    if (_urlCache.size >= URL_CACHE_MAX) {
+      // Remove oldest entries
+      const firstKey = _urlCache.keys().next().value;
+      _urlCache.delete(firstKey);
+    }
+    _urlCache.set(cacheKey, result);
+  }
+
+  return result;
+}
+
+async function _resolveUrlUncached(query, { userId = null, useSearch = true } = {}) {
   const q = query.toLowerCase().trim();
 
   // 1. Direct URL detection
@@ -30,7 +58,7 @@ export async function resolveUrl(query, { userId = null, useSearch = true } = {}
     return { ok: true, url: query, source: "direct", confidence: 1.0 };
   }
 
-  // 2. Known site patterns
+  // 2. Known site patterns (synchronous, instant)
   const siteResult = resolveKnownSite(q);
   if (siteResult) return { ...siteResult, source: "known_site" };
 
@@ -42,7 +70,7 @@ export async function resolveUrl(query, { userId = null, useSearch = true } = {}
   const appResult = resolveAppUrl(q);
   if (appResult) return { ...appResult, source: "app_pattern" };
 
-  // 5. Search-based resolution
+  // 5. Search-based resolution (async, cached after first call)
   if (useSearch) {
     try {
       const searchResult = await searchAndResolve(query);
@@ -254,7 +282,7 @@ function resolveAppUrl(query) {
 async function searchAndResolve(query) {
   try {
     const searchUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
-    const res = await fetch(searchUrl, { signal: AbortSignal.timeout(8000) });
+    const res = await fetch(searchUrl, { signal: AbortSignal.timeout(3000) });
     const data = await res.json();
 
     // Check AbstractURL

@@ -17,7 +17,7 @@ async function withRetry(fn, attempts = 2) {
       lastErr = err;
       const retryable = err instanceof ModelUnavailable || RETRYABLE.test(String(err?.message || ""));
       if (!retryable || i === attempts - 1) throw err;
-      await new Promise((r) => setTimeout(r, 400 * (i + 1)));
+      await new Promise((r) => setTimeout(r, 100 * (i + 1)));
     }
   }
   throw lastErr;
