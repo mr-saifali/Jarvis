@@ -60,6 +60,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Read app version
+        id: version
+        run: |
+          name="$(grep -m1 'versionName' android/app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')"
+          code="$(grep -m1 'versionCode' android/app/build.gradle.kts | sed 's/[^0-9]//g')"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "App version: $name ($code)"
       - name: Prepare release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE_BASE64 }}
@@ -106,12 +114,29 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          COMMIT: ${{ github.sha }}
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk jarvis-agent.apk
+          set -euo pipefail
+          apk="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk"
+          cp "$apk" jarvis-agent.apk
+          # Versioned copy — clobber ki zaroorat nahi, hamesha saaf upload hota hai.
+          cp "$apk" "jarvis-agent-${VERSION_NAME}.apk"
+          sha256sum jarvis-agent.apk > jarvis-agent.apk.sha256
+          size="$(stat -c%s jarvis-agent.apk)"
+          echo "APK bytes: $size"
+          cat jarvis-agent.apk.sha256
+
+          notes="$(printf 'Signed Android APK %s (%s) from main @ %s.\nBytes: %s\nSHA256: %s\n\nDownload jarvis-agent.apk, install on your Android phone, and connect to https://marcuss.vercel.app.' \
+            "$VERSION_NAME" "$VERSION_CODE" "${COMMIT:0:12}" "$size" "$(awk '{print $1}' jarvis-agent.apk.sha256)")"
+
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest jarvis-agent.apk --clobber
+            gh release upload latest jarvis-agent.apk "jarvis-agent-${VERSION_NAME}.apk" jarvis-agent.apk.sha256 --clobber
+            gh release edit latest --notes "$notes"
           else
-            gh release create latest jarvis-agent.apk \
+            gh release create latest jarvis-agent.apk "jarvis-agent-${VERSION_NAME}.apk" jarvis-agent.apk.sha256 \
               --title "J.A.R.V.I.S. Android APK (Latest)" \
-              --notes "Signed Android APK build from main. Download jarvis-agent.apk, install on your Android phone, and connect to https://marcuss.vercel.app."
+              --notes "$notes"
           fi
