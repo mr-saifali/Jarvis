@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import com.jarvis.agent.data.JarvisApiClient
 import com.jarvis.agent.data.JarvisConfig
 import com.jarvis.agent.data.JarvisLogStore
+import com.jarvis.agent.data.verificationSummary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -79,6 +80,14 @@ class JarvisForegroundService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, commandNotification(message))
     }
 
+    /** Brain ke plan + verify nateeja notification me — user ko pata chale kaam hua ya nahi. */
+    private fun commandResultMessage(result: JSONObject): String {
+        val parts = mutableListOf<String>()
+        result.optString("summary").trim().takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+        verificationSummary(result.optJSONObject("verification")).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+        return parts.joinToString(" · ").ifEmpty { "Command submitted." }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ASK) {
             val input = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(INPUT)?.toString()?.trim().orEmpty()
@@ -93,7 +102,7 @@ class JarvisForegroundService : Service() {
                         status(when (cmd?.optString("status")) {
                             "awaiting_approval" -> "Waiting for approval in the dashboard."
                             "queued" -> "Queued for this phone. Check the command log for completion."
-                            else -> result.optString("summary", "Command submitted.").take(500)
+                            else -> commandResultMessage(result).take(500)
                         })
                     } catch (_: Exception) { status("Could not confirm submission. Check connection and command history before retrying.") }
                 }
@@ -122,7 +131,8 @@ class JarvisForegroundService : Service() {
                     for (cmd in commands) {
                         JarvisLogStore.append("Executing: ${cmd.prompt}")
                         val (status, resultActions) = executor.executeActions(cmd.actions, config.voiceFeedback)
-                        client.ackCommand(cmd.id, status, "Executed on Android device", resultActions)
+                        JarvisLogStore.append("Ack ${cmd.id}: ${cmd.ackMessage}")
+                        client.ackCommand(cmd.id, status, cmd.ackMessage, resultActions)
                     }
                 } catch (_: com.jarvis.agent.data.PairingRequired) {
                     status("Pairing required. Open Setup and tap Save & Connect.")

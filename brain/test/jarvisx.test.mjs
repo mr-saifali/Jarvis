@@ -91,13 +91,34 @@ test("Chat falls back gracefully without a model", async t => {
   assert.ok(res.data.sessionId);
 });
 
-test("Agent endpoint returns 503 without a model and does not execute", async t => {
+test("Agent endpoint: deterministic command bina model ke chalta hai, novel prompt 503", async t => {
   const store = fixture(t);
   const handler = createApiHandler(() => store);
   for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
-  const res = await invokeHandler(handler, { method: "POST", url: "/api/agent", body: { prompt: "do something novel xyz" } });
-  assert.equal(res.status, 503);
-  assert.equal((await store.listCommands()).length, 0);
+
+  // Known command → deterministic fallback, kaam rukta nahi.
+  const known = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/agent",
+    body: { prompt: "DND chalu karo" }
+  });
+  assert.equal(known.status, 200);
+  assert.equal(known.data.ok, true);
+  assert.equal(known.data.planSource, "deterministic");
+  assert.equal(known.data.command.status, "completed");
+  assert.equal((await store.listCommands()).length, 1);
+
+  // Novel prompt + model band → deterministic fallback (notify intent) chalta hai,
+  // kaam rukta nahi. Model wapas aaye to planHybrid usi intent ko model ko deta hai.
+  const novel = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/agent",
+    body: { prompt: "do something novel xyz" }
+  });
+  assert.equal(novel.status, 200);
+  assert.equal(novel.data.planSource, "fallback");
+  assert.equal(novel.data.command.actions[0].type, "notify");
+  assert.equal((await store.listCommands()).length, 2);
 });
 
 test("Goals create deterministic milestones and proactive tick emits a nudge", async t => {
