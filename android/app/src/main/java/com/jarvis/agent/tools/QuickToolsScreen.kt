@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+
 private val VoidBlack = Color(0xFF030508)
 private val GlassSurface = Color(0xB00B111A)
 private val GlassBorder = Color(0x2900E5FF)
@@ -33,6 +34,7 @@ private val TitaniumGold = Color(0xFFF5C451)
 private val IceWhite = Color(0xFFF2F8FF)
 private val MutedSlate = Color(0xFF6C8198)
 private val SuccessNeon = Color(0xFF00FF88)
+
 data class QuickTool(
     val id: String,
     val name: String,
@@ -42,6 +44,7 @@ data class QuickTool(
     val method: String = "GET",
     val inputLabel: String = ""
 )
+
 val quickTools = listOf(
     QuickTool("weather", "Weather", "🌤️", Color(0xFF4DAAFF), "/api/utility/weather"),
     QuickTool("news", "News", "📰", Color(0xFFFF8C5A), "/api/utility/news"),
@@ -50,6 +53,8 @@ val quickTools = listOf(
     QuickTool("define", "Dictionary", "📖", Color(0xFFFFD700), "/api/utility/define", "POST", "Word to define"),
     QuickTool("convert", "Converter", "💱", Color(0xFFFF4DAA), "/api/utility/convert", "POST", "Value to convert"),
     QuickTool("fun", "Fun Zone", "🎭", Color(0xFF4DFFFF), "/api/utility/fun")
+)
+
 @Composable
 fun QuickToolsScreen(config: JarvisConfig) {
     val scope = rememberCoroutineScope()
@@ -57,6 +62,7 @@ fun QuickToolsScreen(config: JarvisConfig) {
     var inputText by remember { mutableStateOf("") }
     var result by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -69,6 +75,7 @@ fun QuickToolsScreen(config: JarvisConfig) {
                 Text("Instant utilities at your fingertips", fontSize = 13.sp, color = MutedSlate)
             }
         }
+
         // TOOL GRID
         items(quickTools.chunked(2)) { rowItems ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -85,6 +92,9 @@ fun QuickToolsScreen(config: JarvisConfig) {
                     )
                 }
                 if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+
         // SELECTED TOOL DETAIL
         selectedTool?.let { tool ->
             item {
@@ -102,6 +112,7 @@ fun QuickToolsScreen(config: JarvisConfig) {
                         Text(tool.icon, fontSize = 24.sp)
                         Text(tool.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = IceWhite)
                     }
+
                     if (tool.inputLabel.isNotEmpty()) {
                         OutlinedTextField(
                             value = inputText,
@@ -115,9 +126,13 @@ fun QuickToolsScreen(config: JarvisConfig) {
                             shape = RoundedCornerShape(12.dp),
                             singleLine = true
                         )
+                    }
+
                     Button(
+                        onClick = {
                             if (tool.inputLabel.isNotEmpty() && inputText.isBlank()) return@Button
                             isLoading = true
+                            result = ""
                             scope.launch {
                                 try {
                                     result = withContext(Dispatchers.IO) { callApi(config, tool, inputText) }
@@ -134,6 +149,8 @@ fun QuickToolsScreen(config: JarvisConfig) {
                         shape = RoundedCornerShape(24.dp)
                     ) {
                         Text(if (isLoading) "LOADING..." else "RUN ${tool.name.uppercase()}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.5.sp)
+                    }
+
                     if (result.isNotEmpty()) {
                         Box(
                             modifier = Modifier
@@ -143,8 +160,15 @@ fun QuickToolsScreen(config: JarvisConfig) {
                                 .padding(12.dp)
                         ) {
                             Text(result, fontSize = 12.sp, color = SuccessNeon, fontFamily = FontFamily.Monospace, lineHeight = 18.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
+
+@Composable
 fun QuickToolCard(tool: QuickTool, isSelected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
         modifier = modifier
@@ -156,12 +180,17 @@ fun QuickToolCard(tool: QuickTool, isSelected: Boolean, modifier: Modifier = Mod
             .padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Text(tool.icon, fontSize = 28.sp)
         Text(tool.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isSelected) tool.color else IceWhite)
         if (tool.inputLabel.isNotEmpty()) {
             Text("INPUT", fontFamily = FontFamily.Monospace, fontSize = 7.sp, letterSpacing = 1.5.sp, color = MutedSlate)
         } else {
             Text("ONE-TAP", fontFamily = FontFamily.Monospace, fontSize = 7.sp, letterSpacing = 1.5.sp, color = MutedSlate)
+        }
+    }
+}
+
 private fun callApi(config: JarvisConfig, tool: QuickTool, input: String): String {
     val base = config.brainUrl.trimEnd('/')
     val url = URL("$base${tool.endpoint}")
@@ -173,12 +202,18 @@ private fun callApi(config: JarvisConfig, tool: QuickTool, input: String): Strin
         if (tool.method == "POST") {
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
+        }
+    }
     try {
+        if (tool.method == "POST") {
             conn.outputStream.use { it.write(JSONObject().put("text", input).toString().toByteArray()) }
+        }
         val code = conn.responseCode
         val text = if (code in 200..299) {
             conn.inputStream.bufferedReader().use { it.readText() }
+        } else {
             conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
+        }
         return try {
             val json = JSONObject(text)
             when {
@@ -191,16 +226,23 @@ private fun callApi(config: JarvisConfig, tool: QuickTool, input: String): Strin
                 json.has("joke") -> json.getString("joke")
                 json.has("fact") -> json.getString("fact")
                 else -> json.toString(2)
+            }
         } catch (e: Exception) {
             text.take(500)
+        }
     } finally {
         conn.disconnect()
+    }
+}
+
 private fun formatWeather(json: JSONObject): String {
     val loc = json.optJSONObject("location")?.optString("name") ?: "Unknown"
     val temp = json.optJSONObject("current")?.optString("temperature") ?: "?"
     val cond = json.optJSONObject("current")?.optJSONObject("condition")?.optString("text") ?: ""
     val humid = json.optJSONObject("current")?.optString("humidity") ?: "?"
     return "📍 $loc\n🌡️ ${temp}°C\n☁️ $cond\n💧 Humidity: $humid%"
+}
+
 private fun formatNews(json: JSONObject): String {
     val articles = json.optJSONArray("articles") ?: return json.toString(2)
     val sb = StringBuilder()
@@ -210,4 +252,6 @@ private fun formatNews(json: JSONObject): String {
         val src = a.optJSONObject("source")?.optString("name") ?: ""
         if (src.isNotEmpty()) sb.append("   📡 $src\n")
         sb.append("\n")
+    }
     return sb.toString().trim()
+}
