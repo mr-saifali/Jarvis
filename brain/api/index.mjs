@@ -28,6 +28,8 @@ import { chat } from "../src/chat/index.mjs";
 import { createGoal, tickProactive, dailyBriefing2 } from "../src/proactive/index.mjs";
 import { describeScreen, summarizeScreen } from "../src/perception/index.mjs";
 import { listSkillManifests, registerSkill, executeSkill } from "../src/skills/registry.mjs";
+import { utilitySkills, getWeather, getNews, translate, convertUnit, defineWord, solveMath, findSynonyms, getIPInfo, getJoke, getFact, convertCurrency } from "../src/skills/utility-skills.mjs";
+import { phoneSkills, screenOCR, createSmartReminder, analyzeAppUsage, getBatteryTips, getFocusModeConfig, organizeFiles } from "../src/skills/phone-skills.mjs";
 import { maskedConfig, budgetStatus, llmConfig } from "../src/llm/index.mjs";
 
 // Deploy verification ke liye — /api/health (public) ye version dikhata hai.
@@ -292,7 +294,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && bearerToken === process.env.CRON_SECRET;
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/chat", "/api/chat/session", "/api/perception/describe"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
       if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityAllowed.includes(pathname))) return denied();
       // Full dashboard state
       if (method === "GET" && pathname === "/api/state") {
@@ -696,6 +698,94 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         } catch (err) {
           return sendJson(res, err.status === 400 ? 400 : 503, { ok: false, error: err.message });
         }
+      }
+
+      // ---------------- Utility Skills (Weather, News, Translate, etc.) ----------------
+      if (method === "GET" && pathname === "/api/utility/skills") {
+        return sendJson(res, 200, {
+          ok: true,
+          utility: utilitySkills.map(s => ({ name: s.name, description: s.description, category: s.category })),
+          phone: phoneSkills.map(s => ({ name: s.name, description: s.description, category: s.category, sensitive: s.sensitive })),
+          total: utilitySkills.length + phoneSkills.length
+        });
+      }
+
+      if (method === "POST" && pathname === "/api/utility/run") {
+        const body = await readBody(req);
+        const skillName = String(body.skill || "").trim();
+        const args = body.arguments || body.args || {};
+
+        // Find in utility skills
+        const utilSkill = utilitySkills.find(s => s.name === skillName);
+        if (utilSkill) {
+          try {
+            const result = await utilSkill.execute(args);
+            return sendJson(res, 200, { ok: true, skill: skillName, result });
+          } catch (err) {
+            return sendJson(res, 500, { ok: false, error: err.message });
+          }
+        }
+
+        // Find in phone skills
+        const phoneSkill = phoneSkills.find(s => s.name === skillName);
+        if (phoneSkill) {
+          try {
+            const result = await phoneSkill.execute(args);
+            return sendJson(res, 200, { ok: true, skill: skillName, result });
+          } catch (err) {
+            return sendJson(res, 500, { ok: false, error: err.message });
+          }
+        }
+
+        return sendJson(res, 404, { ok: false, error: `Unknown skill: ${skillName}. Use GET /api/utility/skills to list available.` });
+      }
+
+      // Convenience endpoints for common operations
+      if (method === "GET" && pathname === "/api/utility/weather") {
+        const city = urlObj.searchParams.get("city") || "Patna";
+        const result = await getWeather({ city });
+        return sendJson(res, 200, { ok: true, result });
+      }
+
+      if (method === "GET" && pathname === "/api/utility/news") {
+        const category = urlObj.searchParams.get("category") || "general";
+        const count = parseInt(urlObj.searchParams.get("count") || "5");
+        const result = await getNews({ category, count });
+        return sendJson(res, 200, { ok: true, result });
+      }
+
+      if (method === "POST" && pathname === "/api/utility/translate") {
+        const body = await readBody(req);
+        const result = await translate({ text: body.text, from: body.from || "auto", to: body.to || "en" });
+        return sendJson(res, 200, { ok: true, result });
+      }
+
+      if (method === "POST" && pathname === "/api/utility/math") {
+        const body = await readBody(req);
+        const result = solveMath({ expression: body.expression });
+        return sendJson(res, 200, { ok: true, result });
+      }
+
+      if (method === "POST" && pathname === "/api/utility/define") {
+        const body = await readBody(req);
+        const result = await defineWord({ word: body.word });
+        return sendJson(res, 200, { ok: true, result });
+      }
+
+      if (method === "POST" && pathname === "/api/utility/convert") {
+        const body = await readBody(req);
+        if (body.type === "currency") {
+          const result = await convertCurrency({ amount: body.amount, from: body.from, to: body.to });
+          return sendJson(res, 200, { ok: true, result });
+        }
+        const result = convertUnit({ value: body.value, from: body.from, to: body.to });
+        return sendJson(res, 200, { ok: true, result });
+      }
+
+      if (method === "GET" && pathname === "/api/utility/fun") {
+        const type = urlObj.searchParams.get("type") || "joke";
+        const result = type === "fact" ? await getFact() : await getJoke();
+        return sendJson(res, 200, { ok: true, result });
       }
 
       // === PHASE 1+2 (merged PR #13): LLM, Memory, Agent Routes ===
