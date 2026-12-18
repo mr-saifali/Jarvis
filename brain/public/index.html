@@ -9,34 +9,36 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <!-- Login: Peak-End Rule — impressive first moment -->
   <form id="operator-login">
-    <div class="brand-lg">J</div>
+    <div class="arc-reactor">J</div>
     <h1>J.A.R.V.I.S.</h1>
     <p>Just A Rather Very Intelligent System</p>
-    <input name="secret" type="password" placeholder="Operator token" required />
-    <button>Initialize</button>
+    <input name="secret" type="password" placeholder="Operator token" required aria-label="Operator token" />
+    <button type="submit">Initialize</button>
   </form>
 
   <div class="workspace">
     <header class="mobile-bar">
-      <button class="icon-btn" id="btn-mobile-menu" aria-label="Menu">&#9776;</button>
-      <div class="mobile-title"><span class="brand-mark">J</span><strong>Jarvis</strong></div>
+      <button class="icon-btn" id="btn-mobile-menu" aria-label="Open menu">&#9776;</button>
+      <div class="mobile-title"><span class="brand-mark">J</span><strong>JARVIS</strong></div>
       <a class="btn btn-primary btn-xs apk-download-link" href="#" download>APK</a>
     </header>
 
+    <!-- Sidebar: Hick's Law — 4 labeled groups, ≤5 items each (Miller 4±1) -->
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-top">
         <div class="workspace-brand">
           <span class="brand-mark">J</span>
           <div>
             <div class="brand-name">J.A.R.V.I.S.</div>
-            <div class="brand-status" id="sidebar-status">
+            <div class="brand-status">
               <span class="dot" id="status-dot"></span>
               <span id="connection-label">Connecting...</span>
             </div>
           </div>
         </div>
-        <button class="icon-btn close-mobile-only" id="btn-close-menu">&times;</button>
+        <button class="icon-btn close-mobile-only" id="btn-close-menu" aria-label="Close menu">&times;</button>
       </div>
 
       <div class="sidebar-apk-box">
@@ -48,12 +50,23 @@
         </div>
       </div>
 
-      <nav class="nav-list">
+      <nav class="nav-list" aria-label="Main navigation">
+        <!-- Group 1: Communicate -->
+        <div class="nav-group-label">Communicate</div>
         <button class="nav-item active" data-page="chat"><span class="nav-icon">&#129302;</span><span>AI Chat</span></button>
-        <button class="nav-item" data-page="control"><span class="nav-icon">&#128241;</span><span>Control Phone</span></button>
+
+        <!-- Group 2: Control -->
+        <div class="nav-group-label">Control</div>
+        <button class="nav-item" data-page="control"><span class="nav-icon">&#128241;</span><span>Phone</span></button>
+
+        <!-- Group 3: Intelligence -->
+        <div class="nav-group-label">Intelligence</div>
         <button class="nav-item" data-page="memory"><span class="nav-icon">&#129504;</span><span>Memory</span><span class="nav-count" id="count-memory">0</span></button>
         <button class="nav-item" data-page="agent"><span class="nav-icon">&#9889;</span><span>Agent</span></button>
         <button class="nav-item" data-page="models"><span class="nav-icon">&#128300;</span><span>Models</span></button>
+
+        <!-- Group 4: System -->
+        <div class="nav-group-label">System</div>
         <button class="nav-item" data-page="schedules"><span class="nav-icon">&#9200;</span><span>Schedules</span><span class="nav-count" id="count-tasks">0</span></button>
         <button class="nav-item" data-page="rules"><span class="nav-icon">&#128260;</span><span>Automations</span><span class="nav-count" id="count-rules">0</span></button>
         <button class="nav-item" data-page="vault"><span class="nav-icon">&#128221;</span><span>Vault</span><span class="nav-count" id="count-vault">0</span></button>
@@ -64,28 +77,35 @@
       <div class="sidebar-footer">
         <label class="sidebar-label" for="device-selector">Target Phone</label>
         <select id="device-selector" class="select-input"></select>
-        <div class="sidebar-footer-row">
-          <label class="mini-switch"><input type="checkbox" id="safety-toggle" checked /><span>Confirm SMS/Calls</span></label>
-        </div>
+        <label class="mini-switch"><input type="checkbox" id="safety-toggle" checked /><span>Confirm SMS/Calls</span></label>
       </div>
     </aside>
     <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
 
     <main class="main-content">
-      <div class="toast hidden" id="toast"></div>
+      <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-      <!-- ═══ PAGE: AI CHAT ═══ -->
+      <!-- ═══ AI CHAT (Von Restorff: THE dominant screen) ═══ -->
       <section class="page active" id="page-chat">
         <div class="page-header">
           <div>
             <h1>AI Chat</h1>
-            <p class="page-desc">Talk to Jarvis — multi-model, memory-aware, streaming responses.</p>
+            <p class="page-desc">Memory-aware conversation with multi-model routing.</p>
           </div>
         </div>
+
+        <!-- KPI strip: F-pattern top row — 4 key metrics -->
+        <div class="kpi-strip" id="chat-kpi-strip">
+          <div class="kpi-card"><span class="kpi-label">Battery</span><span class="kpi-value" id="kpi-battery">--%</span><span class="kpi-sub" id="kpi-device">No device</span></div>
+          <div class="kpi-card"><span class="kpi-label">Models</span><span class="kpi-value accent" id="kpi-models">--</span><span class="kpi-sub" id="kpi-provider">Router</span></div>
+          <div class="kpi-card"><span class="kpi-label">Memory</span><span class="kpi-value" id="kpi-memory">0</span><span class="kpi-sub">facts stored</span></div>
+          <div class="kpi-card"><span class="kpi-label">Commands</span><span class="kpi-value" id="kpi-commands">0</span><span class="kpi-sub">this session</span></div>
+        </div>
+
         <div class="chat-container">
-          <div class="chat-model-select">
-            <label>Model:</label>
-            <select id="chat-model" class="select-input" style="width:auto;">
+          <div class="chat-toolbar">
+            <label for="chat-model">MODEL</label>
+            <select id="chat-model" class="select-input" style="width:auto;min-height:36px;">
               <option value="">Auto (Router)</option>
               <option value="anthropic">Claude Opus</option>
               <option value="openai">GPT-4o</option>
@@ -94,26 +114,26 @@
           </div>
           <div class="chat-messages" id="chat-messages">
             <div class="chat-empty" id="chat-empty">
-              <div class="brand-lg">J</div>
-              <div style="font-size:1.1rem;font-weight:700;">Hey, I'm Jarvis.</div>
-              <div style="font-size:0.85rem;">Ask me anything — I remember context, control your phone, and think before I act.</div>
+              <div class="arc-reactor">J</div>
+              <div class="greeting">Hey, I'm Jarvis.</div>
+              <div class="hint">Ask me anything — I remember context, control your phone, and think before I act.</div>
             </div>
           </div>
           <form class="chat-input-bar" id="chat-form">
-            <input type="text" id="chat-input" placeholder="Type a message... (Hindi/English/Hinglish)" autocomplete="off" />
+            <input type="text" id="chat-input" placeholder="Type a message... (Hindi / English / Hinglish)" autocomplete="off" aria-label="Chat message" />
             <button type="submit" class="btn btn-primary">Send</button>
           </form>
         </div>
       </section>
 
-      <!-- ═══ PAGE: CONTROL PHONE ═══ -->
+      <!-- ═══ CONTROL PHONE ═══ -->
       <section class="page" id="page-control">
         <div class="page-header">
           <div>
             <h1>Control Phone</h1>
             <p class="page-desc" id="active-device-summary">Checking devices...</p>
           </div>
-          <div class="header-actions"><span class="pill" id="device-online-pill">Checking...</span></div>
+          <span class="pill" id="device-online-pill">Checking...</span>
         </div>
 
         <div class="callout-card" id="setup-callout">
@@ -141,15 +161,17 @@
           <div class="stat-box"><span class="stat-label">Screen</span><strong id="strip-lock">Unlocked</strong></div>
         </div>
 
+        <!-- Primary command (Von Restorff: one dominant action) -->
         <div class="block-card">
           <form id="command-form" class="command-bar">
-            <button type="button" id="btn-mic" class="mic-btn" title="Speak">
+            <button type="button" id="btn-mic" class="mic-btn" title="Speak command" aria-label="Voice input">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
             </button>
-            <input type="text" id="command-input" placeholder="Ask Jarvis... e.g. Turn on flashlight, Message Mom, Navigate to Airport" autocomplete="off" />
+            <input type="text" id="command-input" placeholder="Ask Jarvis... e.g. Turn on flashlight, Message Mom, Navigate to Airport" autocomplete="off" aria-label="Command" />
             <button type="submit" class="btn btn-primary">Run</button>
           </form>
-          <p id="command-response" role="status"></p>
+          <p id="command-response" role="status" aria-live="polite"></p>
+          <!-- Quick pills: 8 essential (chunked), rest behind progressive disclosure -->
           <div class="quick-pills">
             <button class="pill-btn" data-cmd="Aaj ki briefing">Briefing</button>
             <button class="pill-btn" data-cmd="Turn on flashlight">Torch On</button>
@@ -162,6 +184,7 @@
           </div>
         </div>
 
+        <!-- Progressive disclosure: advanced controls hidden by default (Hick's Law) -->
         <div class="controls-grid">
           <div class="block-card">
             <div class="block-title">Open App</div>
@@ -174,10 +197,12 @@
               <button type="button" class="pill-btn" data-quick-cmd="Open Settings">Settings</button>
             </div>
             <form id="quick-open-form" class="inline-form">
-              <input type="text" id="quick-app-name" placeholder="Any app name" />
+              <input type="text" id="quick-app-name" placeholder="Any app name" aria-label="App name" />
               <button type="submit" class="btn btn-outline btn-sm">Open</button>
             </form>
           </div>
+
+          <!-- Hardware: primary controls visible, advanced behind details -->
           <div class="block-card">
             <div class="block-title">Hardware &amp; Audio</div>
             <div class="btn-row">
@@ -188,49 +213,55 @@
               <button type="button" class="btn btn-outline btn-sm" data-quick-cmd="Lock the screen">Lock</button>
               <button type="button" class="btn btn-outline btn-sm" data-quick-cmd="Ring my phone">Ring</button>
             </div>
-            <div class="slider-group">
-              <div class="slider-header"><span>Brightness</span><strong id="quick-bright-val">65%</strong></div>
-              <input type="range" id="quick-brightness" min="10" max="100" value="65" />
-            </div>
-            <div class="slider-group" style="margin-top:8px;">
-              <div class="slider-header"><span>Volume</span><strong id="quick-vol-val">60%</strong></div>
-              <input type="range" id="quick-volume" min="0" max="100" value="60" />
-            </div>
-            <div class="btn-row" style="margin-top:10px;">
-              <button type="button" class="btn btn-outline btn-xs" data-quick-cmd="Previous song">Prev</button>
-              <button type="button" class="btn btn-outline btn-xs" data-quick-cmd="Play music">Play</button>
-              <button type="button" class="btn btn-outline btn-xs" data-quick-cmd="Pause music">Pause</button>
-              <button type="button" class="btn btn-outline btn-xs" data-quick-cmd="Next song">Next</button>
-            </div>
+            <!-- Progressive disclosure: sliders + media = "common" tier, one click away -->
+            <details>
+              <summary style="cursor:pointer;font-size:0.8rem;color:var(--muted);min-height:36px;display:flex;align-items:center;">Sliders &amp; media controls</summary>
+              <div class="slider-group" style="margin-top:10px;">
+                <div class="slider-header"><span>Brightness</span><strong id="quick-bright-val">65%</strong></div>
+                <input type="range" id="quick-brightness" min="10" max="100" value="65" aria-label="Brightness" />
+              </div>
+              <div class="slider-group" style="margin-top:8px;">
+                <div class="slider-header"><span>Volume</span><strong id="quick-vol-val">60%</strong></div>
+                <input type="range" id="quick-volume" min="0" max="100" value="60" aria-label="Volume" />
+              </div>
+              <div class="btn-row" style="margin-top:10px;">
+                <button type="button" class="btn btn-outline btn-xs" data-quick-cmd="Previous song">Prev</button>
+                <button type="button" class="btn btn-outline btn-xs" data-quick-cmd="Play music">Play</button>
+                <button type="button" class="btn btn-outline btn-xs" data-quick-cmd="Pause music">Pause</button>
+                <button type="button" class="btn btn-outline btn-xs" data-quick-cmd="Next song">Next</button>
+              </div>
+            </details>
           </div>
+
           <div class="block-card">
             <div class="block-title">Message / Call / Speak</div>
             <form id="quick-msg-form" class="stack-form">
               <div class="inline-row">
-                <select id="quick-msg-type" class="select-input">
+                <select id="quick-msg-type" class="select-input" aria-label="Message type">
                   <option value="whatsapp">WhatsApp</option>
                   <option value="sms">SMS</option>
                   <option value="call">Call</option>
                   <option value="speak">Speak (TTS)</option>
                   <option value="notify">Alert</option>
                 </select>
-                <input type="text" id="quick-msg-to" placeholder="To (name/number)" />
+                <input type="text" id="quick-msg-to" placeholder="To (name/number)" aria-label="Recipient" />
               </div>
               <div class="inline-form">
-                <input type="text" id="quick-msg-text" placeholder="Message or text to speak..." />
+                <input type="text" id="quick-msg-text" placeholder="Message or text to speak..." aria-label="Message" />
                 <button type="submit" class="btn btn-primary btn-sm">Send</button>
               </div>
             </form>
           </div>
+
           <div class="block-card">
             <div class="block-title">Alarm, Timer &amp; Navigation</div>
             <form id="quick-alarm-form" class="inline-form" style="margin-top:0;">
-              <input type="time" id="quick-alarm-time" value="06:30" />
+              <input type="time" id="quick-alarm-time" value="06:30" aria-label="Alarm time" />
               <button type="submit" class="btn btn-outline btn-sm">Alarm</button>
               <button type="button" class="btn btn-outline btn-sm" data-quick-cmd="Set a timer for 5 minutes">5m Timer</button>
             </form>
             <form id="quick-nav-form" class="inline-form">
-              <input type="text" id="quick-nav-query" placeholder="Place or YouTube search..." />
+              <input type="text" id="quick-nav-query" placeholder="Place or YouTube search..." aria-label="Navigation query" />
               <button type="submit" class="btn btn-outline btn-sm">Maps</button>
               <button type="button" class="btn btn-outline btn-sm" id="btn-quick-yt">YT</button>
             </form>
@@ -241,12 +272,12 @@
         <div id="commands-list" class="doc-list"></div>
       </section>
 
-      <!-- ═══ PAGE: MEMORY ═══ -->
+      <!-- ═══ MEMORY ═══ -->
       <section class="page" id="page-memory">
         <div class="page-header">
           <div>
             <h1>Memory</h1>
-            <p class="page-desc">What Jarvis remembers about you — facts, preferences, habits.</p>
+            <p class="page-desc">What Jarvis remembers — facts, preferences, habits.</p>
           </div>
           <button class="btn btn-outline btn-sm" id="btn-refresh-memory">Refresh</button>
         </div>
@@ -259,13 +290,13 @@
         <div class="block-card">
           <div class="block-title">Add Memory</div>
           <form id="memory-add-form" class="inline-form" style="margin-top:0;">
-            <select id="mem-type-select" class="select-input" style="width:auto;">
+            <select id="mem-type-select" class="select-input" style="width:auto;min-height:40px;" aria-label="Memory type">
               <option value="fact">Fact</option>
               <option value="preference">Preference</option>
               <option value="habit">Habit</option>
               <option value="procedure">Procedure</option>
             </select>
-            <input type="text" id="mem-content-input" placeholder="What should Jarvis remember?" style="flex:1;" />
+            <input type="text" id="mem-content-input" placeholder="What should Jarvis remember?" style="flex:1;" aria-label="Memory content" />
             <button type="submit" class="btn btn-primary btn-sm">Remember</button>
           </form>
         </div>
@@ -274,24 +305,24 @@
         </div>
       </section>
 
-      <!-- ═══ PAGE: AGENT ═══ -->
+      <!-- ═══ AGENT ═══ -->
       <section class="page" id="page-agent">
         <div class="page-header">
           <div>
             <h1>Agent</h1>
-            <p class="page-desc">Autonomous multi-step execution — Jarvis thinks, acts, and observes.</p>
+            <p class="page-desc">Autonomous multi-step execution — think, act, observe.</p>
           </div>
         </div>
         <div class="agent-status-grid">
-          <div class="agent-stat-card"><div class="icon">&#129302;</div><div class="val" id="agent-tools-count">--</div><div class="lbl">Tools Available</div></div>
-          <div class="agent-stat-card"><div class="icon">&#128737;</div><div class="val" id="agent-safety-level">--</div><div class="lbl">Safety Level</div></div>
-          <div class="agent-stat-card"><div class="icon">&#128200;</div><div class="val" id="agent-audit-count">0</div><div class="lbl">Audited Actions</div></div>
+          <div class="agent-stat-card"><div class="icon">&#129302;</div><div class="val" id="agent-tools-count">--</div><div class="lbl">Tools</div></div>
+          <div class="agent-stat-card"><div class="icon">&#128737;</div><div class="val" id="agent-safety-level">--</div><div class="lbl">Safety</div></div>
+          <div class="agent-stat-card"><div class="icon">&#128200;</div><div class="val" id="agent-audit-count">0</div><div class="lbl">Audited</div></div>
           <div class="agent-stat-card"><div class="icon">&#9889;</div><div class="val" id="agent-blocked-count">0</div><div class="lbl">Blocked</div></div>
         </div>
         <div class="block-card">
           <div class="block-title">Run Autonomous Task</div>
           <form id="agent-run-form" class="inline-form" style="margin-top:0;">
-            <input type="text" id="agent-goal-input" placeholder="e.g. Summarize my unread notifications and save a note" style="flex:1;" />
+            <input type="text" id="agent-goal-input" placeholder="e.g. Summarize my unread notifications and save a note" style="flex:1;" aria-label="Agent goal" />
             <button type="submit" class="btn btn-primary btn-sm">Execute</button>
           </form>
           <div id="agent-result" class="hidden" style="margin-top:12px;"></div>
@@ -300,18 +331,18 @@
           <div class="block-title">Available Tools</div>
           <div class="tool-grid" id="tool-grid"><div class="doc-sub">Loading...</div></div>
         </div>
-        <div class="block-card">
-          <div class="block-title">Safety Audit Log</div>
-          <div class="logs-box" id="agent-audit-log"><div class="doc-sub">No audit entries yet.</div></div>
-        </div>
+        <details class="block-card">
+          <summary>Safety Audit Log</summary>
+          <div class="logs-box" id="agent-audit-log" style="margin-top:10px;"><div class="doc-sub">No audit entries yet.</div></div>
+        </details>
       </section>
 
-      <!-- ═══ PAGE: MODELS ═══ -->
+      <!-- ═══ MODELS ═══ -->
       <section class="page" id="page-models">
         <div class="page-header">
           <div>
             <h1>Models</h1>
-            <p class="page-desc">Multi-model router — smart selection, circuit breakers, token budget.</p>
+            <p class="page-desc">Multi-model router — smart selection, circuit breakers, budget.</p>
           </div>
           <button class="btn btn-outline btn-sm" id="btn-refresh-models">Refresh</button>
         </div>
@@ -325,28 +356,28 @@
         </div>
       </section>
 
-      <!-- ═══ PAGE: SCHEDULES ═══ -->
+      <!-- ═══ SCHEDULES ═══ -->
       <section class="page" id="page-schedules">
         <div class="page-header">
           <div>
             <h1>Schedules</h1>
-            <p class="page-desc">Run phone actions at a specific time or after a delay.</p>
+            <p class="page-desc">Run actions at a specific time or after a delay.</p>
           </div>
         </div>
         <div class="block-card">
           <div class="block-title">New Schedule</div>
           <form id="schedule-form" class="stack-form">
             <div class="inline-row">
-              <select id="sched-type" class="select-input">
+              <select id="sched-type" class="select-input" aria-label="Schedule type">
                 <option value="daily">Every day at</option>
                 <option value="weekday">Every weekday at</option>
                 <option value="delay">Once in (minutes)</option>
               </select>
-              <input type="time" id="sched-time" value="08:30" />
-              <input type="number" id="sched-minutes" min="1" max="1440" value="5" class="hidden" placeholder="Minutes" />
+              <input type="time" id="sched-time" value="08:30" aria-label="Schedule time" />
+              <input type="number" id="sched-minutes" min="1" max="1440" value="5" class="hidden" placeholder="Minutes" aria-label="Minutes" />
             </div>
             <div class="inline-form">
-              <input type="text" id="sched-prompt" placeholder="What should Jarvis do? e.g. Turn off DND and notify Good morning" />
+              <input type="text" id="sched-prompt" placeholder="What should Jarvis do? e.g. Turn off DND and notify Good morning" aria-label="Schedule action" />
               <button type="submit" class="btn btn-primary btn-sm">Add</button>
             </div>
           </form>
@@ -354,18 +385,18 @@
         <div id="tasks-list" class="doc-list"></div>
       </section>
 
-      <!-- ═══ PAGE: AUTOMATIONS ═══ -->
+      <!-- ═══ AUTOMATIONS ═══ -->
       <section class="page" id="page-rules">
         <div class="page-header">
           <div>
             <h1>Automations</h1>
-            <p class="page-desc">React to notifications, battery, Wi-Fi changes automatically.</p>
+            <p class="page-desc">React to notifications, battery, Wi-Fi automatically.</p>
           </div>
         </div>
         <div class="block-card">
           <div class="block-title">Automation Library</div>
           <label for="recipe-select" class="sidebar-label">Recipe</label>
-          <select id="recipe-select" class="select-input" style="margin-top:6px;"></select>
+          <select id="recipe-select" class="select-input" style="margin-top:6px;min-height:40px;"></select>
           <p id="recipe-preview" class="helper-text"></p>
           <div class="btn-row" style="margin-top:10px;">
             <button id="recipe-enable" class="btn btn-primary btn-sm">Enable</button>
@@ -376,15 +407,15 @@
           <div class="block-title">New Rule</div>
           <form id="rule-form" class="stack-form">
             <div class="inline-row">
-              <select id="rule-trigger" class="select-input">
+              <select id="rule-trigger" class="select-input" aria-label="Trigger type">
                 <option value="whatsapp">When WhatsApp from</option>
                 <option value="battery">When battery below (%)</option>
                 <option value="wifi">When Wi-Fi connects to</option>
               </select>
-              <input type="text" id="rule-cond-val" placeholder="Sender name (e.g. Mom)" />
+              <input type="text" id="rule-cond-val" placeholder="Sender name (e.g. Mom)" aria-label="Condition" />
             </div>
             <div class="inline-form">
-              <input type="text" id="rule-action" placeholder="Then do... e.g. auto-reply In a meeting" />
+              <input type="text" id="rule-action" placeholder="Then do... e.g. auto-reply In a meeting" aria-label="Action" />
               <button type="submit" class="btn btn-primary btn-sm">Add</button>
             </div>
           </form>
@@ -392,7 +423,7 @@
         <div id="rules-list" class="doc-list"></div>
       </section>
 
-      <!-- ═══ PAGE: VAULT ═══ -->
+      <!-- ═══ VAULT ═══ -->
       <section class="page" id="page-vault">
         <div class="page-header">
           <div>
@@ -404,12 +435,12 @@
         <div id="vault-list" class="doc-list"></div>
       </section>
 
-      <!-- ═══ PAGE: CONNECT ═══ -->
+      <!-- ═══ CONNECT ═══ -->
       <section class="page" id="page-connect">
         <div class="page-header">
           <div>
             <h1>Connect Phone</h1>
-            <p class="page-desc">Install the APK so Jarvis can control your Android device.</p>
+            <p class="page-desc">Install the APK so Jarvis can control your Android.</p>
           </div>
         </div>
         <div class="block-card highlight-card">
@@ -433,12 +464,12 @@
         </div>
       </section>
 
-      <!-- ═══ PAGE: SETTINGS ═══ -->
+      <!-- ═══ SETTINGS ═══ -->
       <section class="page" id="page-settings">
         <div class="page-header">
           <div>
             <h1>Settings</h1>
-            <p class="page-desc">Safety, timezone, AI planner, and diagnostics.</p>
+            <p class="page-desc">Safety, timezone, AI planner, diagnostics.</p>
           </div>
         </div>
         <div class="block-card">
@@ -454,12 +485,12 @@
           </form>
         </div>
         <details class="block-card">
-          <summary class="block-title clickable">Virtual Test Phone</summary>
+          <summary>Virtual Test Phone</summary>
           <p class="helper-text" style="margin-top:8px;">Simulate events if no real phone is paired.</p>
           <div class="btn-row" style="margin-top:10px;">
             <button type="button" class="btn btn-outline btn-sm" id="btn-sim-whatsapp">Simulate WhatsApp</button>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-sim-low-bat">Simulate Battery 15%</button>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-sim-wifi">Simulate Wi-Fi</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-sim-low-bat">Battery 15%</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-sim-wifi">Wi-Fi Change</button>
             <button type="button" class="btn btn-outline btn-sm" id="btn-sim-toggle-lock">Toggle Lock</button>
           </div>
         </details>

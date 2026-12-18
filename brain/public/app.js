@@ -1,4 +1,4 @@
-/* J.A.R.V.I.S. Command Center — Full Redesign */
+/* J.A.R.V.I.S. Command Center — Research-Backed Redesign */
 const DEFAULT_APK_URL = "https://github.com/mr-saifali/Jarvis/releases/download/latest/jarvis-agent.apk";
 const state = { data: null, selectedDeviceId: "auto", activePage: "chat", toastTimer: null, chatHistory: [] };
 const $ = (s) => document.querySelector(s);
@@ -22,6 +22,24 @@ function getSelectedDevice() {
   return devices.find(d=>d.type!=="simulator"&&d.online) || devices.find(d=>d.type!=="simulator") || devices[0] || null;
 }
 function syncApkLinks() { const u=state.data?.apkUrl||DEFAULT_APK_URL; $$(".apk-download-link").forEach(a=>a.setAttribute("href",u)); }
+
+/* ── KPI Strip (F-pattern: top row updates live) ── */
+function renderKPIs() {
+  const active = getSelectedDevice();
+  const tel = active?.telemetry || {};
+  const bat = $("#kpi-battery");
+  if (bat) {
+    bat.textContent = typeof tel.battery === "number" ? `${tel.battery}%` : "--%";
+    bat.style.color = typeof tel.battery === "number" && tel.battery < 20 ? "var(--red)" : "";
+  }
+  const dev = $("#kpi-device");
+  if (dev) dev.textContent = active ? (active.type === "simulator" ? "Test Phone" : active.name || "Android") : "No device";
+
+  const models = $("#kpi-models");
+  const cmds = $("#kpi-commands");
+  if (models) models.textContent = state.data?.llmProviders?.length || "--";
+  if (cmds) cmds.textContent = (state.data?.commands || []).length;
+}
 
 /* ── Device UI ── */
 function renderDeviceUI() {
@@ -47,6 +65,7 @@ function renderDeviceUI() {
     if(typeof tel.brightness==="number"){ $("#quick-brightness").value=tel.brightness; $("#quick-bright-val").textContent=`${tel.brightness}%`; }
     if(typeof tel.volume==="number"){ $("#quick-volume").value=tel.volume; $("#quick-vol-val").textContent=`${tel.volume}%`; }
   }
+  renderKPIs();
 }
 
 function renderHeaderAndConnectInfo() {
@@ -130,12 +149,13 @@ async function sendCommand(prompt) {
   } catch(err){ showToast(`Error: ${err.message}`); }
 }
 
-/* ── Page Switching ── */
+/* ── Page Switching (Hick: 4 groups in nav) ── */
 function switchPage(page) {
   state.activePage=page;
   $$(".nav-item").forEach(b=>b.classList.toggle("active",b.getAttribute("data-page")===page));
   $$(".page").forEach(p=>p.classList.toggle("active",p.id===`page-${page}`));
   $("#sidebar").classList.remove("open"); $("#sidebar-backdrop").classList.add("hidden");
+  if(page==="chat") renderKPIs();
   if(page==="memory") loadMemory();
   if(page==="agent") loadAgent();
   if(page==="models") loadModels();
@@ -146,13 +166,12 @@ function copyText(text,label) {
   navigator.clipboard.writeText(text).then(()=>showToast(`${label} copied`),()=>showToast(text));
 }
 
-/* ═══ AI CHAT (Streaming) ═══ */
+/* ═══ AI CHAT ═══ */
 function addChatMessage(role, content, meta="") {
   const empty=$("#chat-empty"); if(empty) empty.remove();
   const div=document.createElement("div");
   div.className=`chat-msg ${role}`;
-  const avatar=role==="ai"?"J":"U";
-  div.innerHTML=`<div class="chat-avatar">${avatar}</div><div><div class="chat-bubble">${esc(content)}</div>${meta?`<div class="chat-meta">${esc(meta)}</div>`:""}</div>`;
+  div.innerHTML=`<div class="chat-avatar">${role==="ai"?"J":"U"}</div><div><div class="chat-bubble">${esc(content)}</div>${meta?`<div class="chat-meta">${esc(meta)}</div>`:""}</div>`;
   $("#chat-messages").appendChild(div);
   $("#chat-messages").scrollTop=$("#chat-messages").scrollHeight;
   return div;
@@ -162,35 +181,24 @@ async function sendChatMessage(message) {
   if(!message.trim()) return;
   state.chatHistory.push({role:"user",content:message});
   addChatMessage("user",message);
-
-  // Add typing indicator
   const typingDiv=document.createElement("div");
   typingDiv.className="chat-msg ai"; typingDiv.id="chat-typing";
   typingDiv.innerHTML=`<div class="chat-avatar">J</div><div><div class="chat-bubble"><div class="typing-indicator"><span></span><span></span><span></span></div></div></div>`;
   $("#chat-messages").appendChild(typingDiv);
   $("#chat-messages").scrollTop=$("#chat-messages").scrollHeight;
-
   try {
-    const model=$("#chat-model").value;
-    // Try streaming first
     const res=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${operatorToken}`},body:JSON.stringify({prompt:message,deviceId:state.selectedDeviceId})});
     const data=await res.json();
     $("#chat-typing")?.remove();
-
     if(data.ok){
       const meta=[data.provider,data.model].filter(Boolean).join(" · ");
       addChatMessage("ai",data.content,meta);
       state.chatHistory.push({role:"assistant",content:data.content});
-    } else {
-      addChatMessage("ai",`Error: ${data.error||"Unknown error"}`);
-    }
-  } catch(err) {
-    $("#chat-typing")?.remove();
-    addChatMessage("ai",`Connection error: ${err.message}`);
-  }
+    } else addChatMessage("ai",`Error: ${data.error||"Unknown error"}`);
+  } catch(err) { $("#chat-typing")?.remove(); addChatMessage("ai",`Connection error: ${err.message}`); }
 }
 
-/* ═══ MEMORY PAGE ═══ */
+/* ═══ MEMORY ═══ */
 async function loadMemory() {
   try {
     const stats=await api("/api/memory/stats");
@@ -200,28 +208,24 @@ async function loadMemory() {
     $("#mem-prefs").textContent=s.byType?.preference||0;
     $("#mem-avg-imp").textContent=(s.avgImportance||0).toFixed(1);
     $("#count-memory").textContent=s.total||0;
-
+    const kpiMem=$("#kpi-memory"); if(kpiMem) kpiMem.textContent=s.total||0;
     const recall=await api("/api/memory/recall",{method:"POST",body:JSON.stringify({query:"",limit:50,minImportance:1,includeConversations:true})});
     const memories=recall.memories||[];
     const grid=$("#memory-grid");
-    if(!memories.length){ grid.innerHTML=`<div class="doc-row"><div class="doc-sub">No memories stored yet. Add one above or chat with Jarvis!</div></div>`; return; }
+    if(!memories.length){ grid.innerHTML=`<div class="doc-row"><div class="doc-sub">No memories yet. Add one above or chat with Jarvis!</div></div>`; return; }
     grid.innerHTML=memories.map(m=>{
       const impDots=Array.from({length:10},(_,i)=>`<span class="imp-dot ${i<(m.importance||5)?"filled":""}"></span>`).join("");
-      return `<div class="memory-card"><button class="mem-delete" data-del-mem="${esc(m.id)}" title="Delete">&times;</button><div class="mem-type">${esc(m.type)}</div><div class="mem-content">${esc(m.content)}</div><div class="mem-meta"><div class="mem-importance">${impDots}</div><span>${fmtTime(m.created_at)}</span></div></div>`;
+      return `<div class="memory-card"><button class="mem-delete" data-del-mem="${esc(m.id)}" title="Delete" aria-label="Delete memory">&times;</button><div class="mem-type">${esc(m.type)}</div><div class="mem-content">${esc(m.content)}</div><div class="mem-meta"><div class="mem-importance">${impDots}</div><span>${fmtTime(m.created_at)}</span></div></div>`;
     }).join("");
-  } catch(err) {
-    $("#memory-grid").innerHTML=`<div class="doc-row"><div class="doc-sub">Error: ${esc(err.message)}</div></div>`;
-  }
+  } catch(err) { $("#memory-grid").innerHTML=`<div class="doc-row"><div class="doc-sub">Error: ${esc(err.message)}</div></div>`; }
 }
 
-/* ═══ AGENT PAGE ═══ */
+/* ═══ AGENT ═══ */
 async function loadAgent() {
   try {
     const tools=await api("/api/agent/tools");
     $("#agent-tools-count").textContent=tools.total||0;
-    const grid=$("#tool-grid");
-    grid.innerHTML=(tools.tools||[]).map(t=>`<div class="tool-chip ${t.sensitive?"sensitive":""}"><span>${esc(t.name)}</span><span class="cat">${esc(t.category)}</span></div>`).join("");
-
+    $("#tool-grid").innerHTML=(tools.tools||[]).map(t=>`<div class="tool-chip ${t.sensitive?"sensitive":""}"><span>${esc(t.name)}</span><span class="cat">${esc(t.category)}</span></div>`).join("");
     const safety=await api("/api/agent/safety");
     const stats=safety.stats||{};
     $("#agent-safety-level").textContent="Active";
@@ -229,9 +233,7 @@ async function loadAgent() {
     $("#agent-blocked-count").textContent=stats.byLevel?.blocked||0;
     const auditLog=safety.auditLog||[];
     $("#agent-audit-log").innerHTML=auditLog.length===0?`<div class="doc-sub">No audit entries yet.</div>`:auditLog.map(a=>`<div class="log-line"><span class="log-time">${fmtTime(a.timestamp)}</span><span class="log-src">[${esc(a.safetyLevel)}]</span><span>${esc(a.action)}: ${esc((a.prompt||"").slice(0,60))}</span></div>`).join("");
-  } catch(err) {
-    $("#tool-grid").innerHTML=`<div class="doc-sub">Error: ${esc(err.message)}</div>`;
-  }
+  } catch(err) { $("#tool-grid").innerHTML=`<div class="doc-sub">Error: ${esc(err.message)}</div>`; }
 }
 
 async function runAgent(goal) {
@@ -248,12 +250,10 @@ async function runAgent(goal) {
       return "";
     }).join("");
     resultDiv.innerHTML=`<div class="block-title">${res.success?"✅ Completed":"⚠️ Stopped"} — ${esc(res.result||"")}</div><div class="step-pills">${stepsHtml}</div><div class="doc-sub" style="margin-top:8px;">Tokens: ${res.tokensUsed||0} &bull; Steps: ${(res.steps||[]).length}</div>`;
-  } catch(err) {
-    resultDiv.innerHTML=`<div class="doc-sub" style="color:var(--red)">Error: ${esc(err.message)}</div>`;
-  }
+  } catch(err) { resultDiv.innerHTML=`<div class="doc-sub" style="color:var(--red)">Error: ${esc(err.message)}</div>`; }
 }
 
-/* ═══ MODELS PAGE ═══ */
+/* ═══ MODELS ═══ */
 const PROVIDER_INFO = {
   anthropic:{name:"Anthropic",model:"Claude Opus",role:"Heavy reasoning & planning",icon:"🧠"},
   openai:{name:"OpenAI",model:"GPT-4o",role:"Fast tasks, vision & TTS",icon:"⚡"},
@@ -266,41 +266,36 @@ async function loadModels() {
   try {
     const status=await api("/api/llm/status");
     const providers=status.providers||[];
+    const kpiModels=$("#kpi-models"); if(kpiModels) kpiModels.textContent=providers.length||"--";
     const grid=$("#model-provider-grid");
-    if(!providers.length){ grid.innerHTML=`<div class="doc-row"><div class="doc-sub">No LLM providers configured. Set API keys in .env or environment.</div></div>`; }
+    if(!providers.length){ grid.innerHTML=`<div class="doc-row"><div class="doc-sub">No LLM providers configured. Set API keys in .env.</div></div>`; }
     else {
       grid.innerHTML=providers.map(p=>{
         const info=PROVIDER_INFO[p]||{name:p,model:"--",role:"Provider",icon:"🤖"};
         const circuit=status.circuits?.[p];
         const isDown=circuit?.open;
-        return `<div class="model-card ${!isDown?"active":""}"><div class="provider-name">${info.icon} ${info.name}</div><div class="model-name">${info.model}</div><div class="model-role">${info.role}</div><div class="model-status ${isDown?"off":"ok"}">${isDown?"⚠ Circuit Open":"● Active"}${circuit?` (${circuit.failures} failures)`:""}</div></div>`;
+        return `<div class="model-card ${!isDown?"active":""}"><div class="provider-name">${info.icon} ${info.name}</div><div class="model-name">${info.model}</div><div class="model-role">${info.role}</div><div class="model-status ${isDown?"off":"ok"}">${isDown?"Circuit Open":"Active"}${circuit?` (${circuit.failures} failures)`:""}</div></div>`;
       }).join("");
     }
     const budget=status.budget||{};
     const used=budget.dailyTokens||0, limit=budget.dailyLimit||1000000;
     $("#budget-used").textContent=`${used.toLocaleString()} / ${limit.toLocaleString()}`;
     $("#budget-fill").style.width=`${Math.min(100,(used/limit)*100).toFixed(1)}%`;
-  } catch(err) {
-    $("#model-provider-grid").innerHTML=`<div class="doc-row"><div class="doc-sub">Error: ${esc(err.message)}</div></div>`;
-  }
+  } catch(err) { $("#model-provider-grid").innerHTML=`<div class="doc-row"><div class="doc-sub">Error: ${esc(err.message)}</div></div>`; }
 }
 
-/* ── Navigation & Listeners ── */
+/* ── Listeners ── */
 function setupListeners() {
   $$(".nav-item[data-page]").forEach(btn=>btn.addEventListener("click",()=>switchPage(btn.getAttribute("data-page"))));
   $("#btn-mobile-menu").addEventListener("click",()=>{ $("#sidebar").classList.add("open"); $("#sidebar-backdrop").classList.remove("hidden"); });
   $("#btn-close-menu").addEventListener("click",()=>{ $("#sidebar").classList.remove("open"); $("#sidebar-backdrop").classList.add("hidden"); });
   $("#sidebar-backdrop").addEventListener("click",()=>{ $("#sidebar").classList.remove("open"); $("#sidebar-backdrop").classList.add("hidden"); });
 
-  // Chat
   $("#chat-form").addEventListener("submit",e=>{ e.preventDefault(); const inp=$("#chat-input"); const msg=inp.value; inp.value=""; sendChatMessage(msg); });
-
-  // Command form
   $("#command-form").addEventListener("submit",e=>{ e.preventDefault(); sendCommand($("#command-input").value); });
   $$(".pill-btn[data-cmd]").forEach(btn=>btn.addEventListener("click",()=>{ $("#command-input").value=btn.getAttribute("data-cmd"); sendCommand(btn.getAttribute("data-cmd")); }));
   $$("[data-quick-cmd]").forEach(btn=>btn.addEventListener("click",()=>sendCommand(btn.getAttribute("data-quick-cmd"))));
 
-  // Quick forms
   $("#quick-open-form").addEventListener("submit",e=>{ e.preventDefault(); const app=$("#quick-app-name").value.trim(); if(app){ $("#quick-app-name").value=""; sendCommand(`Open ${app}`); } });
   $("#quick-brightness").addEventListener("input",e=>$("#quick-bright-val").textContent=`${e.target.value}%`);
   $("#quick-brightness").addEventListener("change",e=>sendCommand(`Set brightness to ${e.target.value}%`));
@@ -323,7 +318,6 @@ function setupListeners() {
   $("#quick-nav-form").addEventListener("submit",e=>{ e.preventDefault(); const q=$("#quick-nav-query").value.trim(); if(q){ $("#quick-nav-query").value=""; sendCommand(`Navigate to ${q}`); } });
   $("#btn-quick-yt").addEventListener("click",()=>{ const q=$("#quick-nav-query").value.trim(); if(q){ $("#quick-nav-query").value=""; sendCommand(`Play ${q} on YouTube`); } });
 
-  // Schedules
   $("#sched-type").addEventListener("change",e=>{ const d=e.target.value==="delay"; $("#sched-time").classList.toggle("hidden",d); $("#sched-minutes").classList.toggle("hidden",!d); });
   $("#schedule-form").addEventListener("submit",e=>{
     e.preventDefault();
@@ -336,7 +330,6 @@ function setupListeners() {
     $("#sched-prompt").value=""; sendCommand(prompt);
   });
 
-  // Rules
   $("#rule-trigger").addEventListener("change",e=>{
     const v=e.target.value, inp=$("#rule-cond-val");
     if(v==="battery") inp.placeholder="Threshold (e.g. 20)";
@@ -354,11 +347,9 @@ function setupListeners() {
     $("#rule-action").value=""; sendCommand(prompt);
   });
 
-  // Recipes
   $("#recipe-select").addEventListener("change",previewRecipe);
   for(const verb of ["enable","disable"]) $(`#recipe-${verb}`).addEventListener("click",()=>{ const id=$("#recipe-select").value; if(id) sendCommand(`${verb} automation ${id}`); });
 
-  // Memory
   $("#btn-refresh-memory").addEventListener("click",loadMemory);
   $("#memory-add-form").addEventListener("submit",async e=>{
     e.preventDefault();
@@ -366,31 +357,23 @@ function setupListeners() {
     if(!content) return showToast("Enter content");
     try {
       await api("/api/memory/remember",{method:"POST",body:JSON.stringify({content,type:$("#mem-type-select").value,importance:7})});
-      $("#mem-content-input").value="";
-      showToast("Memory saved");
-      loadMemory();
+      $("#mem-content-input").value=""; showToast("Memory saved"); loadMemory();
     } catch(err){ showToast(err.message); }
   });
 
-  // Agent
   $("#agent-run-form").addEventListener("submit",e=>{ e.preventDefault(); const goal=$("#agent-goal-input").value.trim(); if(goal) runAgent(goal); });
-
-  // Models
   $("#btn-refresh-models").addEventListener("click",loadModels);
 
-  // Copy buttons
   $("#btn-copy-inline-token")?.addEventListener("click",()=>copyText($("#inline-token").textContent,"Token"));
   $("#btn-copy-origin")?.addEventListener("click",()=>copyText($("#connect-origin").textContent,"URL"));
   $("#btn-copy-token")?.addEventListener("click",()=>copyText($("#connect-token").textContent,"Token"));
 
-  // Safety toggle
   $("#safety-toggle").addEventListener("change",async e=>{
     await api("/api/settings",{method:"POST",body:JSON.stringify({confirm_sensitive_actions:e.target.checked})});
     showToast("Safety saved"); refreshState();
   });
   $("#device-selector").addEventListener("change",e=>{ state.selectedDeviceId=e.target.value; renderDeviceUI(); });
 
-  // Settings
   $("#settings-form").addEventListener("submit",async e=>{
     e.preventDefault();
     await api("/api/settings",{method:"POST",body:JSON.stringify({
@@ -399,7 +382,7 @@ function setupListeners() {
     })});
     showToast("Settings saved"); refreshState();
   });
-  const populate= setInterval(()=>{ const s=state.data?.settings; if(!s) return;
+  const populate=setInterval(()=>{ const s=state.data?.settings; if(!s) return;
     $("#set-timezone").value=s.timezone||"Asia/Kolkata";
     $("#set-llm-enabled").checked=!!s.llm_config?.enabled;
     $("#set-llm-url").value=s.llm_config?.baseUrl||"https://api.openai.com/v1/chat/completions";
@@ -408,7 +391,6 @@ function setupListeners() {
     clearInterval(populate);
   },300);
 
-  // Delegated actions
   document.addEventListener("click",async e=>{
     const goto=e.target.getAttribute("data-goto"); if(goto) return switchPage(goto);
     const approve=e.target.getAttribute("data-approve");
@@ -427,13 +409,11 @@ function setupListeners() {
     if(dm){ try{ await api(`/api/memory/delete?id=${encodeURIComponent(dm)}`,{method:"DELETE"}); showToast("Memory deleted"); loadMemory(); }catch(err){ showToast(err.message); } }
   });
 
-  // Simulator
   $("#btn-sim-whatsapp").addEventListener("click",async()=>{ await api("/api/notifications",{method:"POST",body:JSON.stringify({deviceId:"sim-pixel-9",fromSimulator:true,app:"WhatsApp",sender:"Mom",text:"Beta, have you reached?"})}); showToast("Simulated WhatsApp"); refreshState(); });
   $("#btn-sim-low-bat").addEventListener("click",async()=>{ await api("/api/devices/sim-pixel-9/telemetry",{method:"POST",body:JSON.stringify({battery:15})}); showToast("Battery 15%"); refreshState(); });
   $("#btn-sim-wifi").addEventListener("click",async()=>{ await api("/api/devices/sim-pixel-9/telemetry",{method:"POST",body:JSON.stringify({wifi:"Office-5G"})}); showToast("Wi-Fi Office-5G"); refreshState(); });
   $("#btn-sim-toggle-lock").addEventListener("click",async()=>{ const sim=(state.data?.devices||[]).find(d=>d.id==="sim-pixel-9"); const next=!sim?.telemetry?.locked; await api("/api/devices/sim-pixel-9/telemetry",{method:"POST",body:JSON.stringify({locked:next})}); showToast(next?"Locked":"Unlocked"); refreshState(); });
 
-  // Mic
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition, micBtn=$("#btn-mic");
   if(SR){ const rec=new SR(); rec.lang="en-US"; rec.interimResults=false;
     micBtn.addEventListener("click",()=>{ micBtn.classList.add("listening"); rec.start(); });
@@ -443,7 +423,6 @@ function setupListeners() {
   } else micBtn.title="Speech API unavailable";
 }
 
-// Boot
 setupListeners();
 $("#operator-login").onsubmit=e=>{ e.preventDefault(); operatorToken=e.target.elements.secret.value; e.target.reset(); refreshState(); };
 refreshState();
