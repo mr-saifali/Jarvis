@@ -5,12 +5,13 @@ import {parseLibraryCommand,applyLibraryCommand} from './automation-library.mjs'
  */
 import { assistantPlan, dailyBriefing } from "./assistant.mjs";
 import { makeId } from "./store.mjs";
-import { planCommand, planHasSensitiveActions } from "./planner.mjs";
+import { planCommand, planHasSensitiveActions, isSensitiveAction } from "./planner.mjs";
 import { getZonedParts, isTaskDue, matchesRuleCondition } from "./scheduler.mjs";
 import { planHybrid } from "./agent/planner.mjs";
 import { verifyActions, verificationSummary } from "./agent/verify.mjs";
 import { remember } from "./memory/index.mjs";
 import { llmConfig } from "./llm/index.mjs";
+import { handleDirectJarvisRequest, stripWakeWord } from "./jarvis-request.mjs";
 
 const CLOUD_ONLY_TYPES = new Set(["summarize_notifications", "save_to_vault"]);
 
@@ -211,9 +212,19 @@ export async function executeActionsForDevice(store, device, actions) {
   };
 }
 
-export async function dispatchCommand(store, { prompt, deviceId = "auto", source = "user", skipApproval = false }) {
+export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "auto", source = "user", operator = null }) {
   const settings = await store.getSettings();
   if (source === "device" && !(await store.getDevice(deviceId))) throw new Error("Register device first");
+  const prompt = stripWakeWord(rawPrompt);
+  if (!prompt) {
+    const device = await resolveTargetDevice(store, deviceId).catch(() => null);
+    const direct = await handleDirectJarvisRequest(store, { prompt: rawPrompt, settings, device, operator, source, deviceId });
+    if (direct) return direct;
+    throw Object.assign(new Error("Say a command after “Jarvis”, for example: Jarvis, status report."), { status: 400 });
+  }
+  const directDevice = await resolveTargetDevice(store, deviceId).catch(() => null);
+  const direct = await handleDirectJarvisRequest(store, { prompt, settings, device: directDevice, operator, source, deviceId });
+  if (direct) return direct;
   const recipe = parseLibraryCommand(prompt);
   if (recipe) {
     const target = recipe.verb === 'list' ? null : await resolveTargetDevice(store,deviceId);
@@ -247,7 +258,7 @@ export async function dispatchCommand(store, { prompt, deviceId = "auto", source
     const useAgent = fallbackIntent || (agentMode === "prefer" && compound);
     if (useAgent) {
       try {
-        return await dispatchAgentCommand(store, { prompt, deviceId, source, skipApproval, deterministic: plan });
+        return await dispatchAgentCommand(store, { prompt, deviceId, source, deterministic: plan });
       } catch (err) {
         await store.addLog("warn", "agent", `Agent plan failed, using deterministic plan: ${err.message}`);
       }
@@ -288,10 +299,7 @@ export async function dispatchCommand(store, { prompt, deviceId = "auto", source
   }
 
   const device = await resolveTargetDevice(store, deviceId);
-  const needsApproval =
-    !skipApproval &&
-    settings.confirm_sensitive_actions &&
-    planHasSensitiveActions(plan.actions);
+  const needsApproval = planHasSensitiveActions(plan.actions);
 
   if (needsApproval) {
     const cmd = await store.createCommand({
@@ -330,8 +338,7 @@ export async function dispatchCommand(store, { prompt, deviceId = "auto", source
  * Jarvis X agent path: model plan (validated) → memory → approval → execution.
  * Deterministic planner isolated nahi hota; ye sirf novel/compound requests ke liye hai.
  */
-export async function dispatchAgentCommand(store, { prompt, deviceId = "auto", source = "user", skipApproval = false, sessionId = null, planner = null, deterministic = null }) {
-  const settings = await store.getSettings();
+export async function dispatchAgentCommand(store, { prompt, deviceId = "auto", source = "user", sessionId = null, planner = null, deterministic = null }) {
   const device = await resolveTargetDevice(store, deviceId);
   const { plan, source: planSource, error: planError } = await planHybrid(store, {
     prompt,
@@ -353,10 +360,9 @@ export async function dispatchAgentCommand(store, { prompt, deviceId = "auto", s
     }
   }
 
-  const needsApproval =
-    !skipApproval &&
-    settings.confirm_sensitive_actions &&
-    plan.actions.some((a) => a.requiresConfirm);
+  // Autonomous/agent execution always requires the same explicit approval as
+  // the normal command path. Neither a settings toggle nor a caller can opt out.
+  const needsApproval = plan.actions.some((a) => a.requiresConfirm || isSensitiveAction(a));
 
   if (needsApproval) {
     const cmd = await store.createCommand({

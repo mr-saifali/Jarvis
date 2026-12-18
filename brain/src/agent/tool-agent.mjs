@@ -53,8 +53,7 @@ export async function executeWithToolCalling(store, {
   goal,
   deviceId = "auto",
   source = "user",
-  maxIterations = MAX_ITERATIONS,
-  requireApproval = false
+  maxIterations = MAX_ITERATIONS
 }) {
   const config = llmConfig();
   if (!config.enabled || !config.apiKey) {
@@ -201,7 +200,11 @@ export async function executeWithToolCalling(store, {
         steps.push({
           iteration,
           type: "observation",
-          content: toolResult.success ? String(toolResult.result || "OK").slice(0, MAX_TOOL_RESULTS) : `Failed: ${toolResult.error}`
+          content: toolResult.status
+            ? String(toolResult.result || toolResult.status).slice(0, MAX_TOOL_RESULTS)
+            : toolResult.success
+              ? String(toolResult.result || "OK").slice(0, MAX_TOOL_RESULTS)
+              : `Failed: ${toolResult.error || "Unknown error"}`
         });
 
         messages.push({
@@ -209,68 +212,52 @@ export async function executeWithToolCalling(store, {
           tool_call_id: tc.id || `call_${iteration}_${i}`,
           content: toolResult.success
             ? String(toolResult.result || "OK").slice(0, MAX_TOOL_RESULTS)
-            : `Error: ${toolResult.error}`
+            : `Error: ${toolResult.error || toolResult.result}`
         });
+
+        if (toolResult.status) {
+          return {
+            success: toolResult.status === "completed",
+            status: toolResult.status,
+            result: toolResult.result,
+            command: toolResult.command || null,
+            steps,
+            tokensUsed: totalTokens,
+            executionId,
+            iterations: iteration,
+            error: toolResult.status === "completed" ? null : toolResult.status
+          };
+        }
       }
     }
 
-    // Execute sensitive tools serially (need approval ordering)
+    // Sensitive tools always stop this autonomous run for explicit approval.
     for (const toolCall of sensitiveCalls) {
-      const { name, arguments: args } = toolCall;
+      const { name } = toolCall;
 
-      // Safety check
-      if (requireApproval) {
-        steps.push({ iteration, type: "thought", content: `Sensitive tool "${name}" requires approval` });
-        await safety.audit({
-          action: "agent_sensitive_tool_blocked",
-          prompt: goal,
-          source,
-          deviceId,
-          result: `Blocked: ${name}`,
-          safetyLevel: SAFETY_LEVELS.BLOCKED,
-          safetyReason: "Approval required for sensitive action"
-        });
-        messages.push({
-          role: "tool",
-          tool_call_id: toolCall.id || `call_${iteration}`,
-          content: "BLOCKED: This action requires user approval."
-        });
-        continue;
-      }
-
-      steps.push({
-        iteration,
-        type: "action",
-        tool: name,
-        params: args,
-        thought: result.content || ""
-      });
-
-      const toolResult = await executeTool(store, name, args, { deviceId, source });
-
-      steps.push({
-        iteration,
-        type: "observation",
-        content: toolResult.success ? String(toolResult.result || "OK").slice(0, MAX_TOOL_RESULTS) : `Failed: ${toolResult.error}`
-      });
-
+      // This autonomous loop cannot supply an approval grant or resume after
+      // approval. Never execute sensitive tools here, even if a caller asks.
+      steps.push({ iteration, type: "thought", content: `Sensitive tool "${name}" requires approval` });
       await safety.audit({
-        action: `agent_tool_${name}`,
+        action: "agent_sensitive_tool_blocked",
         prompt: goal,
         source,
         deviceId,
-        result: toolResult.success ? "executed" : `failed: ${toolResult.error}`,
-        safetyLevel: SAFETY_LEVELS.APPROVAL,
-        safetyReason: `Sensitive tool: ${name}`
+        result: `Blocked: ${name}`,
+        safetyLevel: SAFETY_LEVELS.BLOCKED,
+        safetyReason: "Approval required for sensitive action"
       });
+      return {
+        success: false,
+        status: "approval_required",
+        result: `${name} was not executed. Submit the exact command through /api/command and approve it explicitly.`,
+        steps,
+        tokensUsed: totalTokens,
+        executionId,
+        iterations: iteration,
+        error: "approval_required"
+      };
 
-      messages.push({
-        role: "tool",
-        tool_call_id: toolCall.id || `call_${iteration}`,
-        content: toolResult.success
-          ? String(toolResult.result || "OK").slice(0, MAX_TOOL_RESULTS)
-          : `Error: ${toolResult.error}`
-      });
     }
   }
 
@@ -335,12 +322,23 @@ async function executeTool(store, toolName, args, context) {
       prompt,
       deviceId: context.deviceId,
       source: context.source,
-      skipApproval: false
     });
 
+    const status = result.command?.status || null;
+    const summary = result.summary || result.kind || "Command submitted";
     return {
-      success: true,
-      result: result.summary || result.kind || "Executed"
+      success: status ? status === "completed" : true,
+      status,
+      command: result.command || null,
+      result: status === "queued"
+        ? `Queued for the handset, not executed or verified yet: ${summary}`
+        : status === "awaiting_approval"
+          ? `Awaiting explicit approval; nothing was executed: ${summary}`
+          : status === "failed"
+            ? `Command failed: ${result.command?.result_message || summary}`
+            : status === "completed"
+              ? `Android reported completed: ${result.command?.result_message || summary}`
+              : summary
     };
   } catch (err) {
     return {

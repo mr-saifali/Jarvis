@@ -21,7 +21,7 @@ import androidx.core.app.NotificationCompat
 import com.jarvis.agent.data.JarvisApiClient
 import com.jarvis.agent.data.JarvisConfig
 import com.jarvis.agent.data.JarvisLogStore
-import com.jarvis.agent.data.verificationSummary
+import com.jarvis.agent.data.OperatorProfileStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -80,14 +80,6 @@ class JarvisForegroundService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID, commandNotification(message))
     }
 
-    /** Brain ke plan + verify nateeja notification me — user ko pata chale kaam hua ya nahi. */
-    private fun commandResultMessage(result: JSONObject): String {
-        val parts = mutableListOf<String>()
-        result.optString("summary").trim().takeIf { it.isNotEmpty() }?.let { parts.add(it) }
-        verificationSummary(result.optJSONObject("verification")).takeIf { it.isNotEmpty() }?.let { parts.add(it) }
-        return parts.joinToString(" · ").ifEmpty { "Command submitted." }
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ASK) {
             val input = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(INPUT)?.toString()?.trim().orEmpty()
@@ -97,14 +89,11 @@ class JarvisForegroundService : Service() {
                 input.length !in 1..1000 -> status("Enter a command between 1 and 1000 characters.")
                 else -> scope.launch {
                     try {
-                        val result = JarvisApiClient(JarvisConfig(applicationContext)).sendCommand(input)
-                        val cmd = result.optJSONObject("command")
-                        status(when (cmd?.optString("status")) {
-                            "awaiting_approval" -> "Waiting for approval in the dashboard."
-                            "queued" -> "Queued for this phone. Check the command log for completion."
-                            else -> commandResultMessage(result).take(500)
-                        })
-                    } catch (_: Exception) { status("Could not confirm submission. Check connection and command history before retrying.") }
+                        val outcome = JarvisCommandProcessor(applicationContext).process(input)
+                        status("${outcome.statusLabel}: ${outcome.message}".take(500))
+                    } catch (_: Exception) {
+                        status("Could not confirm submission. Check connection and command history before retrying.")
+                    }
                 }
             }
         }
@@ -127,7 +116,7 @@ class JarvisForegroundService : Service() {
                 try {
                     val telemetry = collectTelemetry()
                     val caps = collectCapabilities()
-                    val commands = client.sendHeartbeat(telemetry, caps)
+                    val commands = client.sendHeartbeat(telemetry, caps, OperatorProfileStore(applicationContext).profile)
                     for (cmd in commands) {
                         JarvisLogStore.append("Executing: ${cmd.prompt}")
                         val (status, resultActions) = executor.executeActions(cmd.actions, config.voiceFeedback)
@@ -145,60 +134,11 @@ class JarvisForegroundService : Service() {
         }
     }
 
-    private fun collectTelemetry(): JSONObject {
-        val batIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = batIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: 80
-        val scale = batIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val status = batIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-        val batteryPct = if (scale > 0) (level * 100) / scale else 80
+    private fun collectTelemetry(): JSONObject =
+        PhoneStateMonitor.telemetryJson(applicationContext)
 
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val dnd = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
-
-        val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        val brightnessRaw = try {
-            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
-        } catch (_: Exception) {
-            160
-        }
-
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val volumePct = ((curVol * 100.0) / maxVol).toInt().coerceIn(0, 100)
-
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
-        val networkLabel = when {
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "Mobile Data"
-            else -> "Offline"
-        }
-
-        return JSONObject().apply {
-            put("battery", batteryPct)
-            put("charging", charging)
-            put("dnd", dnd)
-            put("locked", km.isKeyguardLocked)
-            put("brightness", ((brightnessRaw / 255.0) * 100).toInt().coerceIn(5, 100))
-            put("volume", volumePct)
-            put("wifi", networkLabel)
-            if (JarvisAccessibilityService.lastForegroundPackage.isNotBlank()) {
-                put("activeApp", JarvisAccessibilityService.lastForegroundPackage.substringAfterLast('.'))
-            }
-        }
-    }
-
-    private fun collectCapabilities(): JSONObject = JSONObject().apply {
-        put("accessibility", JarvisAccessibilityService.isReady())
-        put("notifications", JarvisNotificationService.isReady())
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        put("dnd", nm.isNotificationPolicyAccessGranted)
-        put("brightness", Settings.System.canWrite(applicationContext))
-        put("tts", true)
-        put("flashlight", true)
-    }
+    private fun collectCapabilities(): JSONObject =
+        PhoneStateMonitor.capabilitiesJson(applicationContext)
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

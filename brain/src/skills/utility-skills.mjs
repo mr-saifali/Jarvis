@@ -171,6 +171,8 @@ export function convertUnit({ value, from, to }) {
     "tb->gb": v => v * 1024, "gb->tb": v => v / 1024,
     // Time
     "h->min": v => v * 60, "min->h": v => v / 60,
+    "h->days": v => v / 24, "days->h": v => v * 24,
+    "min->days": v => v / 1440, "days->min": v => v * 1440,
     "days->hours": v => v * 24, "hours->days": v => v / 24,
   };
 

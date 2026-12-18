@@ -7,6 +7,8 @@ import { LocalJsonStore } from "../src/store.mjs";
 import { createApiHandler } from "../api/index.mjs";
 import { candidateNudges } from "../src/proactive/goals.mjs";
 import { listSkillManifests, isSafePublicUrl } from "../src/skills/registry.mjs";
+import { AgentLoop } from "../src/agent/agent-loop.mjs";
+import { SafetyGuard, SAFETY_LEVELS } from "../src/agent/safety-guard.mjs";
 
 process.env.JARVIS_OPERATOR_TOKEN = "test-operator";
 process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({ "pixel-real": "test-device" });
@@ -84,11 +86,81 @@ test("Chat falls back gracefully without a model", async t => {
   const store = fixture(t);
   const handler = createApiHandler(() => store);
   for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
-  const res = await invokeHandler(handler, { method: "POST", url: "/api/chat/session", body: { message: "hello Jarvis" } });
+  const res = await invokeHandler(handler, { method: "POST", url: "/api/chat/session", body: { message: "What is photosynthesis?" } });
   assert.equal(res.status, 200);
   assert.equal(res.data.modelUsed, false);
   assert.match(res.data.reply, /configured nahi/i);
   assert.ok(res.data.sessionId);
+});
+
+test("Local JARVIS persona answers persist without claiming model use", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
+
+  const greeting = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/chat/session",
+    body: { message: "Hey Jarvis" }
+  });
+  assert.equal(greeting.status, 200);
+  assert.equal(greeting.data.direct, true);
+  assert.equal(greeting.data.modelUsed, false);
+  assert.match(greeting.data.reply, /JARVIS core is ready/i);
+  const session = await store.getSession(greeting.data.sessionId);
+  assert.equal(session.messages.length, 2);
+  assert.equal(session.messages[0].content, "Hey Jarvis");
+
+  const followUp = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/chat/session",
+    body: { message: "status report", sessionId: greeting.data.sessionId }
+  });
+  assert.equal(followUp.status, 200);
+  assert.equal(followUp.data.modelUsed, false);
+  assert.match(followUp.data.reply, /Simulator telemetry: battery 78%/);
+  assert.match(followUp.data.reply, /No settings were changed/);
+  assert.equal((await store.getSession(greeting.data.sessionId)).messages.length, 4);
+});
+
+test("Sensitive actions cannot bypass approval and queued work is not completion", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
+  await store.updateSettings({ confirm_sensitive_actions: false });
+
+  const sensitive = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/agent",
+    body: { prompt: "WhatsApp Mom saying hello", skipApproval: true }
+  });
+  assert.equal(sensitive.status, 200);
+  assert.equal(sensitive.data.command.status, "awaiting_approval");
+  assert.ok(sensitive.data.command.actions.some((action) => action.type === "send_message"));
+  assert.ok(sensitive.data.command.actions.every((action) => action.status === "awaiting_approval"));
+
+  const guard = new SafetyGuard(store, { requireApprovalForSensitive: false });
+  const evaluation = guard.evaluate({
+    prompt: "Send a message",
+    actions: [{ type: "send_message" }]
+  });
+  assert.equal(evaluation.level, SAFETY_LEVELS.APPROVAL);
+  assert.equal(evaluation.requiresApproval, true);
+
+  const agent = new AgentLoop(store);
+  const blocked = await agent._executeTool("send_message", {
+    recipient: "Mom",
+    message: "hello"
+  }, { deviceId: "sim-pixel-9", source: "user", requireApproval: false });
+  assert.equal(blocked.status, "approval_required");
+  assert.equal(blocked.blocked, true);
+
+  const queued = await agent._toolSetBrightness({ level: 55 }, "sim-pixel-9");
+  assert.equal(queued.status, "queued");
+  assert.equal(queued.success, false);
+  assert.equal(queued.command.status, "queued");
+  assert.match(queued.result, /Not executed or verified yet/);
+  assert.doesNotMatch(queued.result, /Brightness set/);
 });
 
 test("Agent endpoint: deterministic command bina model ke chalta hai, novel prompt 503", async t => {

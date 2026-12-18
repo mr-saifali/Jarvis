@@ -182,14 +182,26 @@ export function planWorkout({ goal = "general", level = "beginner", days = 5, du
 // STUDY PLANNER
 // ═══════════════════════════════════════════
 export function planStudy({ subject, hours = 2, exam_date, topics = [] }) {
+  if (!Number.isFinite(hours) || hours < 0.5 || hours > 12) {
+    return { error: "Choose between 0.5 and 12 study hours per day." };
+  }
   const now = new Date();
   const exam = exam_date ? new Date(exam_date) : null;
+  if (exam && !Number.isFinite(exam.getTime())) return { error: "Enter a valid exam date." };
   const daysUntilExam = exam ? Math.ceil((exam - now) / (1000 * 60 * 60 * 24)) : 30;
+  if (!Number.isFinite(daysUntilExam) || daysUntilExam < 1 || daysUntilExam > 366) {
+    return { error: "Choose an exam date between tomorrow and 366 days from now." };
+  }
 
-  const sessionsPerDay = Math.ceil(hours / 0.5); // 30-min sessions
+  // Each block contains 25 minutes of focus and a 5-minute break. Floor rather
+  // than round so the generated blocks never exceed the requested time budget.
+  const sessionsPerDay = Math.max(1, Math.floor((hours * 60) / 30));
+  const focusMinutesPerDay = sessionsPerDay * 25;
+  const breakMinutesPerDay = sessionsPerDay * 5;
   const totalSessions = daysUntilExam * sessionsPerDay;
 
-  // Pomodoro technique
+  // Return seven days of detailed entries without implying that the remaining
+  // days have already been expanded in the response payload.
   const schedule = [];
   for (let day = 0; day < Math.min(daysUntilExam, 7); day++) {
     const date = new Date(now.getTime() + day * 86400000);
@@ -199,7 +211,7 @@ export function planStudy({ subject, hours = 2, exam_date, topics = [] }) {
         session: i + 1,
         duration: "25 min study",
         break: "5 min break",
-        topic: topics[i % topics.length] || subject || "Review"
+        topic: topics.length ? topics[i % topics.length] : (subject || "Review")
       }))
     });
   }
@@ -208,8 +220,13 @@ export function planStudy({ subject, hours = 2, exam_date, topics = [] }) {
     subject,
     days_until_exam: daysUntilExam,
     hours_per_day: hours,
-    total_study_hours: (daysUntilExam * hours).toFixed(0),
+    sessions_per_day: sessionsPerDay,
+    focus_minutes_per_day: focusMinutesPerDay,
+    break_minutes_per_day: breakMinutesPerDay,
+    total_study_hours: ((daysUntilExam * focusMinutesPerDay) / 60).toFixed(1),
     pomodoro_sessions: totalSessions,
+    detailed_schedule_days: schedule.length,
+    detailed_pomodoro_sessions: schedule.reduce((sum, day) => sum + day.sessions.length, 0),
     schedule,
     techniques: [
       "🎯 Pomodoro: 25 min focus + 5 min break",

@@ -12,8 +12,8 @@ android {
         applicationId = "com.saifali.jarvis"
         minSdk = 24
         targetSdk = 34
-        versionCode = 8
-        versionName = "2.5.0"
+        versionCode = 9
+        versionName = "2.6.0"
     }
 
     signingConfigs {
@@ -51,6 +51,13 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    sourceSets {
+        getByName("main") {
+            // Single source of truth also consumed by brain/src/abilities/catalog.mjs.
+            assets.srcDir("../../brain/shared")
+        }
     }
 }
 

@@ -75,7 +75,6 @@ export class AgentLoop {
    * @param {string} params.goal - What to accomplish
    * @param {string} params.deviceId - Target device
    * @param {string} params.source - 'user' | 'device' | 'schedule'
-   * @param {boolean} params.requireApproval - Force approval for sensitive actions
    * @returns {Promise<{success: boolean, result: string, steps: Array, tokensUsed: number}>}
    */
   async execute(params) {
@@ -83,7 +82,6 @@ export class AgentLoop {
       goal,
       deviceId = 'auto',
       source = 'user',
-      requireApproval = false,
       context = {}
     } = params;
 
@@ -220,21 +218,25 @@ export class AgentLoop {
           // OBSERVING: Add tool result to conversation
           steps.push({ iteration, type: 'observation', content: toolResult.result });
 
+          if (toolResult.status || toolResult.blocked) {
+            const status = toolResult.status || (toolResult.blocked ? 'failed' : null);
+            return {
+              success: false,
+              status,
+              result: toolResult.result,
+              command: toolResult.command || null,
+              steps,
+              tokensUsed: totalTokens,
+              executionId,
+              error: toolResult.reason || status || 'tool_blocked'
+            };
+          }
+
           conversation.push({ role: 'assistant', content: response });
           conversation.push({
             role: 'user',
             content: `OBSERVATION: ${toolResult.result}\n\nContinue with the next step, or respond FINAL if done.`
           });
-
-          if (toolResult.blocked) {
-            // Safety blocked this tool
-            steps.push({ iteration, type: 'blocked', content: toolResult.reason });
-
-            conversation.push({
-              role: 'user',
-              content: `BLOCKED: ${toolResult.reason}. Choose a different approach or stop.`
-            });
-          }
 
         } else {
           // Unknown response format — ask for clarification
@@ -344,18 +346,16 @@ export class AgentLoop {
 
     const tool = this.tools.get(toolName);
 
-    // Safety check for sensitive tools
+    // This autonomous loop has no approval grant or resume mechanism. Sensitive
+    // tools must use /api/command and its explicit approval endpoint instead.
     if (tool.sensitive) {
-      const safetyResult = this.safety.evaluate({
-        prompt: `Agent executing ${toolName}`,
-        source,
-        actions: [{ type: toolName, ...args }],
-        deviceId
-      });
-
-      if (safetyResult.level === SAFETY_LEVELS.BLOCKED) {
-        return { success: false, result: `Blocked: ${safetyResult.reason}`, blocked: true, reason: 'safety_blocked' };
-      }
+      return {
+        success: false,
+        status: 'approval_required',
+        result: `Approval required: ${toolName} was not executed. Submit the exact command through /api/command and approve it explicitly.`,
+        blocked: true,
+        reason: 'approval_required'
+      };
     }
 
     // Execute tool based on category
@@ -442,8 +442,7 @@ export class AgentLoop {
       requiresUnlock: true
     };
 
-    const result = await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `Opening ${args.app} on device` };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolSendMessage(args, deviceId) {
@@ -456,8 +455,7 @@ export class AgentLoop {
       requiresUnlock: true
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `Queued message to ${args.recipient}: "${args.message}"` };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolMakeCall(args, deviceId) {
@@ -468,8 +466,7 @@ export class AgentLoop {
       requiresUnlock: false
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `Calling ${args.recipient}` };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolSetBrightness(args, deviceId) {
@@ -480,8 +477,7 @@ export class AgentLoop {
       requiresUnlock: false
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `Brightness set to ${args.level}%` };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolSetVolume(args, deviceId) {
@@ -493,8 +489,7 @@ export class AgentLoop {
       requiresUnlock: false
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `Volume set to ${args.level}%` };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolSetDnd(args, deviceId) {
@@ -505,8 +500,7 @@ export class AgentLoop {
       requiresUnlock: false
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `DND ${args.enabled ? 'enabled' : 'disabled'}` };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolSetAlarm(args, deviceId) {
@@ -518,8 +512,7 @@ export class AgentLoop {
       requiresUnlock: true
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `Alarm set for ${args.time}` };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolSetTimer(args, deviceId) {
@@ -531,8 +524,7 @@ export class AgentLoop {
       requiresUnlock: true
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `Timer set for ${args.seconds} seconds` };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolMediaControl(args, deviceId) {
@@ -543,8 +535,7 @@ export class AgentLoop {
       requiresUnlock: false
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `Media ${args.command}` };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolTakeScreenshot(deviceId) {
@@ -554,8 +545,7 @@ export class AgentLoop {
       requiresUnlock: false
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: 'Screenshot captured' };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolNotify(args, deviceId) {
@@ -567,8 +557,7 @@ export class AgentLoop {
       requiresUnlock: false
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `Notification sent: "${args.message}"` };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolSpeakTts(args, deviceId) {
@@ -579,8 +568,7 @@ export class AgentLoop {
       requiresUnlock: false
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `Speaking: "${args.text}"` };
+    return this._queueToolAction(action, deviceId);
   }
 
   async _toolNavigateMaps(args, deviceId) {
@@ -591,8 +579,18 @@ export class AgentLoop {
       requiresUnlock: true
     };
 
-    await this._queueDeviceAction(action, deviceId);
-    return { success: true, result: `Navigating to ${args.destination}` };
+    return this._queueToolAction(action, deviceId);
+  }
+
+  async _queueToolAction(action, deviceId) {
+    const command = await this._queueDeviceAction(action, deviceId);
+    const status = command.status;
+    const detail = status === 'queued'
+      ? `Queued for the handset: ${action.label}. Not executed or verified yet.`
+      : status === 'completed'
+        ? `Android reported completed: ${action.label}. ${command.result_message || ''}`.trim()
+        : `Command ${status}: ${action.label}. ${command.result_message || 'No completion was confirmed.'}`.trim();
+    return { success: status === 'completed', status, command, result: detail };
   }
 
   async _toolSearchWeb(args) {
@@ -820,7 +818,7 @@ export class AgentLoop {
         targetDeviceId = devices[0]?.device_id || devices[0]?.id || 'sim-pixel-9';
       }
 
-      await this.store.createCommand({
+      return await this.store.createCommand({
         id: `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         prompt: `[Agent] ${action.label}`,
         summary: action.label,
@@ -832,10 +830,8 @@ export class AgentLoop {
         result_message: 'Queued by agent'
       });
 
-      return true;
     } catch (err) {
-      console.error('[Agent] Failed to queue action:', err.message);
-      return false;
+      throw new Error(`Failed to queue action: ${err.message}`);
     }
   }
 

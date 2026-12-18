@@ -13,7 +13,6 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -24,14 +23,13 @@ import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.jarvis.agent.data.JarvisApiClient
-import com.jarvis.agent.data.JarvisConfig
+import com.jarvis.agent.data.JarvisLogStore
+import com.jarvis.agent.data.OperatorProfileStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 /**
  * Floating Chat Head — Camera-sized pill + Voice Jarvis interface
@@ -63,8 +61,6 @@ class FloatingChatHeadService : Service() {
 
     // Voice components
     private var speechRecognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
 
     // Overlay UI references
     private lateinit var statusText: TextView
@@ -104,24 +100,9 @@ class FloatingChatHeadService : Service() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        initTTS()
+        JarvisVoiceEngine.init(applicationContext)
         createBubble()
         createVoiceOverlay()
-    }
-
-    private fun initTTS() {
-        tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val engine = tts ?: return@TextToSpeech
-                val result = engine.setLanguage(Locale.UK)
-                if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    engine.setLanguage(Locale.US)
-                }
-                engine.setPitch(0.95f)
-                engine.setSpeechRate(1.03f)
-                ttsReady = true
-            }
-        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -138,6 +119,7 @@ class FloatingChatHeadService : Service() {
 
         // Tiny "J" indicator
         val bubbleContainer = FrameLayout(this).apply {
+            contentDescription = "Open JARVIS voice interface"
             addView(bubbleView)
             val jText = TextView(this@FloatingChatHeadService).apply {
                 text = "J"
@@ -449,7 +431,7 @@ class FloatingChatHeadService : Service() {
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, OperatorProfileStore(applicationContext).profile.language)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
         speechRecognizer?.startListening(intent)
@@ -469,29 +451,29 @@ class FloatingChatHeadService : Service() {
 
         scope.launch {
             try {
-                val config = JarvisConfig(applicationContext)
-                val api = JarvisApiClient(config)
-                val response = api.sendChatMessage(command)
-                val reply = response.optString("reply", response.optString("content", "Sorry, kuch gadbad ho gayi."))
+                val outcome = JarvisCommandProcessor(applicationContext).process(command)
                 launch(Dispatchers.Main) {
-                    statusText.text = "JARVIS"
-                    statusText.setTextColor(SUCCESS_NEON)
-                    responseText.text = reply
-                    speakReply(reply)
+                    statusText.text = outcome.statusLabel
+                    statusText.setTextColor(
+                        when (outcome.state) {
+                            CommandState.LOCAL_ANSWER, CommandState.BRAIN_ANSWER,
+                            CommandState.LOCAL_EXECUTED, CommandState.COMPLETED -> SUCCESS_NEON
+                            CommandState.QUEUED, CommandState.APPROVAL -> TITANIUM_GOLD
+                            CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.ERROR -> 0xFFFF4D6A.toInt()
+                        }
+                    )
+                    responseText.text = outcome.message
+                    scheduleAutoClose()
                 }
             } catch (e: Exception) {
+                JarvisLogStore.append("Floating command failed: ${e.message}")
                 launch(Dispatchers.Main) {
-                    statusText.text = "ERROR"
+                    statusText.text = "NOT CONFIRMED"
                     statusText.setTextColor(0xFFFF4D6A.toInt())
-                    responseText.text = "Connection failed: ${e.message}"
+                    responseText.text = "Check command history before retrying."
+                    scheduleAutoClose()
                 }
             }
-        }
-    }
-
-    private fun speakReply(text: String) {
-        if (ttsReady && tts != null) {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_${System.currentTimeMillis()}")
         }
     }
 
@@ -520,7 +502,6 @@ class FloatingChatHeadService : Service() {
         cancelAutoClose()
         stopListening()
         stopReactorAnimation()
-        tts?.shutdown()
         scope.cancel()
         try { windowManager.removeView(voiceOverlay) } catch (e: Exception) {}
         try {

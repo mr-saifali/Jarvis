@@ -151,7 +151,7 @@ const TOOLS = [
     description: 'Take a screenshot of the current screen',
     parameters: { type: 'object', properties: {} },
     requiresUnlock: false,
-    sensitive: false
+    sensitive: true
   },
   {
     name: 'notify',
@@ -240,7 +240,7 @@ const TOOLS = [
       required: ['title', 'content']
     },
     requiresUnlock: false,
-    sensitive: false
+    sensitive: true
   },
   {
     name: 'create_reminder',
@@ -263,7 +263,7 @@ const TOOLS = [
     description: 'Summarize recent unread notifications',
     parameters: { type: 'object', properties: {} },
     requiresUnlock: false,
-    sensitive: false
+    sensitive: true
   },
 
   // === MEMORY TOOLS ===

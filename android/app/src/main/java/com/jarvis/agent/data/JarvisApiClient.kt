@@ -93,27 +93,35 @@ class JarvisApiClient(private val config: JarvisConfig) {
         } finally { conn.disconnect() }
     }
 
-    suspend fun registerDevice(telemetry: JSONObject, capabilities: JSONObject): JSONObject =
-        withContext(Dispatchers.IO) {
-            val body = JSONObject().apply {
-                put("deviceId", config.deviceId)
-                put("name", config.deviceName)
-                put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
-                put("capabilities", capabilities)
-                put("telemetry", telemetry)
-            }
-            postJson("/api/devices/register", body, config.beginPairing())
+    suspend fun registerDevice(
+        telemetry: JSONObject,
+        capabilities: JSONObject,
+        operator: OperatorProfile? = null
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("deviceId", config.deviceId)
+            put("name", config.deviceName)
+            put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
+            put("capabilities", capabilities)
+            put("telemetry", telemetry)
+            operator?.let { put("operator", it.toJson()) }
         }
+        postJson("/api/devices/register", body, config.beginPairing())
+    }
 
-    suspend fun sendHeartbeat(telemetry: JSONObject, capabilities: JSONObject): List<BrainCommand> =
-        withContext(Dispatchers.IO) {
-            val body = JSONObject().apply {
-                put("deviceId", config.deviceId)
-                put("name", config.deviceName)
-                put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
-                put("capabilities", capabilities)
-                put("telemetry", telemetry)
-            }
+    suspend fun sendHeartbeat(
+        telemetry: JSONObject,
+        capabilities: JSONObject,
+        operator: OperatorProfile? = null
+    ): List<BrainCommand> = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("deviceId", config.deviceId)
+            put("name", config.deviceName)
+            put("model", "${Build.MANUFACTURER} ${Build.MODEL}")
+            put("capabilities", capabilities)
+            put("telemetry", telemetry)
+            operator?.let { put("operator", it.toJson()) }
+        }
             flushAcks()
             val res = postJson("/api/devices/heartbeat", body)
             val arr = res.optJSONArray("commands") ?: JSONArray()
@@ -168,21 +176,24 @@ class JarvisApiClient(private val config: JarvisConfig) {
             postJson("/api/notifications", body)
         }
 
-    suspend fun sendCommand(prompt: String): JSONObject =
+    suspend fun sendCommand(prompt: String, operator: OperatorProfile? = null): JSONObject =
         withContext(Dispatchers.IO) {
             val body = JSONObject().apply {
                 put("prompt", prompt)
                 put("deviceId", config.deviceId)
                 put("source", "android-app")
+                operator?.let { put("operator", it.toJson()) }
             }
             postJson("/api/command", body)
         }
 
-    suspend fun sendChatMessage(message: String): JSONObject =
+    suspend fun sendChatMessage(message: String, operator: OperatorProfile? = null): JSONObject =
         withContext(Dispatchers.IO) {
             val body = JSONObject().apply {
                 put("message", message)
                 put("sessionId", chatSessionId)
+                put("deviceId", config.deviceId)
+                operator?.let { put("operator", it.toJson()) }
             }
             val res = postJson("/api/chat/session", body)
             // Store session ID for multi-turn conversation

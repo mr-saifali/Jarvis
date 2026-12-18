@@ -78,6 +78,7 @@ function defaultLocalState() {
       pairing_token: "",
       confirm_sensitive_actions: true,
       timezone: "Asia/Kolkata",
+      operator_profile: { name: "Sir", callSign: "ALPHA", title: "PERSONAL OPERATOR", language: "en-IN" },
       llm_config: {
         provider: "openai-compatible",
         baseUrl: "https://api.openai.com/v1/chat/completions",
@@ -646,6 +647,7 @@ export class SupabaseRestStore {
       pairing_token: "",
       confirm_sensitive_actions: true,
       timezone: "Asia/Kolkata",
+      operator_profile: { name: "Sir", callSign: "ALPHA", title: "PERSONAL OPERATOR", language: "en-IN" },
       llm_config: {
         provider: "openai-compatible",
         baseUrl: "https://api.openai.com/v1/chat/completions",

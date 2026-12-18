@@ -23,46 +23,6 @@ object JarvisLogStore {
 class JarvisConfig(context: Context) {
     private val prefs = context.getSharedPreferences("jarvis_agent_prefs", Context.MODE_PRIVATE)
 
-    init {
-        // Pre-configure brain for single-user APK — no setup form needed
-        if (prefs.getString("brain_url", "").isNullOrBlank()) {
-            prefs.edit()
-                .putString("brain_url", "https://jarvis-agent.vercel.app")
-                .putString("pairing_token", "jarvis-hud-2026-saif")
-                .apply()
-        }
-    }
-
-    init {
-        // Pre-configure brain for single-user APK — no setup form needed
-        if (prefs.getString("brain_url", "").isNullOrBlank()) {
-            prefs.edit()
-                .putString("brain_url", "https://jarvis-agent.vercel.app")
-                .putString("pairing_token", "jarvis-hud-2026-saif")
-                .apply()
-        }
-    }
-
-    init {
-        // Pre-configure brain for single-user APK — no setup form needed
-        if (prefs.getString("brain_url", "").isNullOrBlank()) {
-            prefs.edit()
-                .putString("brain_url", "https://jarvis-agent.vercel.app")
-                .putString("pairing_token", "jarvis-hud-2026-saif")
-                .apply()
-        }
-    }
-
-    init {
-        // Pre-configure brain for single-user APK — no setup form needed
-        if (prefs.getString("brain_url", "").isNullOrBlank()) {
-            prefs.edit()
-                .putString("brain_url", "https://jarvis-agent.vercel.app")
-                .putString("pairing_token", "jarvis-hud-2026-saif")
-                .apply()
-        }
-    }
-
     companion object { private val pairingLock = Any() }
     val pairingPaused: Boolean get() = prefs.getBoolean("pairing_paused", false) || brainUrl.isBlank() || pairingToken.isBlank()
     val pairingGeneration: Long get() = prefs.getLong("pairing_generation", 0L)
@@ -96,6 +56,11 @@ class JarvisConfig(context: Context) {
     var voiceFeedback: Boolean
         get() = prefs.getBoolean("voice_feedback", true)
         set(value) = prefs.edit().putBoolean("voice_feedback", value).apply()
+
+    /** Safe, non-sensitive commands can execute directly on Android without a cloud round-trip. */
+    var localFirst: Boolean
+        get() = prefs.getBoolean("local_first", true)
+        set(value) = prefs.edit().putBoolean("local_first", value).apply()
 
     var deviceId: String
         get() {

@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS public.jarvis_settings (
 );
 
 ALTER TABLE public.jarvis_settings ADD COLUMN IF NOT EXISTS routines jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.jarvis_settings ADD COLUMN IF NOT EXISTS operator_profile jsonb NOT NULL DEFAULT '{"name":"Sir","callSign":"ALPHA","title":"PERSONAL OPERATOR","language":"en-IN"}'::jsonb;
 
 CREATE TABLE IF NOT EXISTS public.jarvis_devices (
   id text PRIMARY KEY,

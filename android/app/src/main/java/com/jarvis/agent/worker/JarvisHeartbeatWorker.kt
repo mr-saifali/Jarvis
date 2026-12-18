@@ -8,8 +8,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.jarvis.agent.data.JarvisApiClient
 import com.jarvis.agent.data.JarvisConfig
+import com.jarvis.agent.data.OperatorProfileStore
 import com.jarvis.agent.service.DeviceActionExecutor
-import org.json.JSONObject
+import com.jarvis.agent.service.PhoneStateMonitor
 import java.util.concurrent.TimeUnit
 
 class JarvisHeartbeatWorker(
@@ -23,10 +24,15 @@ class JarvisHeartbeatWorker(
             if (config.pairingPaused) return Result.success()
             val client = JarvisApiClient(config)
             val executor = DeviceActionExecutor(applicationContext)
-            val commands = client.sendHeartbeat(JSONObject(), JSONObject())
+            val commands = client.sendHeartbeat(
+                PhoneStateMonitor.telemetryJson(applicationContext),
+                PhoneStateMonitor.capabilitiesJson(applicationContext),
+                OperatorProfileStore(applicationContext).profile
+            )
             for (cmd in commands) {
                 val (status, resultActions) = executor.executeActions(cmd.actions)
-                client.ackCommand(cmd.id, status, "Executed via WorkManager", resultActions)
+                val detail = if (status == "completed") cmd.ackMessage else "Android status: $status"
+                client.ackCommand(cmd.id, status, detail, resultActions)
             }
             Result.success()
         } catch (_: com.jarvis.agent.data.PairingRequired) {

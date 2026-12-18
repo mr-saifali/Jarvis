@@ -122,9 +122,9 @@ const DEFINITIONS = {
     }
   },
   take_screenshot: {
-    description: "Take a screenshot.",
+    description: "Take a screenshot. Requires explicit approval because screen content can be sensitive.",
     parameters: { type: "object", properties: {} },
-    risk: "safe",
+    risk: "sensitive",
     idempotent: false,
     build: () => base("take_screenshot", "Take screenshot")
   },
@@ -136,11 +136,11 @@ const DEFINITIONS = {
     build: (a) => base("ring_phone", "Ring phone", { message: str(a.message, 200) || "Jarvis is locating your phone" })
   },
   set_battery_saver: {
-    description: "Turn battery saver on or off.",
+    description: "Open Android battery-saver settings for a manual toggle; ordinary apps cannot reliably switch it silently.",
     parameters: { type: "object", properties: { enabled: { type: "boolean" } }, required: ["enabled"] },
     risk: "safe",
-    idempotent: true,
-    build: (a) => base("set_battery_saver", `Battery saver: ${a.enabled ? "on" : "off"}`, { enabled: Boolean(a.enabled) })
+    idempotent: false,
+    build: () => base("open_settings", "Open battery saver settings — toggle manually", { panel: "battery" }, true)
   },
   open_settings: {
     description: "Open a system settings screen (read-only; does not toggle anything).",
@@ -194,9 +194,9 @@ const DEFINITIONS = {
     }
   },
   ui_tap: {
-    description: "Tap a visible UI element by its label/text.",
+    description: "Tap a visible UI element by its label/text. Requires explicit approval.",
     parameters: { type: "object", properties: { target: { type: "string" } }, required: ["target"] },
-    risk: "safe",
+    risk: "sensitive",
     idempotent: false,
     build: (a) => {
       const target = str(a.target, 120);
@@ -205,9 +205,9 @@ const DEFINITIONS = {
     }
   },
   ui_scroll: {
-    description: "Scroll the current screen up or down.",
+    description: "Scroll the current screen up or down. Requires explicit approval.",
     parameters: { type: "object", properties: { direction: { type: "string", enum: ["up", "down"] } }, required: ["direction"] },
-    risk: "safe",
+    risk: "sensitive",
     idempotent: false,
     build: (a) => base("ui_scroll", `Scroll ${a.direction}`, { direction: a.direction }, true)
   },
@@ -240,23 +240,23 @@ const DEFINITIONS = {
     build: () => base("navigate_back", "Go back", {}, true)
   },
   lock_screen: {
-    description: "Lock the screen.",
+    description: "Lock the screen. Requires explicit approval because it interrupts the current session.",
     parameters: { type: "object", properties: {} },
-    risk: "safe",
+    risk: "sensitive",
     idempotent: true,
     build: () => base("lock_screen", "Lock screen")
   },
   summarize_notifications: {
-    description: "Summarize unread notifications (cloud step).",
+    description: "Summarize unread notifications (cloud step). Requires approval because notification content is private.",
     parameters: { type: "object", properties: {} },
-    risk: "safe",
+    risk: "sensitive",
     idempotent: true,
     build: () => base("summarize_notifications", "Summarize notifications")
   },
   save_to_vault: {
-    description: "Save a note to the Jarvis cloud vault.",
+    description: "Save a note to the Jarvis cloud vault. Requires approval before private content is stored.",
     parameters: { type: "object", properties: { title: { type: "string" }, content: { type: "string" } }, required: ["title"] },
-    risk: "safe",
+    risk: "sensitive",
     idempotent: true,
     build: (a) => base("save_to_vault", `Save to vault: ${str(a.title, 120)}`, {
       title: str(a.title, 120),
@@ -350,7 +350,7 @@ export function validateToolCall(name, args = {}) {
   if (args === null || typeof args !== "object" || Array.isArray(args)) throw bad(`Tool "${name}" needs an object of arguments.`);
   const action = def.build(args);
   action.risk = def.risk;
-  action.requiresConfirm = Boolean(def.requiresConfirm);
+  action.requiresConfirm = Boolean(def.requiresConfirm || def.risk === "sensitive");
   action.idempotent = Boolean(def.idempotent);
   return action;
 }

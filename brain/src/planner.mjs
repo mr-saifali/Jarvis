@@ -6,7 +6,14 @@ import {compoundRequest,workflowInstruction,workflowSchema,validateWorkflow} fro
 const SENSITIVE_TYPES = new Set([
   "send_message",
   "send_sms",
-  "make_call"
+  "make_call",
+  "reply_notification",
+  "take_screenshot",
+  "ui_tap",
+  "ui_scroll",
+  "lock_screen",
+  "summarize_notifications",
+  "save_to_vault"
 ]);
 
 export function isSensitiveAction(action) {
@@ -340,13 +347,14 @@ function extractActionsDeterministic(text) {
     });
   }
 
-  // Battery saver
+  // Android does not give ordinary apps a reliable silent battery-saver toggle.
+  // Open the real panel rather than acknowledging a toggle that never happened.
   if (/\bbattery\s+saver\b/i.test(text)) {
     actions.push({
-      type: "set_battery_saver",
-      enabled: !/\b(?:off|disable)\b/i.test(text),
-      label: "Enable Battery Saver mode",
-      requiresUnlock: false
+      type: "open_settings",
+      panel: "battery",
+      label: "Open battery saver settings — toggle manually",
+      requiresUnlock: true
     });
   }
 
