@@ -1,7 +1,5 @@
 package com.jarvis.agent.service
 
-import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
@@ -12,18 +10,19 @@ import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
 import android.os.Handler
 import android.os.Looper
-import android.text.InputType
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.widget.EditText
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import com.jarvis.agent.data.JarvisApiClient
 import com.jarvis.agent.data.JarvisConfig
@@ -32,26 +31,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import org.json.JSONObject
+import java.util.Locale
 
 /**
- * Floating Chat Head — Spotify-style nudge bubble
+ * Floating Chat Head — Camera-sized pill + Voice Jarvis interface
  *
- * - Upper-middle me dikhata hai (draggable)
- * - Tap karo → expand hota hai (chat panel)
- * - Type karo → Brain ko bhejo → response dikhao
- * - Kuch seconds me auto-collapse
- * - Drag karke kahin bhi le jao
+ * - 12dp circular pill (punch-hole camera size)
+ * - Tap → Voice overlay opens (sunne + bolne wala Jarvis)
+ * - Speech recognition → send to Brain → TTS speak response
+ * - Draggable anywhere on screen
+ * - Auto-close after inactivity
  */
 class FloatingChatHeadService : Service() {
 
     private lateinit var windowManager: WindowManager
     private lateinit var bubbleView: View
-    private lateinit var chatPanel: View
+    private lateinit var voiceOverlay: View
     private lateinit var params: WindowManager.LayoutParams
-    private lateinit var panelParams: WindowManager.LayoutParams
+    private lateinit var overlayParams: WindowManager.LayoutParams
 
-    private var expanded = false
+    private var overlayOpen = false
     private var dragging = false
     private var startX = 0f
     private var startY = 0f
@@ -60,16 +59,34 @@ class FloatingChatHeadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val handler = Handler(Looper.getMainLooper())
-    private var autoCollapseRunnable: Runnable? = null
+    private var autoCloseRunnable: Runnable? = null
+
+    // Voice components
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+
+    // Overlay UI references
+    private lateinit var statusText: TextView
+    private lateinit var responseText: TextView
+    private lateinit var reactorView: View
+    private var reactorAnimator: android.animation.ValueAnimator? = null
 
     companion object {
-        private const val BUBBLE_SIZE_DP = 52
-        private const val PANEL_WIDTH_DP = 320
-        private const val PANEL_HEIGHT_DP = 400
-        private const val AUTO_COLLAPSE_MS = 5000L
-        private const val BUBBLE_COLOR = 0xFF0A0E17.toInt()
-        private const val ACCENT_COLOR = 0xFF22D3EE.toInt()
-        private const val TEXT_COLOR = 0xFFE2E8F0.toInt()
+        // Camera-sized pill (punch-hole camera ~10-12dp)
+        private const val PILL_SIZE_DP = 14
+        private const val OVERLAY_WIDTH_DP = 300
+        private const val OVERLAY_HEIGHT_DP = 380
+        private const val AUTO_CLOSE_MS = 15000L
+
+        // Obsidian Void theme
+        private const val VOID_BLACK = 0xFF030508.toInt()
+        private const val ARC_CYAN = 0xFF00E5FF.toInt()
+        private const val ARC_CYAN_DIM = 0xFF0088AA.toInt()
+        private const val TITANIUM_GOLD = 0xFFF5C451.toInt()
+        private const val ICE_WHITE = 0xFFF2F8FF.toInt()
+        private const val MUTED_SLATE = 0xFF6C8198.toInt()
+        private const val SUCCESS_NEON = 0xFF00FF88.toInt()
 
         fun start(context: Context) {
             val intent = Intent(context, FloatingChatHeadService::class.java)
@@ -87,30 +104,45 @@ class FloatingChatHeadService : Service() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-
+        initTTS()
         createBubble()
-        createChatPanel()
+        createVoiceOverlay()
+    }
+
+    private fun initTTS() {
+        tts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val engine = tts ?: return@TextToSpeech
+                val result = engine.setLanguage(Locale.UK)
+                if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    engine.setLanguage(Locale.US)
+                }
+                engine.setPitch(0.95f)
+                engine.setSpeechRate(1.03f)
+                ttsReady = true
+            }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun createBubble() {
-        // Bubble view — circular J logo
+        // Camera-sized circular pill
         bubbleView = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(BUBBLE_COLOR)
-                setStroke(dp(2), ACCENT_COLOR)
+                setColor(VOID_BLACK)
+                setStroke(dp(2), ARC_CYAN)
             }
-            elevation = dp(8).toFloat()
+            elevation = dp(4).toFloat()
         }
 
-        // Add "J" text overlay
+        // Tiny "J" indicator
         val bubbleContainer = FrameLayout(this).apply {
             addView(bubbleView)
             val jText = TextView(this@FloatingChatHeadService).apply {
                 text = "J"
-                setTextColor(ACCENT_COLOR)
-                textSize = 20f
+                setTextColor(ARC_CYAN)
+                textSize = 8f
                 gravity = Gravity.CENTER
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
             }
@@ -120,20 +152,20 @@ class FloatingChatHeadService : Service() {
             ).apply { gravity = Gravity.CENTER })
         }
 
-        val bubbleSize = dp(BUBBLE_SIZE_DP)
+        val pillSize = dp(PILL_SIZE_DP)
         params = WindowManager.LayoutParams(
-            bubbleSize,
-            bubbleSize,
+            pillSize,
+            pillSize,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (resources.displayMetrics.widthPixels / 2) - (bubbleSize / 2)
-            y = dp(80) // Upper-middle
+            x = (resources.displayMetrics.widthPixels / 2) - (pillSize / 2)
+            y = dp(80)
         }
 
-        // Touch handling: drag + tap
+        // Touch: drag + tap
         bubbleContainer.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -147,7 +179,7 @@ class FloatingChatHeadService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - startX
                     val dy = event.rawY - startY
-                    if (Math.abs(dx) > dp(10) || Math.abs(dy) > dp(10)) {
+                    if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
                         dragging = true
                     }
                     if (dragging) {
@@ -159,7 +191,7 @@ class FloatingChatHeadService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!dragging) {
-                        togglePanel()
+                        toggleVoiceOverlay()
                     }
                     true
                 }
@@ -170,205 +202,310 @@ class FloatingChatHeadService : Service() {
         windowManager.addView(bubbleContainer, params)
     }
 
-    private fun createChatPanel() {
-        val panelLayout = LinearLayout(this).apply {
+    private fun createVoiceOverlay() {
+        val overlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(0xF00A0F1A.toInt())
-                setStroke(dp(1), 0x3322D3EE.toInt())
+                cornerRadius = dp(24).toFloat()
+                setColor(0xF0030508.toInt())
+                setStroke(dp(1), 0x2900E5FF.toInt())
             }
-            elevation = dp(16).toFloat()
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            elevation = dp(24).toFloat()
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            gravity = Gravity.CENTER_HORIZONTAL
         }
 
         // Header
         val header = TextView(this).apply {
             text = "J.A.R.V.I.S."
-            setTextColor(ACCENT_COLOR)
-            textSize = 14f
+            setTextColor(ARC_CYAN)
+            textSize = 12f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(8))
-        }
-        panelLayout.addView(header)
-
-        // Chat messages area
-        val scrollView = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            )
-        }
-        val messagesContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            id = View.generateViewId()
-        }
-        scrollView.addView(messagesContainer)
-        panelLayout.addView(scrollView)
-
-        // Welcome message
-        addMessage(messagesContainer, "ai", "Hey! Kya kaam hai? 😊")
-
-        // Input area
-        val inputRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(8), 0, 0)
-        }
-
-        val input = EditText(this).apply {
-            hint = "Type a message..."
-            setTextColor(TEXT_COLOR)
-            setHintTextColor(0x66E2E8F0.toInt())
-            inputType = InputType.TYPE_CLASS_TEXT
-            background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
-                setColor(0x1AE2E8F0.toInt())
-                setStroke(dp(1), 0x3322D3EE.toInt())
-            }
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-
-        val sendBtn = TextView(this).apply {
-            text = "→"
-            setTextColor(Color.BLACK)
-            textSize = 18f
+            letterSpacing = 0.3f
             gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(4))
+        }
+        overlay.addView(header)
+
+        val subheader = TextView(this).apply {
+            text = "VOICE INTERFACE"
+            setTextColor(MUTED_SLATE)
+            textSize = 8f
+            typeface = android.graphics.Typeface.MONOSPACE
+            letterSpacing = 0.2f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(16))
+        }
+        overlay.addView(subheader)
+
+        // Arc Reactor (animated circle)
+        reactorView = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(ACCENT_COLOR)
+                setColor(0x1A00E5FF.toInt())
+                setStroke(dp(3), ARC_CYAN)
             }
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
-                marginStart = dp(8)
-            }
+            elevation = dp(8).toFloat()
         }
-
-        inputRow.addView(input)
-        inputRow.addView(sendBtn)
-        panelLayout.addView(inputRow)
-
-        // Send message
-        fun sendMessage() {
-            val msg = input.text.toString().trim()
-            if (msg.isEmpty()) return
-            input.text.clear()
-            addMessage(messagesContainer, "user", msg)
-            scheduleAutoCollapse()
-
-            // Send to Brain
-            scope.launch {
-                try {
-                    val config = JarvisConfig(applicationContext)
-                    val api = JarvisApiClient(config)
-                    val response = api.sendChatMessage(msg)
-                    val reply = response.optString("reply", response.optString("content", "Sorry, kuch gadbad ho gayi."))
-                    launch(Dispatchers.Main) {
-                        addMessage(messagesContainer, "ai", reply)
-                        scheduleAutoCollapse()
-                    }
-                } catch (e: Exception) {
-                    launch(Dispatchers.Main) {
-                        addMessage(messagesContainer, "ai", "Error: ${e.message}")
-                        scheduleAutoCollapse()
-                    }
+        val reactorContainer = FrameLayout(this).apply {
+            addView(reactorView, FrameLayout.LayoutParams(dp(80), dp(80)).apply {
+                gravity = Gravity.CENTER
+            })
+            // Inner glow
+            val innerGlow = View(this@FloatingChatHeadService).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(0x4400E5FF.toInt())
                 }
             }
+            addView(innerGlow, FrameLayout.LayoutParams(dp(40), dp(40)).apply {
+                gravity = Gravity.CENTER
+            })
+            // Center dot
+            val centerDot = View(this@FloatingChatHeadService).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(ARC_CYAN)
+                }
+            }
+            addView(centerDot, FrameLayout.LayoutParams(dp(12), dp(12)).apply {
+                gravity = Gravity.CENTER
+            })
+        }
+        val reactorLP = LinearLayout.LayoutParams(dp(80), dp(80)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(16)
+        }
+        overlay.addView(reactorContainer, reactorLP)
+
+        // Status text
+        statusText = TextView(this).apply {
+            text = "TAP TO SPEAK"
+            setTextColor(ARC_CYAN)
+            textSize = 10f
+            typeface = android.graphics.Typeface.MONOSPACE
+            letterSpacing = 0.15f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(8))
+        }
+        overlay.addView(statusText)
+
+        // Response text
+        responseText = TextView(this).apply {
+            text = ""
+            setTextColor(ICE_WHITE)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(16))
+            maxLines = 6
+        }
+        overlay.addView(responseText)
+
+        // Tap reactor to speak
+        reactorContainer.setOnClickListener {
+            startListening()
         }
 
-        sendBtn.setOnClickListener { sendMessage() }
-        input.setOnEditorActionListener { _, _, _ -> sendMessage(); true }
+        // Close button
+        val closeBtn = TextView(this).apply {
+            text = "✕ CLOSE"
+            setTextColor(MUTED_SLATE)
+            textSize = 9f
+            typeface = android.graphics.Typeface.MONOSPACE
+            letterSpacing = 0.15f
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(0x1100E5FF.toInt())
+                setStroke(dp(1), 0x2900E5FF.toInt())
+            }
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        closeBtn.setOnClickListener { collapseOverlay() }
+        val closeLP = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        overlay.addView(closeBtn, closeLP)
 
-        chatPanel = panelLayout
-        panelParams = WindowManager.LayoutParams(
-            dp(PANEL_WIDTH_DP),
-            dp(PANEL_HEIGHT_DP),
+        voiceOverlay = overlay
+        overlayParams = WindowManager.LayoutParams(
+            dp(OVERLAY_WIDTH_DP),
+            dp(OVERLAY_HEIGHT_DP),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(80)
+            y = dp(60)
         }
     }
 
-    private fun togglePanel() {
-        if (expanded) {
-            collapsePanel()
+    private fun toggleVoiceOverlay() {
+        if (overlayOpen) {
+            collapseOverlay()
         } else {
-            expandPanel()
+            expandOverlay()
         }
     }
 
-    private fun expandPanel() {
-        expanded = true
+    private fun expandOverlay() {
+        overlayOpen = true
         try {
-            windowManager.addView(chatPanel, panelParams)
-            // Animate scale
-            chatPanel.scaleX = 0.8f
-            chatPanel.scaleY = 0.8f
-            chatPanel.alpha = 0f
-            chatPanel.animate()
+            windowManager.addView(voiceOverlay, overlayParams)
+            voiceOverlay.scaleX = 0.7f
+            voiceOverlay.scaleY = 0.7f
+            voiceOverlay.alpha = 0f
+            voiceOverlay.animate()
                 .scaleX(1f).scaleY(1f).alpha(1f)
-                .setDuration(250)
+                .setDuration(300)
                 .setInterpolator(AccelerateDecelerateInterpolator())
                 .start()
+            startReactorAnimation()
+            statusText.text = "TAP REACTOR TO SPEAK"
+            responseText.text = ""
         } catch (e: Exception) { /* already added */ }
-        scheduleAutoCollapse()
+        scheduleAutoClose()
     }
 
-    private fun collapsePanel() {
-        expanded = false
-        cancelAutoCollapse()
-        chatPanel.animate()
-            .scaleX(0.8f).scaleY(0.8f).alpha(0f)
+    private fun collapseOverlay() {
+        overlayOpen = false
+        cancelAutoClose()
+        stopListening()
+        stopReactorAnimation()
+        voiceOverlay.animate()
+            .scaleX(0.7f).scaleY(0.7f).alpha(0f)
             .setDuration(200)
             .setInterpolator(AccelerateDecelerateInterpolator())
             .withEndAction {
-                try { windowManager.removeView(chatPanel) } catch (e: Exception) {}
+                try { windowManager.removeView(voiceOverlay) } catch (e: Exception) {}
             }
             .start()
     }
 
-    private fun scheduleAutoCollapse() {
-        cancelAutoCollapse()
-        autoCollapseRunnable = Runnable { collapsePanel() }
-        handler.postDelayed(autoCollapseRunnable!!, AUTO_COLLAPSE_MS)
+    private fun startReactorAnimation() {
+        reactorAnimator?.cancel()
+        reactorAnimator = android.animation.ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 4000
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                val rotation = anim.animatedValue as Float
+                reactorView.rotation = rotation
+                // Pulse effect
+                val pulse = 0.8f + 0.2f * Math.sin(Math.toRadians(rotation.toDouble())).toFloat()
+                reactorView.alpha = pulse
+            }
+            start()
+        }
     }
 
-    private fun cancelAutoCollapse() {
-        autoCollapseRunnable?.let { handler.removeCallbacks(it) }
-        autoCollapseRunnable = null
+    private fun stopReactorAnimation() {
+        reactorAnimator?.cancel()
+        reactorAnimator = null
     }
 
-    private fun addMessage(container: LinearLayout, role: String, text: String) {
-        val msgView = TextView(this).apply {
-            this.text = text
-            textSize = 13f
-            setTextColor(TEXT_COLOR)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                if (role == "user") {
-                    setColor(0x2222D3EE.toInt())
+    private fun startListening() {
+        statusText.text = "LISTENING..."
+        statusText.setTextColor(TITANIUM_GOLD)
+        responseText.text = ""
+
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            statusText.text = "VOICE NOT AVAILABLE"
+            statusText.setTextColor(0xFFFF4D6A.toInt())
+            return
+        }
+
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: android.os.Bundle?) {}
+            override fun onBeginningOfSpeech() {
+                statusText.text = "SPEAK NOW..."
+            }
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {
+                statusText.text = "PROCESSING..."
+            }
+            override fun onError(error: Int) {
+                statusText.text = "TAP TO RETRY"
+                statusText.setTextColor(ARC_CYAN)
+            }
+            override fun onResults(results: android.os.Bundle?) {
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val spoken = matches?.firstOrNull()?.trim()
+                if (!spoken.isNullOrEmpty()) {
+                    processVoiceCommand(spoken)
                 } else {
-                    setColor(0x1AE2E8F0.toInt())
+                    statusText.text = "DIDN'T CATCH THAT"
+                    statusText.setTextColor(0xFFFF4D6A.toInt())
                 }
             }
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-        }
-        val lp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = if (role == "user") Gravity.END else Gravity.START
-            topMargin = dp(4)
-            bottomMargin = dp(4)
-            if (role == "user") marginStart = dp(40) else marginEnd = dp(40)
-        }
-        container.addView(msgView, lp)
+            override fun onPartialResults(partialResults: android.os.Bundle?) {}
+            override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+        })
 
-        // Scroll to bottom
-        (container.parent as? ScrollView)?.post {
-            (container.parent as ScrollView).fullScroll(View.FOCUS_DOWN)
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
+        speechRecognizer?.startListening(intent)
+        scheduleAutoClose()
+    }
+
+    private fun stopListening() {
+        speechRecognizer?.cancel()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+    }
+
+    private fun processVoiceCommand(command: String) {
+        statusText.text = "THINKING..."
+        statusText.setTextColor(TITANIUM_GOLD)
+        responseText.text = "\"$command\""
+
+        scope.launch {
+            try {
+                val config = JarvisConfig(applicationContext)
+                val api = JarvisApiClient(config)
+                val response = api.sendChatMessage(command)
+                val reply = response.optString("reply", response.optString("content", "Sorry, kuch gadbad ho gayi."))
+                launch(Dispatchers.Main) {
+                    statusText.text = "JARVIS"
+                    statusText.setTextColor(SUCCESS_NEON)
+                    responseText.text = reply
+                    speakReply(reply)
+                }
+            } catch (e: Exception) {
+                launch(Dispatchers.Main) {
+                    statusText.text = "ERROR"
+                    statusText.setTextColor(0xFFFF4D6A.toInt())
+                    responseText.text = "Connection failed: ${e.message}"
+                }
+            }
+        }
+    }
+
+    private fun speakReply(text: String) {
+        if (ttsReady && tts != null) {
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_${System.currentTimeMillis()}")
+        }
+    }
+
+    private fun scheduleAutoClose() {
+        cancelAutoClose()
+        autoCloseRunnable = Runnable {
+            if (overlayOpen) collapseOverlay()
+        }
+        handler.postDelayed(autoCloseRunnable!!, AUTO_CLOSE_MS)
+    }
+
+    private fun cancelAutoClose() {
+        autoCloseRunnable?.let { handler.removeCallbacks(it) }
+        autoCloseRunnable = null
     }
 
     private fun dp(value: Int): Int =
@@ -380,11 +517,12 @@ class FloatingChatHeadService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        cancelAutoCollapse()
+        cancelAutoClose()
+        stopListening()
+        stopReactorAnimation()
+        tts?.shutdown()
         scope.cancel()
-        try { windowManager.removeView(chatPanel) } catch (e: Exception) {}
-        // Bubble container is a child view — find and remove
-        // The bubble is stored in bubbleView's parent
+        try { windowManager.removeView(voiceOverlay) } catch (e: Exception) {}
         try {
             val parent = bubbleView.parent as? View
             parent?.let { windowManager.removeView(it) }
