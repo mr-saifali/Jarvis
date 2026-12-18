@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { LocalJsonStore } from "../src/store.mjs";
-import { remember, recall, forget, buildContext, memorySummary } from "../src/memory/index.mjs";
+import { remember, recall, forget, buildContext, memorySummary, MemoryEngine, MEMORY_TYPES } from "../src/memory/index.mjs";
 import { extractFactsDeterministic } from "../src/memory/extract.mjs";
 
 function fixture(t) {
@@ -69,4 +69,31 @@ test("memorySummary counts kinds and profiles", async t => {
   const summary = await memorySummary(store);
   assert.equal(summary.total, 1);
   assert.equal(summary.profiles, 1);
+});
+
+test("MemoryEngine supabase table missing ho to local fallback — 500 nahi", async t => {
+  const store = fixture(t);
+  // Supabase-mode store jisme `jarvis_memory` table nahi hai.
+  store.mode = "supabase";
+  store._rest = async () => { throw new Error("relation jarvis_memory does not exist"); };
+  store.addLog = async () => {};
+
+  const engine = new MemoryEngine(store);
+  const stored = await engine.remember({
+    type: MEMORY_TYPES.FACT,
+    content: "User ka naam Saif hai",
+    importance: 8
+  });
+  assert.equal(stored.content, "User ka naam Saif hai");
+
+  const hits = await engine.recall("Saif");
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].content, "User ka naam Saif hai");
+
+  const stats = await engine.stats();
+  assert.equal(stats.total, 1);
+  assert.equal(stats.byType.fact, 1);
+
+  await engine.forget(stored.id);
+  assert.equal((await engine.recall("Saif")).length, 0);
 });
