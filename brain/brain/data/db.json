@@ -1,0 +1,18 @@
+{
+  "memories": [
+    {
+      "id": "mem_c1e7d72b74735e65",
+      "type": "fact",
+      "content": "User prefers Hindi responses",
+      "metadata": "{}",
+      "importance": 8,
+      "tags": "language,preference",
+      "device_id": null,
+      "source": "user",
+      "embedding": null,
+      "created_at": "2026-12-18T06:34:30.453Z",
+      "accessed_at": "2026-12-18T06:34:30.453Z",
+      "access_count": 0
+    }
+  ]
+}
