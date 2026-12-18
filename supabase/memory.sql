@@ -1,8 +1,10 @@
 -- J.A.R.V.I.S. Memory Schema (Supabase / PostgreSQL)
 -- Requires pgvector extension for semantic search
+-- Requires pg_trgm extension for trigram-based tag search
 
--- Enable pgvector extension
+-- Enable extensions
 CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 -- Memory table — long-term storage for facts, preferences, habits, procedures
 CREATE TABLE IF NOT EXISTS public.jarvis_memory (
@@ -25,7 +27,7 @@ CREATE INDEX IF NOT EXISTS idx_jarvis_memory_type ON public.jarvis_memory (type)
 CREATE INDEX IF NOT EXISTS idx_jarvis_memory_device ON public.jarvis_memory (device_id);
 CREATE INDEX IF NOT EXISTS idx_jarvis_memory_importance ON public.jarvis_memory (importance DESC);
 CREATE INDEX IF NOT EXISTS idx_jarvis_memory_created ON public.jarvis_memory (created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_jarvis_memory_tags ON public.jarvis_memory USING gin (tags);
+CREATE INDEX IF NOT EXISTS idx_jarvis_memory_tags ON public.jarvis_memory USING gin (tags gin_trgm_ops);
 
 -- Vector similarity search index (HNSW for fast approximate nearest neighbor)
 CREATE INDEX IF NOT EXISTS idx_jarvis_memory_embedding ON public.jarvis_memory
