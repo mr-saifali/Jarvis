@@ -387,8 +387,13 @@ tumhari memory** — wahi moat hai jo Meta ki cloud-VM agent nahi de sakta.
   `/api/chat` → `/api/chat/session` se solve.
 - **Dashboard:** nav → **Jarvis X** page (chat, memory, model/budget, traces, goals, skills).
 - **Schema:** `supabase/schema.sql` me 7 naye tables + settings columns.
-- **Tests:** `brain/test/{llm,memory,agent,verify,jarvisx}.test.mjs` — 53/53 pass
+- **Tests:** `brain/test/{llm,memory,agent,verify,jarvisx}.test.mjs` — 54/54 pass
   (verify: plan → validate → execute → verify → ack + provider-outage fallback).
+- **APK:** `android/` v2.1.0 (versionCode 4) — Brain ka plan + verification ab phone
+  par dikhta hai (ack message + Ask Jarvis notification). Release `latest` par signed APK,
+  versioned asset `jarvis-agent-2.1.0.apk` aur `jarvis-agent.apk.sha256`.
+- **Live:** `https://marcuss.vercel.app` — `/api/health` se `version: 1.1.0`,
+  `jarvisX: true` confirm hota hai.
 
 **Agla qadam (jab keys confirm hon):** asli model calls + Supabase pgvector embeddings,
 Android screenshot/voice hooks, aur OAuth connectors (§6 ke Phase 3/5/6).
