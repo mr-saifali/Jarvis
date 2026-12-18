@@ -22,17 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -41,9 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,12 +65,9 @@ import com.jarvis.agent.browser.BrowserScreen
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-
 // ═══════════════════════════════════════════════════════
 // J.A.R.V.I.S. — Obsidian Void & Liquid Glass HUD
 // Arc Reactor Cyan + Titanium Gold
-// ═══════════════════════════════════════════════════════
-
 object HudColors {
     val VoidBlack = Color(0xFF030508)
     val GlassSurface = Color(0xB00B111A)
@@ -98,14 +82,12 @@ object HudColors {
     val AmberWarning = Color(0xFFFFB800)
     val ErrorRed = Color(0xFFFF4D6A)
 }
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val config = JarvisConfig(applicationContext)
         JarvisVoiceEngine.init(applicationContext)
         JarvisHeartbeatWorker.schedule(applicationContext)
-
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -121,8 +103,6 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-}
-
 // ═══ HUD GLASS CARD ═══
 @Composable
 fun HudGlassCard(
@@ -141,10 +121,7 @@ fun HudGlassCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content
     )
-}
-
 // ═══ HUD BADGE ═══
-@Composable
 fun HudBadge(text: String, color: Color = HudColors.ArcCyan) {
     Text(
         text = text.uppercase(),
@@ -155,28 +132,20 @@ fun HudBadge(text: String, color: Color = HudColors.ArcCyan) {
         modifier = Modifier
             .background(color.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp)
-    )
-}
-
 // ═══ HUD BUTTON ═══
-@Composable
 fun HudButton(
     text: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
     primary: Boolean = false,
     gold: Boolean = false,
     enabled: Boolean = true
-) {
     val bgColor = when {
         gold -> HudColors.TitaniumGold
         primary -> Brush.horizontalGradient(listOf(HudColors.ArcCyan, HudColors.ArcCyanDim))
         else -> Brush.horizontalGradient(listOf(Color(0x3300E5FF), Color(0x1A00E5FF)))
-    }
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier
             .shadow(if (primary || gold) 12.dp else 4.dp, RoundedCornerShape(24.dp))
             .clip(RoundedCornerShape(24.dp)),
         colors = ButtonDefaults.buttonColors(
@@ -194,26 +163,18 @@ fun HudButton(
             fontSize = 14.sp,
             letterSpacing = 0.5.sp
         )
-    }
-}
-
 // ═══ ARC REACTOR ═══
-@Composable
 fun ArcReactorCore(size: Int = 120, onTap: () -> Unit = {}) {
     val infiniteTransition = rememberInfiniteTransition(label = "reactor")
     val rotation by infiniteTransition.animateFloat(
         initialValue = 0f, targetValue = 360f,
         animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing)),
         label = "spin"
-    )
     val pulse by infiniteTransition.animateFloat(
         initialValue = 0.7f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1500, easing = EaseInOutCubic)),
         label = "pulse"
-    )
-
     Box(
-        modifier = Modifier
             .size(size.dp)
             .clip(CircleShape)
             .clickable(onClick = onTap)
@@ -224,10 +185,8 @@ fun ArcReactorCore(size: Int = 120, onTap: () -> Unit = {}) {
                         HudColors.ArcCyan.copy(alpha = 0.05f),
                         Color.Transparent
                     )
-                )
             ),
         contentAlignment = Alignment.Center
-    ) {
         // Outer ring
         Box(
             modifier = Modifier
@@ -236,45 +195,25 @@ fun ArcReactorCore(size: Int = 120, onTap: () -> Unit = {}) {
                 .clip(CircleShape)
                 .border(2.dp, HudColors.ArcCyan.copy(alpha = 0.6f), CircleShape)
                 .rotate(rotation)
-        )
         // Middle ring
-        Box(
-            modifier = Modifier
                 .size((size * 0.7).dp)
-                .clip(CircleShape)
                 .border(1.5.dp, HudColors.TitaniumGold.copy(alpha = 0.5f), CircleShape)
                 .rotate(-rotation * 0.5f)
-        )
         // Core
-        Box(
-            modifier = Modifier
                 .size((size * 0.35).dp)
-                .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
                         listOf(HudColors.ArcCyan, HudColors.ArcCyanDim)
-                    )
-                )
                 .shadow(20.dp, CircleShape)
-        )
         // Inner glow
-        Box(
-            modifier = Modifier
                 .size((size * 0.15).dp)
-                .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.9f * pulse))
-        )
-    }
-}
-
 // ═══ MAIN HUD SCREEN ═══
 @OptIn(ExperimentalLayoutApi::class)
-@Composable
 fun JarvisHudScreen(config: JarvisConfig) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val logs by JarvisLogStore.logs.collectAsState()
-
     var brainUrl by remember { mutableStateOf(config.brainUrl) }
     var pairingToken by remember { mutableStateOf(config.pairingToken) }
     var voiceFeedback by remember { mutableStateOf(config.voiceFeedback) }
@@ -283,14 +222,10 @@ fun JarvisHudScreen(config: JarvisConfig) {
     var statusText by remember { mutableStateOf("Ready to connect") }
     var permTick by remember { mutableStateOf(0) }
     var chatHeadActive by remember { mutableStateOf(false) }
-
     val runtimePermsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) {
         permTick++
         JarvisLogStore.append("Updated runtime permissions")
-    }
-
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -310,10 +245,6 @@ fun JarvisHudScreen(config: JarvisConfig) {
                         statusText = "Voice send error: ${e.message}"
                     }
                 }
-            }
-        }
-    }
-
     permTick.let { }
     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -324,28 +255,18 @@ fun JarvisHudScreen(config: JarvisConfig) {
     val notifPermGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     } else true
-
     Box(modifier = Modifier.fillMaxSize().background(HudColors.VoidBlack)) {
         // Subtle nebula glow at top
-        Box(
-            modifier = Modifier
                 .fillMaxWidth()
                 .height(300.dp)
-                .background(
-                    Brush.radialGradient(
                         listOf(
                             HudColors.ArcCyan.copy(alpha = 0.06f),
                             Color.Transparent
                         ),
                         center = androidx.compose.ui.geometry.Offset(0.5f, 0f)
-                    )
-                )
-        )
-
         Column(modifier = Modifier.fillMaxSize()) {
             // ═══ TOP HUD HEADER ═══
             HudHeader(config = config, statusText = statusText, chatHeadActive = chatHeadActive)
-
             // ═══ SCROLLABLE CONTENT ═══
             LazyColumn(
                 modifier = Modifier
@@ -354,98 +275,34 @@ fun JarvisHudScreen(config: JarvisConfig) {
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(vertical = 16.dp)
-            ) {
                 // ── CHAT SCREEN ──
                 if (section == "Chat") {
                     item("chat") {
                         ChatScreen(config = config)
-                    }
-                }
-
                 // ── DASHBOARD SCREEN ──
                 if (section == "Dashboard") {
                     item("dashboard") {
                         DashboardScreen(config = config)
-                    }
-                }
-
-                // ── CHAT SCREEN ──
-                if (section == "Chat") {
-                    item("chat") {
-                        ChatScreen(config = config)
-                    }
-                }
-
-                // ── DASHBOARD SCREEN ──
-                if (section == "Dashboard") {
-                    item("dashboard") {
-                        DashboardScreen(config = config)
-                    }
-                }
-
-                // ── CHAT SCREEN ──
-                if (section == "Chat") {
-                    item("chat") {
-                        ChatScreen(config = config)
-                    }
-                }
-
-                // ── DASHBOARD SCREEN ──
-                if (section == "Dashboard") {
-                    item("dashboard") {
-                        DashboardScreen(config = config)
-                    }
-                }
-
-                // ── CHAT SCREEN ──
-                if (section == "Chat") {
-                    item("chat") {
-                        ChatScreen(config = config)
-                    }
-                }
-
-                // ── DASHBOARD SCREEN ──
-                if (section == "Dashboard") {
-                    item("dashboard") {
-                        DashboardScreen(config = config)
-                    }
-                }
-
                 // ── QUICK TOOLS SCREEN ──
                 if (section == "Tools") {
                     item("tools") {
                         QuickToolsScreen(config = config)
-                    }
-                }
-
                 // ── YOUTUBE SCREEN ──
                 if (section == "YouTube") {
                     item("youtube") {
                         YouTubeScreen(config = config)
-                    }
-                }
-
                 // ── MEMORY SCREEN ──
                 if (section == "Memory") {
                     item("memory") {
                         MemoryScreen(config = config)
-                    }
-                }
-
                 // ── SKILLS SCREEN ──
                 if (section == "Skills") {
                     item("skills") {
                         SkillsScreen(config = config)
-                    }
-                }
-
                 // ── BROWSER SCREEN ──
                 if (section == "Browser") {
                     item("browser") {
                         BrowserScreen(config = config)
-                    }
-                }
-
                 // ── ASK SCREEN ──
                 if (section == "Ask") {
                     item("reactor") {
@@ -474,8 +331,6 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                 textAlign = TextAlign.Center
                             )
                         }
-                    }
-
                     item("input") {
                         HudGlassCard {
                             Text("COMMAND INPUT", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.MutedSlate)
@@ -493,7 +348,6 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                 ),
                                 shape = RoundedCornerShape(24.dp),
                                 singleLine = true
-                            )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 HudButton(
                                     text = "SEND COMMAND",
@@ -510,30 +364,18 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                                 }
                                             }
                                         }
-                                    }
                                 )
-                                HudButton(
                                     text = "🎙 TEST VOICE",
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
                                         try {
                                             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                                 putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Jarvis...")
-                                            }
                                             voiceLauncher.launch(intent)
                                         } catch (e: Exception) {
                                             JarvisLogStore.append("Voice input unavailable: ${e.message}")
-                                        }
-                                    }
-                                )
                             }
                             if (statusText.isNotEmpty()) {
                                 Text(statusText, fontSize = 12.sp, color = HudColors.MutedSlate, fontFamily = FontFamily.Monospace)
-                            }
-                        }
-                    }
-
                     item("quick-actions") {
                         Text("QUICK ACTIONS", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.MutedSlate)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -541,39 +383,16 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                 scope.launch {
                                     try { statusText = JarvisApiClient(config).sendCommand("Turn on flashlight").optString("summary", "Flashlight ON") }
                                     catch (e: Exception) { statusText = "Error: ${e.message}" }
-                                }
-                            }
                             QuickTile("LUX.OFF", "💡", Modifier.weight(1f)) {
-                                scope.launch {
                                     try { statusText = JarvisApiClient(config).sendCommand("Turn off flashlight").optString("summary", "Flashlight OFF") }
-                                    catch (e: Exception) { statusText = "Error: ${e.message}" }
-                                }
-                            }
                             QuickTile("CAPTURE", "📷", Modifier.weight(1f)) {
-                                scope.launch {
                                     try { statusText = JarvisApiClient(config).sendCommand("Take a screenshot").optString("summary", "Screenshot taken") }
-                                    catch (e: Exception) { statusText = "Error: ${e.message}" }
-                                }
-                            }
                             QuickTile("MUTE", "🔇", Modifier.weight(1f)) {
-                                scope.launch {
                                     try { statusText = JarvisApiClient(config).sendCommand("Mute").optString("summary", "Muted") }
-                                    catch (e: Exception) { statusText = "Error: ${e.message}" }
-                                }
-                            }
-                        }
-                    }
-
                     item("mission-deck") { com.jarvis.agent.personal.MissionDeck() }
-
                     item("tip") {
-                        HudGlassCard {
                             Text("QUICK SETTINGS TIP", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.TitaniumGold)
                             Text("Add \"Ask Jarvis\" tile for cross-app override.", fontSize = 13.sp, color = HudColors.MutedSlate)
-                        }
-                    }
-                }
-
                 // ── DESK SCREEN ──
                 if (section == "Desk") {
                     item("desk-header") {
@@ -583,10 +402,6 @@ fun JarvisHudScreen(config: JarvisConfig) {
                             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                 Text("TASKS.PENDING", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.ArcCyan)
                                 Text("FOCUS.LOCAL", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.TitaniumGold)
-                            }
-                        }
-                    }
-
                     item("follow-ribbon") {
                         Row(
                             modifier = Modifier
@@ -600,13 +415,11 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                             HudColors.ArcCyan.copy(alpha = 0.1f)
                                         )
                                     )
-                                )
                                 .border(1.dp, HudColors.TitaniumGold.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
                                 .clickable { context.startActivity(Intent(context, com.jarvis.agent.inbox.FollowActivity::class.java)) }
                                 .padding(16.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
-                        ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
@@ -614,72 +427,40 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                         .clip(CircleShape)
                                         .background(HudColors.TitaniumGold)
                                         .shadow(8.dp, CircleShape)
-                                )
                                 Text("Kya baaki hai?", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = HudColors.IceWhite)
-                            }
                             Text("OPEN FOLLOW-UPS ↗", fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp, color = HudColors.TitaniumGold)
-                        }
-                    }
-
                     item("desk") { com.jarvis.agent.personal.DeskCard() }
                     item("writer") { com.jarvis.agent.personal.WriterCard() }
-                }
-
                 // ── SETUP SCREEN ──
                 if (section == "Setup") {
                     item("diag-strip") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
                             DiagChip("PHONE ID", config.deviceId.takeLast(12), HudColors.ArcCyan, Modifier.weight(1f))
                             DiagChip("CHAT HEAD", if (chatHeadActive) "ACTIVE" else "DISABLED", if (chatHeadActive) HudColors.SuccessNeon else HudColors.MutedSlate, Modifier.weight(1f))
                             DiagChip("BRAIN LINK", if (config.pairingToken.isNotBlank()) "READY" else "PENDING", if (config.pairingToken.isNotBlank()) HudColors.SuccessNeon else HudColors.AmberWarning, Modifier.weight(1f))
-                        }
-                    }
-
                     item("assistant") { com.jarvis.agent.quick.AssistantSetup() }
-
                     item("pair") {
-                        HudGlassCard {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("📡", fontSize = 16.sp)
                                 Text("CLOUD BRAIN UPLINK", fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.5.sp, color = HudColors.ArcCyan, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedTextField(
                                 value = brainUrl, onValueChange = { brainUrl = it },
                                 label = { Text("Brain URL", color = HudColors.MutedSlate, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = HudColors.ArcCyan, unfocusedBorderColor = HudColors.GlassBorder,
                                     focusedTextColor = HudColors.IceWhite, unfocusedTextColor = HudColors.IceWhite,
                                     cursorColor = HudColors.ArcCyan, focusedLabelColor = HudColors.ArcCyan
-                                ),
                                 shape = RoundedCornerShape(12.dp)
-                            )
-                            OutlinedTextField(
                                 value = pairingToken, onValueChange = { pairingToken = it },
                                 label = { Text("Pairing Token", color = HudColors.MutedSlate, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
                                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                singleLine = true, modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = HudColors.ArcCyan, unfocusedBorderColor = HudColors.GlassBorder,
-                                    focusedTextColor = HudColors.IceWhite, unfocusedTextColor = HudColors.IceWhite,
-                                    cursorColor = HudColors.ArcCyan, focusedLabelColor = HudColors.ArcCyan
-                                ),
-                                shape = RoundedCornerShape(12.dp)
-                            )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("NEURAL TTS SYNTHESIS", fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp, color = HudColors.IceWhite)
                                 Switch(
                                     checked = voiceFeedback,
                                     onCheckedChange = { voiceFeedback = it; config.voiceFeedback = it },
                                     colors = SwitchDefaults.colors(checkedThumbColor = HudColors.ArcCyan, checkedTrackColor = HudColors.ArcCyan.copy(alpha = 0.3f))
-                                )
-                            }
                             HudButton(text = "SAVE & CONNECT", primary = true, modifier = Modifier.fillMaxWidth(), onClick = {
                                 config.brainUrl = brainUrl; config.pairingToken = pairingToken
-                                scope.launch {
                                     try {
                                         JarvisApiClient(config).registerDevice(JSONObject(), JSONObject())
                                         JarvisForegroundService.start(context)
@@ -689,12 +470,8 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                     } catch (e: Exception) {
                                         statusText = "Connection failed: ${e.message}"
                                         JarvisLogStore.append("Pair error: ${e.message}")
-                                    }
-                                }
-                            })
                             HudButton(
                                 text = if (chatHeadActive) "🟢 CHAT HEAD ACTIVE" else "💬 ENABLE FLOATING CHAT HEAD",
-                                modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     if (chatHeadActive) {
                                         FloatingChatHeadService.stop(context); chatHeadActive = false; statusText = "Chat head disabled"
@@ -704,97 +481,56 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                         } else {
                                             val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))
                                             context.startActivity(intent); statusText = "Grant 'Display over other apps' permission first"
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    }
-
                     item("permissions") {
-                        HudGlassCard {
                             Text("ALL ANDROID PERMISSIONS // CLEARANCE MATRIX", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.TitaniumGold)
                             HudButton(text = "🛡 GRANT SMS, CALL, MIC & NOTIFICATIONS", primary = true, modifier = Modifier.fillMaxWidth(), onClick = {
                                 val list = mutableListOf(Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE, Manifest.permission.RECORD_AUDIO)
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) list.add(Manifest.permission.POST_NOTIFICATIONS)
                                 runtimePermsLauncher.launch(list.toTypedArray())
-                            })
                             HudPermRow("SMS & Phone Call", smsGranted && callGranted) { runtimePermsLauncher.launch(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE)) }
                             HudPermRow("Mic & Notifications", micGranted && notifPermGranted) {
                                 val list = mutableListOf(Manifest.permission.RECORD_AUDIO)
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) list.add(Manifest.permission.POST_NOTIFICATIONS)
-                                runtimePermsLauncher.launch(list.toTypedArray())
-                            }
                             HudPermRow("Accessibility Service", JarvisAccessibilityService.isReady()) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                             HudPermRow("Notification Access", JarvisNotificationService.isReady()) { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                             HudPermRow("Unrestricted Battery", batteryUnrestricted) {
                                 val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply { data = Uri.parse("package:${context.packageName}") }
                                 context.startActivity(intent)
-                            }
                             HudPermRow("Do Not Disturb Access", nm.isNotificationPolicyAccessGranted) { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
                             HudPermRow("Modify System Settings", Settings.System.canWrite(context)) {
                                 val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply { data = Uri.parse("package:${context.packageName}") }
-                                context.startActivity(intent)
-                            }
-                        }
-                    }
-
                     item("telemetry-title") {
                         Text("RECENT ACTIVITY // TELEMETRY", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = HudColors.MutedSlate)
-                    }
                     items(logs) { line ->
                         Text(text = line, color = HudColors.SuccessNeon, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                    }
-                }
-            }
-
             // ═══ BOTTOM FLOATING GLASS DOCK ═══
             HudBottomDock(selected = section, onSelect = { section = it })
-        }
-    }
-}
-
 // ═══ TOP HUD HEADER ═══
-@Composable
 fun HudHeader(config: JarvisConfig, statusText: String, chatHeadActive: Boolean) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
             .background(HudColors.VoidBlack.copy(alpha = 0.95f))
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
-    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             ArcReactorCore(size = 36)
             Column {
                 Text("JARVIS", fontWeight = FontWeight.Black, fontSize = 18.sp, letterSpacing = 4.sp, color = HudColors.IceWhite)
                 Text("PERSONAL ASSISTANT OS", fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 2.sp, color = HudColors.MutedSlate)
-            }
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                modifier = Modifier
                     .background(HudColors.SuccessNeon.copy(alpha = 0.1f), RoundedCornerShape(20.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
-            ) {
                 Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(HudColors.SuccessNeon))
                 Text("ONLINE", fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.sp, color = HudColors.SuccessNeon)
-            }
             Text(
                 config.deviceId.takeLast(12),
                 fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.sp,
                 color = HudColors.MutedSlate,
                 modifier = Modifier.background(HudColors.GlassSurface, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 3.dp)
             )
-        }
-    }
-}
-
 // ═══ BOTTOM FLOATING GLASS DOCK ═══
-@Composable
 fun HudBottomDock(selected: String, onSelect: (String) -> Unit) {
     val tabs = listOf(
         Triple("Chat", "💬", "AI"),
@@ -807,33 +543,22 @@ fun HudBottomDock(selected: String, onSelect: (String) -> Unit) {
         Triple("Browser", "🌐", "WEB"),
         Triple("Desk", "📋", "DESK"),
         Triple("Setup", "⚙️", "SETUP")
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 12.dp)
             .shadow(16.dp, RoundedCornerShape(28.dp))
             .clip(RoundedCornerShape(28.dp))
-            .background(HudColors.GlassSurface)
             .border(1.dp, HudColors.GlassBorder, RoundedCornerShape(28.dp))
             .padding(6.dp)
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
         tabs.forEach { (name, icon, label) ->
             val isSelected = selected == name
-            Row(
-                modifier = Modifier
                     .width(72.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(
                         if (isSelected) HudColors.ArcCyan.copy(alpha = 0.15f) else Color.Transparent
-                    )
                     .clickable { onSelect(name) }
                     .padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
                 Text(icon, fontSize = 16.sp)
                 Spacer(modifier = Modifier.width(6.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -844,87 +569,46 @@ fun HudBottomDock(selected: String, onSelect: (String) -> Unit) {
                         letterSpacing = 1.5.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                         color = if (isSelected) HudColors.ArcCyan else HudColors.MutedSlate
-                    )
-                    Text(
                         label,
-                        fontFamily = FontFamily.Monospace,
                         fontSize = 7.sp,
                         letterSpacing = 1.sp,
                         color = if (isSelected) HudColors.ArcCyan.copy(alpha = 0.6f) else HudColors.MutedSlate.copy(alpha = 0.5f)
-                    )
-                }
-            }
-        }
-    }
-}
-
 // ═══ QUICK ACTION TILE ═══
-@Composable
 fun QuickTile(label: String, icon: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(
-        modifier = modifier
             .shadow(4.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
-            .background(HudColors.GlassSurface)
             .border(1.dp, HudColors.GlassBorder, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
         Text(icon, fontSize = 24.sp)
         Text(label, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = HudColors.ArcCyan)
-    }
-}
-
 // ═══ DIAGNOSTIC CHIP ═══
-@Composable
 fun DiagChip(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
             .background(HudColors.GlassSurface, RoundedCornerShape(8.dp))
             .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
         Text(label, fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.5.sp, color = HudColors.MutedSlate)
         Text(value, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = color, maxLines = 1)
-    }
-}
-
 // ═══ PERMISSION ROW (HUD Style) ═══
-@Composable
 fun HudPermRow(label: String, granted: Boolean, onGrant: () -> Unit) {
-    Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Box(
-                modifier = Modifier
                     .size(8.dp)
                     .clip(CircleShape)
                     .background(if (granted) HudColors.SuccessNeon else HudColors.AmberWarning)
                     .shadow(4.dp, CircleShape)
-            )
-            Column {
                 Text(label, color = HudColors.IceWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Text(
                     if (granted) "GRANTED" else "TAP TO AUTHORIZE",
                     fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.sp,
                     color = if (granted) HudColors.SuccessNeon else HudColors.AmberWarning
-                )
-            }
-        }
-        Text(
             if (granted) "SETTINGS" else "GRANT",
             fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp,
             color = HudColors.ArcCyan,
-            modifier = Modifier
                 .background(HudColors.ArcCyan.copy(alpha = 0.1f), RoundedCornerShape(6.dp))
                 .clickable(onClick = onGrant)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
-        )
-    }
-}
