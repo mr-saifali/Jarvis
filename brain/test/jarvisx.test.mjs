@@ -84,6 +84,124 @@ test("Memory endpoints remember, list and forget", async t => {
   assert.equal((await store.listMemories()).length, 0);
 });
 
+test("Device memory routes stay scoped and require explicit owned deletes", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  const previousTokens = process.env.JARVIS_DEVICE_TOKENS;
+  process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({
+    "pixel-real": "test-device",
+    "pixel-other": "other-device"
+  });
+  t.after(() => { process.env.JARVIS_DEVICE_TOKENS = previousTokens; });
+  for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
+  const realHeaders = { "x-jarvis-token": "test-device" };
+  const otherHeaders = { "x-jarvis-token": "other-device" };
+
+  await store.createMemory({ id: "mem-real", kind: "fact", text: "real only", device_id: "pixel-real" });
+  await store.createMemory({ id: "mem-other", kind: "fact", text: "other only", device_id: "pixel-other" });
+  await store.upsertProfile({ id: "global-profile", subject: "user", predicate: "role", object: "operator" });
+
+  const realList = await invokeHandler(handler, { url: "/api/memory", headers: realHeaders });
+  assert.equal(realList.status, 200);
+  assert.deepEqual(realList.data.memories.map((memory) => memory.id), ["mem-real"]);
+  assert.equal(realList.data.summary.total, 1);
+  assert.equal(realList.data.summary.profiles, 0);
+  const otherList = await invokeHandler(handler, { url: "/api/memory", headers: otherHeaders });
+  assert.deepEqual(otherList.data.memories.map((memory) => memory.id), ["mem-other"]);
+
+  const crossDelete = await invokeHandler(handler, {
+    method: "DELETE",
+    url: "/api/memory?id=mem-other",
+    headers: realHeaders
+  });
+  assert.equal(crossDelete.status, 404);
+  assert.ok(await store.getMemory("mem-other"));
+
+  const broadDelete = await invokeHandler(handler, {
+    method: "DELETE",
+    url: "/api/memory?all=true",
+    headers: realHeaders
+  });
+  assert.equal(broadDelete.status, 400);
+  assert.ok(await store.getMemory("mem-real"));
+
+  const deleted = await invokeHandler(handler, {
+    method: "DELETE",
+    url: "/api/memory?id=mem-real",
+    headers: realHeaders
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.data.deleted, 1);
+  assert.equal(await store.getMemory("mem-real"), null);
+  assert.ok(await store.getMemory("mem-other"));
+
+  const text = "yaad rakho: meri meeting kal 3 baje hai";
+  const otherAdd = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/memory",
+    headers: otherHeaders,
+    body: { text }
+  });
+  const realAdd = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/memory",
+    headers: realHeaders,
+    body: { text }
+  });
+  assert.equal(otherAdd.status, 200);
+  assert.equal(realAdd.status, 200);
+  assert.equal(otherAdd.data.remembered.length, 1);
+  assert.equal(realAdd.data.remembered.length, 1);
+  const otherId = otherAdd.data.remembered[0].id;
+  const realId = realAdd.data.remembered[0].id;
+  assert.notEqual(otherId, realId);
+  assert.ok(await store.getMemory(otherId), "same-text add must not delete another device's memory");
+  assert.ok(await store.getMemory(realId));
+});
+
+test("Supabase memory scope and delete results stay truthful", async t => {
+  const http = await import("node:http");
+  const { SupabaseRestStore } = await import("../src/store.mjs");
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    requests.push({ method: req.method, url: req.url });
+    res.setHeader("Content-Type", "application/json");
+    if (url.pathname !== "/rest/v1/jarvis_memories") {
+      res.statusCode = 404;
+      return res.end(JSON.stringify({ message: "not found" }));
+    }
+    if (url.searchParams.get("id") === "eq.mem-error") {
+      res.statusCode = 500;
+      return res.end(JSON.stringify({ message: "backend failed" }));
+    }
+    if (req.method === "DELETE") {
+      const deleted = url.searchParams.get("id") === "eq.mem-real";
+      return res.end(JSON.stringify(deleted ? [{ id: "mem-real" }] : []));
+    }
+    return res.end(JSON.stringify([{
+      id: "mem-real",
+      kind: "fact",
+      text: "real only",
+      device_id: "pixel-real",
+      created_at: new Date().toISOString()
+    }]));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const store = new SupabaseRestStore(`http://127.0.0.1:${server.address().port}`, "mock-key");
+
+  const rows = await store.listMemories(100, "pixel-real");
+  assert.equal(rows.length, 1);
+  const listRequest = requests.find((request) => request.method === "GET");
+  const listUrl = new URL(listRequest.url, "http://127.0.0.1");
+  assert.equal(listUrl.searchParams.get("device_id"), "eq.pixel-real");
+  assert.equal(await store.deleteMemory("mem-real"), true);
+  assert.equal(await store.deleteMemory("mem-missing"), false);
+  await assert.rejects(store.getMemory("mem-error"), /500/);
+  await assert.rejects(store.deleteMemory("mem-error"), /500/);
+});
+
 test("Chat falls back gracefully without a model", async t => {
   const store = fixture(t);
   const handler = createApiHandler(() => store);

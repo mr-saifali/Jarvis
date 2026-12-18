@@ -614,9 +614,9 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                             operatorProfile
                                         )
                                         JarvisForegroundService.start(context)
-                                        statusText = "Paired and registered with live telemetry. Heartbeat acknowledgement is tracked separately."
-                                        JarvisLogStore.append("Paired with $brainUrl")
-                                        if (voiceFeedback) JarvisVoiceEngine.speak(context, "Jarvis online, ${operatorProfile.name}. Live phone telemetry registered.")
+                                        statusText = "Device registered and telemetry accepted. Heartbeat acknowledgement is tracked separately."
+                                        JarvisLogStore.append("Registered with $brainUrl")
+                                        if (voiceFeedback) JarvisVoiceEngine.speak(context, "Jarvis registered, ${operatorProfile.name}. Phone telemetry was accepted.")
                                     } catch (e: Exception) {
                                         statusText = "Connection not confirmed: ${e.message}"
                                         JarvisLogStore.append("Pair error: ${e.message}")

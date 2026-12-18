@@ -322,7 +322,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && bearerToken === process.env.CRON_SECRET;
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/memory", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
       if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityAllowed.includes(pathname))) return denied();
 
       // Shared, honest capability matrix used by the dashboard and Android app.
@@ -676,7 +676,10 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
 
       // ---------------- Jarvis X: memory ----------------
       if (method === "GET" && pathname === "/api/memory") {
-        const [memories, summary] = await Promise.all([store.listMemories(100), memorySummary(store)]);
+        const [memories, summary] = await Promise.all([
+          store.listMemories(100, identity),
+          memorySummary(store, identity)
+        ]);
         return sendJson(res, 200, { ok: true, memories, summary });
       }
       if (method === "POST" && pathname === "/api/memory") {
@@ -688,11 +691,18 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       }
       if (method === "DELETE" && pathname === "/api/memory") {
         const body = await readBody(req);
-        const result = await forget(store, {
-          id: body.id || urlObj.searchParams.get("id") || null,
-          query: body.query || urlObj.searchParams.get("q") || urlObj.searchParams.get("query") || null,
-          all: body.all === true || urlObj.searchParams.get("all") === "true"
-        });
+        const id = body.id || urlObj.searchParams.get("id") || null;
+        const query = body.query || urlObj.searchParams.get("q") || urlObj.searchParams.get("query") || null;
+        const all = body.all === true || urlObj.searchParams.get("all") === "true";
+        // A phone may delete only one of its own memories after explicit UI
+        // confirmation. Broad/all deletes remain operator-only.
+        if (identity && (!id || query || all)) {
+          return sendJson(res, 400, { ok: false, error: "Device deletes require one explicit memory id" });
+        }
+        const result = await forget(store, { id, query, all, deviceId: identity });
+        if (identity && result.deleted === 0) {
+          return sendJson(res, 404, { ok: false, error: "Memory not found", deleted: 0, ids: [] });
+        }
         return sendJson(res, 200, { ok: true, ...result });
       }
 
