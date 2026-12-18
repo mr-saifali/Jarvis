@@ -10,6 +10,7 @@ import { listSkillManifests, isSafePublicUrl } from "../src/skills/registry.mjs"
 import { AgentLoop } from "../src/agent/agent-loop.mjs";
 import { SafetyGuard, SAFETY_LEVELS } from "../src/agent/safety-guard.mjs";
 import { evaluateRules } from "../src/engine.mjs";
+import { ABILITY_CATALOG, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
 
 process.env.JARVIS_OPERATOR_TOKEN = "test-operator";
 process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({ "pixel-real": "test-device" });
@@ -124,6 +125,125 @@ test("Local JARVIS persona answers persist without claiming model use", async t 
   assert.equal((await store.getSession(greeting.data.sessionId)).messages.length, 4);
 });
 
+test("Ability catalog keeps approval-gated device actions truthful", () => {
+  const catalog = ABILITY_CATALOG;
+  assert.deepEqual(validateAbilityCatalog(), []);
+  for (const id of ["system-screenshot", "ui-automation", "whatsapp-ui", "notification-reply", "sms", "calls"]) {
+    const ability = catalog.find((entry) => entry.id === id);
+    assert.equal(ability.sensitive, true, id);
+    assert.ok(ability.execution.includes("approval"), id);
+    assert.ok(ability.requirementKeys.includes("approval"), id);
+  }
+  for (const id of ["notification-digest", "cloud-vault"]) {
+    const ability = catalog.find((entry) => entry.id === id);
+    assert.ok(ability.execution.includes("approval"), id);
+    assert.ok(ability.requirementKeys.includes("approval"), id);
+  }
+});
+
+test("Device operator profile persists without inventing capabilities", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  const deviceHeaders = { "x-jarvis-token": "test-device" };
+  const registered = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/devices/register",
+    headers: deviceHeaders,
+    body: {
+      deviceId: "pixel-real",
+      name: "Pixel Test",
+      capabilities: { accessibility: false },
+      telemetry: { battery: 64 },
+      operator: { name: "Ada", callSign: "alpha", title: "Operator", language: "en-IN" }
+    }
+  });
+  assert.equal(registered.status, 200);
+  assert.equal(registered.data.device.operator_profile.name, "Ada");
+  assert.equal(registered.data.device.operator_profile.callSign, "ALPHA");
+  assert.equal(registered.data.device.capabilities.accessibility, false);
+
+  const heartbeat = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/devices/heartbeat",
+    headers: deviceHeaders,
+    body: { deviceId: "pixel-real", telemetry: { battery: 63 }, capabilities: { accessibility: false } }
+  });
+  assert.equal(heartbeat.status, 200);
+  assert.equal(heartbeat.data.device.operator_profile.name, "Ada");
+
+  const status = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/command",
+    headers: deviceHeaders,
+    body: { deviceId: "pixel-real", prompt: "status report" }
+  });
+  assert.equal(status.status, 200);
+  assert.equal(status.data.kind, "persona");
+  assert.match(status.data.summary, /Status report, Ada/);
+  assert.match(status.data.summary, /battery 63%/);
+  assert.equal(status.data.command, undefined);
+});
+
+test("Device polling withholds sensitive commands until explicit approval", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  const deviceHeaders = { "x-jarvis-token": "test-device" };
+  const registered = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/devices/register",
+    headers: deviceHeaders,
+    body: { deviceId: "pixel-real", name: "Pixel Test", capabilities: {}, telemetry: {} }
+  });
+  assert.equal(registered.status, 200);
+
+  await store.createCommand({
+    id: "cmd-queued-unapproved",
+    prompt: "Send an unapproved message",
+    summary: "Unapproved",
+    source: "user",
+    device_id: "pixel-real",
+    device_name: "Pixel Test",
+    actions: [{ type: "send_message", recipient: "Mom", message: "hello", status: "queued" }],
+    status: "queued"
+  });
+  const premature = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/devices/heartbeat",
+    headers: deviceHeaders,
+    body: { deviceId: "pixel-real", capabilities: {}, telemetry: {} }
+  });
+  assert.equal(premature.status, 200);
+  assert.equal(premature.data.commands.length, 0);
+  assert.equal((await store.getCommand("cmd-queued-unapproved")).status, "queued");
+
+  await store.createCommand({
+    id: "cmd-awaiting-approval",
+    prompt: "Send an approved message",
+    summary: "Approval test",
+    source: "user",
+    device_id: "pixel-real",
+    device_name: "Pixel Test",
+    actions: [{ type: "send_message", recipient: "Mom", message: "hello", status: "awaiting_approval" }],
+    status: "awaiting_approval"
+  });
+  const approved = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/commands/cmd-awaiting-approval/approve"
+  });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.data.command.status, "queued");
+  assert.equal(approved.data.command.actions[0].approved, true);
+
+  const polling = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/devices/heartbeat",
+    headers: deviceHeaders,
+    body: { deviceId: "pixel-real", capabilities: {}, telemetry: {} }
+  });
+  assert.deepEqual(polling.data.commands.map((command) => command.id), ["cmd-awaiting-approval"]);
+  assert.equal(polling.data.commands[0].actions[0].approved, true);
+});
+
 test("Sensitive actions cannot bypass approval and queued work is not completion", async t => {
   const store = fixture(t);
   const handler = createApiHandler(() => store);
@@ -162,6 +282,47 @@ test("Sensitive actions cannot bypass approval and queued work is not completion
   assert.equal(queued.command.status, "queued");
   assert.match(queued.result, /Not executed or verified yet/);
   assert.doesNotMatch(queued.result, /Brightness set/);
+});
+
+test("AgentLoop continues after completed tools but stops at queued work", async t => {
+  const store = fixture(t);
+  const makeAgent = (toolResult) => {
+    const agent = new AgentLoop(store);
+    let modelCalls = 0;
+    agent.router = {
+      getAvailableProviders: () => ["mock"],
+      chat: async () => {
+        modelCalls += 1;
+        return {
+          content: modelCalls === 1
+            ? "THOUGHT: run one step\nACTION: get_current_time\nPARAMS: {}"
+            : "FINAL: Step finished",
+          usage: { total_tokens: 1 }
+        };
+      }
+    };
+    agent.tools = { list: () => [] };
+    agent.safety = {
+      evaluate: () => ({ level: SAFETY_LEVELS.SAFE }),
+      audit: async () => {}
+    };
+    agent.contextBuilder = { build: async () => ({ messages: [{ role: "system", content: "test" }] }) };
+    agent.memory = { rememberConversation: async () => {} };
+    agent._executeTool = async () => toolResult;
+    return { agent, calls: () => modelCalls };
+  };
+
+  const completed = makeAgent({ success: true, status: "completed", result: "Step completed" });
+  const completedResult = await completed.agent.execute({ goal: "Complete one step" });
+  assert.equal(completedResult.success, true);
+  assert.equal(completedResult.result, "Step finished");
+  assert.equal(completed.calls(), 2);
+
+  const queued = makeAgent({ success: false, status: "queued", result: "Queued, not executed" });
+  const queuedResult = await queued.agent.execute({ goal: "Queue one step" });
+  assert.equal(queuedResult.success, false);
+  assert.equal(queuedResult.status, "queued");
+  assert.equal(queued.calls(), 1);
 });
 
 test("Automation runs cannot disable sensitive-action approval", async t => {

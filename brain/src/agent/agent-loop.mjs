@@ -218,8 +218,10 @@ export class AgentLoop {
           // OBSERVING: Add tool result to conversation
           steps.push({ iteration, type: 'observation', content: toolResult.result });
 
-          if (toolResult.status || toolResult.blocked) {
-            const status = toolResult.status || (toolResult.blocked ? 'failed' : null);
+          if (toolResult.blocked || (toolResult.status && toolResult.status !== 'completed')) {
+            const status = toolResult.blocked && toolResult.status === 'completed'
+              ? 'failed'
+              : toolResult.status || 'failed';
             return {
               success: false,
               status,

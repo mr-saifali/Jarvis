@@ -22,8 +22,11 @@ CREATE TABLE IF NOT EXISTS public.jarvis_devices (
   last_seen_at timestamptz DEFAULT now(),
   capabilities jsonb NOT NULL DEFAULT '{}'::jsonb,
   telemetry jsonb NOT NULL DEFAULT '{}'::jsonb,
+  operator_profile jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.jarvis_devices ADD COLUMN IF NOT EXISTS operator_profile jsonb;
 
 CREATE TABLE IF NOT EXISTS public.jarvis_commands (
   id text PRIMARY KEY,

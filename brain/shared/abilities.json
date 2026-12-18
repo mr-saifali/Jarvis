@@ -158,14 +158,14 @@
     "name": "System screenshot shortcut",
     "category": "Device control",
     "description": "Ask Android to take a screenshot through its global accessibility action.",
-    "details": "This invokes the system screenshot flow; it does not upload or return the image to JARVIS. Secure screens may block capture. Screen understanding is a separate capability.",
+    "details": "This invokes the system screenshot flow; it does not upload or return the image to JARVIS. Secure screens may block capture. Screen understanding is a separate capability. Explicit approval is required before Android invokes the action.",
     "examples": ["Jarvis, take a screenshot", "Screenshot le"],
     "status": "limited",
-    "execution": "On-phone",
+    "execution": "On-phone + approval",
     "voice": true,
-    "sensitive": false,
-    "requirements": ["Accessibility service", "Android 9+", "Unlocked, non-secure screen"],
-    "requirementKeys": ["accessibility", "android_28"]
+    "sensitive": true,
+    "requirements": ["Accessibility service", "Android 9+", "Unlocked, non-secure screen", "Explicit approval"],
+    "requirementKeys": ["accessibility", "android_28", "approval"]
   },
   {
     "id": "app-launcher",
@@ -214,14 +214,14 @@
     "name": "Visible UI tap and scroll",
     "category": "Device control",
     "description": "Tap a visible element by label or scroll the current accessible window.",
-    "details": "Uses accessibility node labels rather than arbitrary script execution. Banking, DRM, secure, locked, or constantly changing screens may not work.",
+    "details": "Uses accessibility node labels rather than arbitrary script execution. Banking, DRM, secure, locked, or constantly changing screens may not work. Explicit approval is required before Android invokes the action.",
     "examples": ["Jarvis, tap Settings", "Scroll down", "Scroll up"],
     "status": "limited",
-    "execution": "On-phone",
+    "execution": "On-phone + approval",
     "voice": true,
-    "sensitive": false,
-    "requirements": ["Accessibility service", "Unlocked screen", "Accessible visible UI"],
-    "requirementKeys": ["accessibility"]
+    "sensitive": true,
+    "requirements": ["Accessibility service", "Unlocked screen", "Accessible visible UI", "Explicit approval"],
+    "requirementKeys": ["accessibility", "approval"]
   },
   {
     "id": "find-phone",
@@ -567,11 +567,11 @@
     "details": "The deterministic path lists actual stored notification text; it does not invent an AI analysis. Notification content is sensitive and should be reviewed before cloud use.",
     "examples": ["Jarvis, summarize my notifications"],
     "status": "limited",
-    "execution": "Brain + on-phone",
+    "execution": "Brain + on-phone + approval",
     "voice": true,
     "sensitive": true,
-    "requirements": ["Notification access", "Paired Brain", "Privacy review"],
-    "requirementKeys": ["notification_access", "brain"]
+    "requirements": ["Notification access", "Paired Brain", "Privacy review", "Explicit approval"],
+    "requirementKeys": ["notification_access", "brain", "approval"]
   },
   {
     "id": "cloud-vault",
@@ -581,11 +581,11 @@
     "details": "Destination labels such as Notion or Drive identify vault entries only; they do not mean the content was uploaded to those services.",
     "examples": ["Summarize notifications and save to vault"],
     "status": "ready",
-    "execution": "Brain",
+    "execution": "Brain + approval",
     "voice": true,
     "sensitive": true,
-    "requirements": ["Paired Brain", "Vault storage configured"],
-    "requirementKeys": ["brain"]
+    "requirements": ["Paired Brain", "Vault storage configured", "Explicit approval"],
+    "requirementKeys": ["brain", "approval"]
   },
   {
     "id": "weather",

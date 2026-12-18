@@ -15,7 +15,7 @@ import {
   tickScheduler
 } from "../src/engine.mjs";
 import { assistantPlan } from "../src/assistant.mjs";
-import { planCommand } from "../src/planner.mjs";
+import { planCommand, planHasSensitiveActions } from "../src/planner.mjs";
 // Merged PR #13: multi-provider router, MemoryEngine, ContextBuilder, AgentLoop
 import { getRouter } from "../src/llm/provider-router.mjs";
 import { MemoryEngine, MEMORY_TYPES } from "../src/memory/memory-engine.mjs";
@@ -117,6 +117,10 @@ function publicSettings({confirm_sensitive_actions, timezone, llm_config = {}, o
 async function claimCommands(store, id) {
   const claimed = [];
   for (const cmd of await store.listPendingCommandsForDevice(id)) {
+    const actions = Array.isArray(cmd.actions) ? cmd.actions : [];
+    // A queued label alone is not proof of consent. Sensitive device steps need
+    // the approval marker written by approveCommand before they can be claimed.
+    if (planHasSensitiveActions(actions) && !actions.every((action) => action.approved === true)) continue;
     const row = await store.updateCommand(cmd.id, {status: "executing"}, "queued");
     if (row) claimed.push(row);
   }
@@ -526,11 +530,9 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
           type: "android",
           online: true,
           last_seen_at: new Date().toISOString(),
-          capabilities: body.capabilities || {
-            accessibility: true,
-            notifications: true
-          },
-          telemetry: body.telemetry || {}
+          capabilities: body.capabilities || {},
+          telemetry: body.telemetry || {},
+          ...(body.operator ? { operator_profile: sanitizeOperatorProfile(body.operator) } : {})
         });
         await store.addLog("info", "bridge", `Device registered: ${device.name} (${device.id})`);
         return sendJson(res, 200, { ok: true, device });
@@ -557,7 +559,12 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
           online: true,
           last_seen_at: new Date().toISOString(),
           capabilities: body.capabilities || existing?.capabilities || {},
-          telemetry
+          telemetry,
+          ...(body.operator
+            ? { operator_profile: sanitizeOperatorProfile(body.operator) }
+            : existing?.operator_profile
+              ? { operator_profile: sanitizeOperatorProfile(existing.operator_profile) }
+              : {})
         });
 
         await evaluateRules(store, "telemetry", telemetry, device.id, new Date(), existing?.telemetry);

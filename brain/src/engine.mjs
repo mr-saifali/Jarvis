@@ -417,7 +417,13 @@ export async function approveCommand(store, commandId) {
 
   if (!(await store.updateCommand(commandId, {status:"approving"}, "awaiting_approval"))) return store.getCommand(commandId);
   const device = await resolveTargetDevice(store, cmd.device_id);
-  const exec = await executeActionsForDevice(store, device, cmd.actions || []);
+  const approvedAt = new Date().toISOString();
+  const approvedActions = (cmd.actions || []).map((action) => ({
+    ...action,
+    approved: true,
+    approved_at: approvedAt
+  }));
+  const exec = await executeActionsForDevice(store, device, approvedActions);
   const updated = await store.updateCommand(commandId, {
     actions: exec.actions,
     status: exec.status,

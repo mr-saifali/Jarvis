@@ -37,6 +37,12 @@ class DeviceActionExecutor(private val context: Context) {
 
     companion object {
         private const val ALERT_CHANNEL = "jarvis_alerts"
+        private val APPROVAL_REQUIRED_TYPES = setOf(
+            "send_message", "send_sms", "make_call", "reply_notification",
+            "take_screenshot", "ui_tap", "ui_scroll", "lock_screen",
+            "summarize_notifications", "save_to_vault", "delete_memory",
+            "delete_file", "delete_vault_entry", "run_code"
+        )
     }
 
     suspend fun executeActions(actions: JSONArray, speakResult: Boolean = false, silent: Boolean = false): Pair<String, JSONArray> {
@@ -55,6 +61,15 @@ class DeviceActionExecutor(private val context: Context) {
             // Brain-completed cloud steps are included in mixed command payloads. Preserve
             // their result instead of executing or acknowledging them a second time.
             if (action.optString("status", "") == "done") {
+                resultActions.put(action)
+                continue
+            }
+            // Local parsers never emit these types. This second gate also stops a
+            // malformed or prematurely queued payload from bypassing Brain approval.
+            if (type in APPROVAL_REQUIRED_TYPES && !action.optBoolean("approved", false)) {
+                blocked++
+                action.put("status", "blocked")
+                action.put("detail", "Explicit approval required — action was not executed")
                 resultActions.put(action)
                 continue
             }

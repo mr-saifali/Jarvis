@@ -150,7 +150,6 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
   if (!rawText) return { reply: "Message required.", intent: null, actionResult: null };
   const text = stripWakeWord(rawText);
   const settings = await store.getSettings();
-  const profile = resolveOperatorProfile(settings, operator);
   let session = sessionId ? await store.getSession(sessionId) : null;
   const ensureSession = async () => {
     if (!session) {
@@ -166,6 +165,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
     return session;
   };
   const directDevice = device?.telemetry ? device : await resolveTargetDevice(store, deviceId).catch(() => device);
+  const profile = resolveOperatorProfile(settings, operator || directDevice?.operator_profile || null);
   const direct = await handleDirectJarvisRequest(store, {
     prompt: rawText,
     settings,
@@ -260,8 +260,12 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
         reply = `Command received, ${profile.name}. ${actionResult.command?.result_message || "The steps are queued for this phone"}. Execution is not confirmed until the handset acknowledges it.`;
       } else if (commandStatus === "failed") {
         reply = `I could not complete that command, ${profile.name}. ${actionResult.command?.result_message || actionSummary}`;
+      } else if (commandStatus === "completed") {
+        reply = `Completed: ${actionResult.command?.result_message || actionSummary}`;
+      } else if (commandStatus) {
+        reply = `Command status is ${commandStatus}, ${profile.name}. ${actionResult.command?.result_message || actionSummary} No completion is being assumed.`;
       } else {
-        reply = `✅ ${actionSummary}`;
+        reply = actionSummary;
       }
       if (actionResult.kind === "briefing") reply = actionResult.summary;
       if (actionResult.kind === "schedule") reply = `⏰ Schedule created: ${actionResult.task?.name || "Task"}\n${actionResult.summary}`;

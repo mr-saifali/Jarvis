@@ -42,7 +42,7 @@ export async function chat(store, { sessionId = null, message, device = null, op
 
   const memoryCtx = await buildContext(store, text);
   const settings = await store.getSettings();
-  const profile = resolveOperatorProfile(settings, operator);
+  const profile = resolveOperatorProfile(settings, operator || device?.operator_profile || null);
   const history = Array.isArray(session.messages) ? session.messages : [];
   const messages = [
     { role: "system", content: PERSONA },

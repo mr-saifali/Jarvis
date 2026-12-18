@@ -15,7 +15,10 @@ export async function handleDirectJarvisRequest(store, {
   now = new Date()
 }) {
   const cleanPrompt = stripWakeWord(prompt);
-  const operator = resolveOperatorProfile(settings, operatorOverride);
+  const operator = resolveOperatorProfile(
+    settings,
+    operatorOverride || device?.operator_profile || null
+  );
   const persona = handlePersonaRequest({ prompt, settings, device, operator, now });
   if (persona) {
     await store.addLog?.("info", "persona", `Answered a JARVIS persona request (${cleanPrompt.slice(0, 80)})`);

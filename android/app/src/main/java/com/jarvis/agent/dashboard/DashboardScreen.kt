@@ -19,9 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jarvis.agent.data.JarvisApiClient
 import com.jarvis.agent.data.JarvisConfig
-import kotlinx.coroutines.launch
 
 private val VoidBlack = Color(0xFF030508)
 private val GlassSurface = Color(0xB00B111A)
@@ -50,24 +48,24 @@ val deviceTools = listOf(
     Tool("set_timer", "⏳", "DEVICE", "Start timer", "safe"),
     Tool("notify", "🔔", "DEVICE", "Show notification", "safe"),
     Tool("speak_tts", "🗣️", "DEVICE", "Text-to-speech", "safe"),
-    Tool("copy_clipboard", "📋", "DEVICE", "Read/write clipboard", "safe"),
-    Tool("take_screenshot", "📸", "DEVICE", "Capture screen", "safe"),
+    Tool("copy_clipboard", "📋", "DEVICE", "Write text to clipboard", "safe"),
+    Tool("take_screenshot", "📸", "DEVICE", "Capture screen · approval required", "sensitive"),
     Tool("ring_phone", "📳", "DEVICE", "Ring the phone", "safe"),
-    Tool("set_battery_saver", "🔋", "DEVICE", "Battery saver", "safe"),
+    Tool("set_battery_saver", "🔋", "DEVICE", "Restricted · opens Battery settings", "limited"),
     Tool("open_settings", "⚙️", "DEVICE", "Open settings", "safe"),
     Tool("open_app", "📱", "DEVICE", "Launch any app", "safe"),
     Tool("open_url", "🌐", "DEVICE", "Open URL in browser", "safe"),
     Tool("navigate_maps", "🗺️", "DEVICE", "Open Google Maps", "safe"),
-    Tool("play_youtube", "▶️", "DEVICE", "Play YouTube video", "safe"),
-    Tool("ui_tap", "👆", "DEVICE", "Tap UI element", "safe"),
-    Tool("ui_scroll", "📜", "DEVICE", "Scroll UI", "safe"),
+    Tool("play_youtube", "▶️", "DEVICE", "Search YouTube · handoff only", "limited"),
+    Tool("ui_tap", "👆", "DEVICE", "Tap UI element · approval required", "sensitive"),
+    Tool("ui_scroll", "📜", "DEVICE", "Scroll UI · approval required", "sensitive"),
     Tool("open_quick_settings", "⚡", "DEVICE", "Quick settings", "safe"),
     Tool("open_notifications", "📩", "DEVICE", "Notification shade", "safe"),
     Tool("navigate_home", "🏠", "DEVICE", "Home button", "safe"),
     Tool("navigate_back", "↩️", "DEVICE", "Back button", "safe"),
-    Tool("lock_screen", "🔒", "DEVICE", "Lock screen", "safe"),
-    Tool("summarize_notifications", "📝", "DEVICE", "Summarize notifs", "safe"),
-    Tool("save_to_vault", "🗄️", "DEVICE", "Save to vault", "safe"),
+    Tool("lock_screen", "🔒", "DEVICE", "Lock screen · approval required", "sensitive"),
+    Tool("summarize_notifications", "📝", "DEVICE", "Summarize notifs · approval required", "sensitive"),
+    Tool("save_to_vault", "🗄️", "DEVICE", "Save to vault · approval required", "sensitive"),
     Tool("send_message", "💬", "DEVICE", "Send message", "sensitive"),
     Tool("send_sms", "📩", "DEVICE", "Send SMS", "sensitive"),
     Tool("make_call", "📞", "DEVICE", "Make phone call", "sensitive"),
@@ -115,7 +113,7 @@ val utilitySkills = listOf(
 )
 
 val aiSkills = listOf(
-    Tool("run_code", "💻", "AI", "Run code"),
+    Tool("run_code", "💻", "AI", "Unsandboxed code execution", "sensitive"),
     Tool("sentiment", "💭", "AI", "Sentiment analysis"),
     Tool("tts_config", "🗣️", "AI", "TTS configuration"),
     Tool("generate_name", "🏷️", "AI", "Generate names"),
@@ -127,12 +125,12 @@ val aiSkills = listOf(
 )
 
 val phoneSkills = listOf(
-    Tool("screen_ocr", "👁️", "PHONE", "Screen OCR"),
-    Tool("create_reminder", "⏰", "PHONE", "Create reminder"),
-    Tool("analyze_usage", "📊", "PHONE", "App usage analysis"),
+    Tool("screen_ocr", "👁️", "PHONE", "OCR · vision provider required", "limited"),
+    Tool("create_reminder", "⏰", "PHONE", "Build reminder payload", "limited"),
+    Tool("analyze_usage", "📊", "PHONE", "Analyze supplied usage data", "limited"),
     Tool("battery_tips", "🔋", "PHONE", "Battery tips"),
     Tool("focus_mode", "🎯", "PHONE", "Focus mode"),
-    Tool("organize_files", "📁", "PHONE", "Organize files")
+    Tool("organize_files", "📁", "PHONE", "Categorize supplied file metadata", "limited")
 )
 
 val productivitySkills = listOf(
@@ -157,28 +155,15 @@ val allTools = deviceTools + inspectTools + browserTools + utilitySkills + aiSki
 
 @Composable
 fun DashboardScreen(config: JarvisConfig) {
-    val scope = rememberCoroutineScope()
-    var agentStatus by remember { mutableStateOf("Checking...") }
-    var toolCount by remember { mutableStateOf("...") }
+    val brainConfigured = config.brainUrl.isNotBlank() && config.pairingToken.isNotBlank()
+    val agentStatus = if (brainConfigured) "BRAIN CONFIGURED" else "LOCAL CATALOG"
+    val toolCount = allTools.size.toString()
     var selectedCategory by remember { mutableStateOf("ALL") }
     var expandedTool by remember { mutableStateOf<String?>(null) }
 
     val categories = listOf("ALL", "DEVICE", "INSPECT", "BROWSER", "UTILITY", "AI", "PHONE", "PROD", "WEB")
     val filteredTools = if (selectedCategory == "ALL") allTools
         else allTools.filter { it.category == selectedCategory }
-
-    LaunchedEffect(Unit) {
-        scope.launch {
-            try {
-                val api = JarvisApiClient(config)
-                agentStatus = "ONLINE"
-                toolCount = "${allTools.size}"
-            } catch (e: Exception) {
-                agentStatus = "OFFLINE"
-                toolCount = "${allTools.size}"
-            }
-        }
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -194,17 +179,17 @@ fun DashboardScreen(config: JarvisConfig) {
             ) {
                 Column {
                     Text("AGENT DASHBOARD", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp, color = ArcCyan, fontWeight = FontWeight.Bold)
-                    Text("Full capability matrix", fontSize = 13.sp, color = MutedSlate)
+                    Text("Tool index · shared requirements in Ability Matrix", fontSize = 13.sp, color = MutedSlate)
                 }
                 Row(
                     modifier = Modifier
-                        .background(if (agentStatus == "ONLINE") SuccessNeon.copy(alpha = 0.1f) else Color(0x33FF4D6A), RoundedCornerShape(20.dp))
+                        .background(if (brainConfigured) SuccessNeon.copy(alpha = 0.1f) else GlassSurface, RoundedCornerShape(20.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (agentStatus == "ONLINE") SuccessNeon else Color(0xFFFF4D6A)))
-                    Text(agentStatus, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = if (agentStatus == "ONLINE") SuccessNeon else Color(0xFFFF8FA0))
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (brainConfigured) SuccessNeon else TitaniumGold))
+                    Text(agentStatus, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = if (brainConfigured) SuccessNeon else MutedSlate)
                 }
             }
         }
@@ -263,7 +248,7 @@ fun ToolCard(tool: Tool, modifier: Modifier = Modifier, expanded: Boolean = fals
             .shadow(4.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(GlassSurface)
-            .border(1.dp, if (tool.risk == "sensitive") TitaniumGold.copy(alpha = 0.3f) else GlassBorder, RoundedCornerShape(14.dp))
+            .border(1.dp, if (tool.risk == "safe") GlassBorder else TitaniumGold.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -271,8 +256,8 @@ fun ToolCard(tool: Tool, modifier: Modifier = Modifier, expanded: Boolean = fals
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(tool.icon, fontSize = 20.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (tool.risk == "sensitive") {
-                    Text("⚠️", fontSize = 10.sp)
+                if (tool.risk != "safe") {
+                    Text(if (tool.risk == "sensitive") "⚠️" else "◆", fontSize = 10.sp)
                 }
                 Text(
                     tool.category,
@@ -312,7 +297,7 @@ fun ToolCard(tool: Tool, modifier: Modifier = Modifier, expanded: Boolean = fals
         Text(tool.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IceWhite, fontFamily = FontFamily.Monospace, maxLines = 1)
         Text(tool.desc, fontSize = 9.sp, color = MutedSlate, maxLines = if (expanded) 5 else 2, lineHeight = 12.sp)
         if (expanded) {
-            Text("RISK: ${tool.risk.uppercase()}", fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.sp, color = if (tool.risk == "sensitive") TitaniumGold else SuccessNeon)
+            Text("RISK: ${tool.risk.uppercase()}", fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.sp, color = if (tool.risk == "safe") SuccessNeon else TitaniumGold)
         }
     }
 }
