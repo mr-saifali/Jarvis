@@ -21,7 +21,15 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +37,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +64,13 @@ import com.jarvis.agent.service.JarvisForegroundService
 import com.jarvis.agent.service.JarvisNotificationService
 import com.jarvis.agent.service.JarvisVoiceEngine
 import com.jarvis.agent.worker.JarvisHeartbeatWorker
+import com.jarvis.agent.chat.ChatScreen
+import com.jarvis.agent.dashboard.DashboardScreen
+import com.jarvis.agent.tools.QuickToolsScreen
+import com.jarvis.agent.youtube.YouTubeScreen
+import com.jarvis.agent.memory.MemoryScreen
+import com.jarvis.agent.skills.SkillsScreen
+import com.jarvis.agent.browser.BrowserScreen
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -255,7 +274,7 @@ fun JarvisHudScreen(config: JarvisConfig) {
     var brainUrl by remember { mutableStateOf(config.brainUrl) }
     var pairingToken by remember { mutableStateOf(config.pairingToken) }
     var voiceFeedback by remember { mutableStateOf(config.voiceFeedback) }
-    var section by rememberSaveable { mutableStateOf(if (config.pairingToken.isBlank()) "Setup" else "Ask") }
+    var section by rememberSaveable { mutableStateOf("Chat") }
     var commandText by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf("Ready to connect") }
     var permTick by remember { mutableStateOf(0) }
@@ -332,6 +351,97 @@ fun JarvisHudScreen(config: JarvisConfig) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(vertical = 16.dp)
             ) {
+                // ── CHAT SCREEN ──
+                if (section == "Chat") {
+                    item("chat") {
+                        ChatScreen(config = config)
+                    }
+                }
+
+                // ── DASHBOARD SCREEN ──
+                if (section == "Dashboard") {
+                    item("dashboard") {
+                        DashboardScreen(config = config)
+                    }
+                }
+
+                // ── CHAT SCREEN ──
+                if (section == "Chat") {
+                    item("chat") {
+                        ChatScreen(config = config)
+                    }
+                }
+
+                // ── DASHBOARD SCREEN ──
+                if (section == "Dashboard") {
+                    item("dashboard") {
+                        DashboardScreen(config = config)
+                    }
+                }
+
+                // ── CHAT SCREEN ──
+                if (section == "Chat") {
+                    item("chat") {
+                        ChatScreen(config = config)
+                    }
+                }
+
+                // ── DASHBOARD SCREEN ──
+                if (section == "Dashboard") {
+                    item("dashboard") {
+                        DashboardScreen(config = config)
+                    }
+                }
+
+                // ── CHAT SCREEN ──
+                if (section == "Chat") {
+                    item("chat") {
+                        ChatScreen(config = config)
+                    }
+                }
+
+                // ── DASHBOARD SCREEN ──
+                if (section == "Dashboard") {
+                    item("dashboard") {
+                        DashboardScreen(config = config)
+                    }
+                }
+
+                // ── QUICK TOOLS SCREEN ──
+                if (section == "Tools") {
+                    item("tools") {
+                        QuickToolsScreen(config = config)
+                    }
+                }
+
+                // ── YOUTUBE SCREEN ──
+                if (section == "YouTube") {
+                    item("youtube") {
+                        YouTubeScreen(config = config)
+                    }
+                }
+
+                // ── MEMORY SCREEN ──
+                if (section == "Memory") {
+                    item("memory") {
+                        MemoryScreen(config = config)
+                    }
+                }
+
+                // ── SKILLS SCREEN ──
+                if (section == "Skills") {
+                    item("skills") {
+                        SkillsScreen(config = config)
+                    }
+                }
+
+                // ── BROWSER SCREEN ──
+                if (section == "Browser") {
+                    item("browser") {
+                        BrowserScreen(config = config)
+                    }
+                }
+
                 // ── ASK SCREEN ──
                 if (section == "Ask") {
                     item("reactor") {
@@ -683,32 +793,40 @@ fun HudHeader(config: JarvisConfig, statusText: String, chatHeadActive: Boolean)
 @Composable
 fun HudBottomDock(selected: String, onSelect: (String) -> Unit) {
     val tabs = listOf(
+        Triple("Chat", "💬", "AI"),
         Triple("Ask", "⚡", "CORE"),
-        Triple("Desk", "📋", "WORKSPACE"),
-        Triple("Setup", "🔗", "NEURAL LINK")
+        Triple("Dashboard", "📊", "TOOLS"),
+        Triple("Tools", "🛠️", "QUICK"),
+        Triple("YouTube", "▶️", "VIDEO"),
+        Triple("Memory", "🧠", "VAULT"),
+        Triple("Skills", "🔧", "SKILLS"),
+        Triple("Browser", "🌐", "WEB"),
+        Triple("Desk", "📋", "DESK"),
+        Triple("Setup", "⚙️", "SETUP")
     )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 12.dp)
+            .padding(horizontal = 8.dp, vertical = 12.dp)
             .shadow(16.dp, RoundedCornerShape(28.dp))
             .clip(RoundedCornerShape(28.dp))
             .background(HudColors.GlassSurface)
             .border(1.dp, HudColors.GlassBorder, RoundedCornerShape(28.dp))
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(6.dp)
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         tabs.forEach { (name, icon, label) ->
             val isSelected = selected == name
             Row(
                 modifier = Modifier
-                    .weight(1f)
+                    .width(72.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(
                         if (isSelected) HudColors.ArcCyan.copy(alpha = 0.15f) else Color.Transparent
                     )
                     .clickable { onSelect(name) }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
