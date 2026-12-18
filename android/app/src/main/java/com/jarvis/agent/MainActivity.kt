@@ -52,6 +52,14 @@ import com.jarvis.agent.service.JarvisForegroundService
 import com.jarvis.agent.service.JarvisNotificationService
 import com.jarvis.agent.service.JarvisVoiceEngine
 import com.jarvis.agent.worker.JarvisHeartbeatWorker
+import com.jarvis.agent.chat.ChatScreen
+import com.jarvis.agent.dashboard.DashboardScreen
+import com.jarvis.agent.chat.ChatScreen
+import com.jarvis.agent.dashboard.DashboardScreen
+import com.jarvis.agent.chat.ChatScreen
+import com.jarvis.agent.dashboard.DashboardScreen
+import com.jarvis.agent.chat.ChatScreen
+import com.jarvis.agent.dashboard.DashboardScreen
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -255,7 +263,7 @@ fun JarvisHudScreen(config: JarvisConfig) {
     var brainUrl by remember { mutableStateOf(config.brainUrl) }
     var pairingToken by remember { mutableStateOf(config.pairingToken) }
     var voiceFeedback by remember { mutableStateOf(config.voiceFeedback) }
-    var section by rememberSaveable { mutableStateOf(if (config.pairingToken.isBlank()) "Setup" else "Ask") }
+    var section by rememberSaveable { mutableStateOf("Chat") }
     var commandText by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf("Ready to connect") }
     var permTick by remember { mutableStateOf(0) }
@@ -332,6 +340,62 @@ fun JarvisHudScreen(config: JarvisConfig) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(vertical = 16.dp)
             ) {
+                // ── CHAT SCREEN ──
+                if (section == "Chat") {
+                    item("chat") {
+                        ChatScreen(config = config)
+                    }
+                }
+
+                // ── DASHBOARD SCREEN ──
+                if (section == "Dashboard") {
+                    item("dashboard") {
+                        DashboardScreen(config = config)
+                    }
+                }
+
+                // ── CHAT SCREEN ──
+                if (section == "Chat") {
+                    item("chat") {
+                        ChatScreen(config = config)
+                    }
+                }
+
+                // ── DASHBOARD SCREEN ──
+                if (section == "Dashboard") {
+                    item("dashboard") {
+                        DashboardScreen(config = config)
+                    }
+                }
+
+                // ── CHAT SCREEN ──
+                if (section == "Chat") {
+                    item("chat") {
+                        ChatScreen(config = config)
+                    }
+                }
+
+                // ── DASHBOARD SCREEN ──
+                if (section == "Dashboard") {
+                    item("dashboard") {
+                        DashboardScreen(config = config)
+                    }
+                }
+
+                // ── CHAT SCREEN ──
+                if (section == "Chat") {
+                    item("chat") {
+                        ChatScreen(config = config)
+                    }
+                }
+
+                // ── DASHBOARD SCREEN ──
+                if (section == "Dashboard") {
+                    item("dashboard") {
+                        DashboardScreen(config = config)
+                    }
+                }
+
                 // ── ASK SCREEN ──
                 if (section == "Ask") {
                     item("reactor") {
@@ -683,8 +747,10 @@ fun HudHeader(config: JarvisConfig, statusText: String, chatHeadActive: Boolean)
 @Composable
 fun HudBottomDock(selected: String, onSelect: (String) -> Unit) {
     val tabs = listOf(
+        Triple("Chat", "💬", "AI CHAT"),
         Triple("Ask", "⚡", "CORE"),
         Triple("Desk", "📋", "WORKSPACE"),
+        Triple("Dashboard", "📊", "CAPABILITIES"),
         Triple("Setup", "🔗", "NEURAL LINK")
     )
     Row(
