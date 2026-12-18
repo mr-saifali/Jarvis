@@ -26,6 +26,9 @@ import { describeScreen, summarizeScreen } from "../src/perception/index.mjs";
 import { listSkillManifests, registerSkill, executeSkill } from "../src/skills/registry.mjs";
 import { maskedConfig, budgetStatus, llmConfig } from "../src/llm/index.mjs";
 
+// Deploy verification ke liye — /api/health (public) ye version dikhata hai.
+const BRAIN_VERSION = "1.1.0";
+
 const APK_DIRECT_URL =
   process.env.JARVIS_APK_URL ||
   "https://github.com/mr-saifali/Jarvis/releases/download/latest/jarvis-agent.apk";
@@ -149,9 +152,12 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         return sendJson(res, 200, {
           ok: true,
           service: "jarvis-brain",
+          version: BRAIN_VERSION,
+          jarvisX: true,
           runtime: process.env.VERCEL ? "vercel" : "node",
           supabase: hasSupabase,
           storage: store.mode,
+          chat: "/api/chat/session",
           apkUrl: APK_DIRECT_URL,
           timestamp: new Date().toISOString()
         });
