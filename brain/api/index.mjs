@@ -22,6 +22,7 @@ import { MemoryEngine, MEMORY_TYPES } from "../src/memory/memory-engine.mjs";
 import { ContextBuilder } from "../src/context/context-builder.mjs";
 import { getAgent, getToolRegistry, getSafetyGuard, SAFETY_LEVELS } from "../src/agent/index.mjs";
 import { computerUseAgent, youtubeAgent } from "../src/agent/computer-use.mjs";
+import { executeWithToolCalling, listAgentTools } from "../src/agent/tool-agent.mjs";
 // Jarvis X base: memory API, chat sessions, proactive, perception, skills, LLM facade
 import { remember, forget, memorySummary } from "../src/memory/index.mjs";
 import { chat } from "../src/chat/index.mjs";
@@ -953,15 +954,21 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         const goal = String(body.goal || body.prompt || "").trim();
         if (!goal) return sendJson(res, 400, { ok: false, error: "goal required" });
 
-        const agent = getAgent(store);
-        const result = await agent.execute({
+        // Use native tool calling agent (OpenAI/Anthropic function calling)
+        const result = await executeWithToolCalling(store, {
           goal,
-          deviceId: body.deviceId || "auto",
+          deviceId: body.deviceId || identity || "auto",
           source: identity ? "device" : "user",
           requireApproval: Boolean(body.requireApproval)
         });
 
         return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      // Native tool calling agent — list available tools
+      if (method === "GET" && pathname === "/api/agent/tool-calling") {
+        const tools = listAgentTools();
+        return sendJson(res, 200, { ok: true, ...tools });
       }
 
       // Agent tools list
