@@ -177,4 +177,18 @@ class JarvisApiClient(private val config: JarvisConfig) {
             }
             postJson("/api/command", body)
         }
+
+    suspend fun sendChatMessage(message: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().apply {
+                put("message", message)
+                put("sessionId", chatSessionId)
+            }
+            val res = postJson("/api/chat/session", body)
+            // Store session ID for multi-turn conversation
+            res.optString("sessionId").let { if (it.isNotEmpty()) chatSessionId = it }
+            res
+        }
+
+    private var chatSessionId: String? = null
 }
