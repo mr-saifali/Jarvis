@@ -23,7 +23,11 @@ object MarcusLogStore {
 class MarcusConfig(context: Context) {
     private val prefs = context.getSharedPreferences("jarvis_agent_prefs", Context.MODE_PRIVATE)
 
-    companion object { private val pairingLock = Any() }
+    companion object {
+        /** Non-secret cloud default; each phone still needs its own private device token. */
+        const val DEFAULT_BRAIN_URL = "https://marcuss.vercel.app"
+        private val pairingLock = Any()
+    }
     val pairingPaused: Boolean get() = prefs.getBoolean("pairing_paused", false) || brainUrl.isBlank() || pairingToken.isBlank()
     val pairingGeneration: Long get() = prefs.getLong("pairing_generation", 0L)
     fun beginPairing(): Long = synchronized(pairingLock) {
@@ -33,7 +37,7 @@ class MarcusConfig(context: Context) {
     }
     fun pairingResult(generation: Long, accepted: Boolean) = synchronized(pairingLock) {
         if (generation == pairingGeneration) {
-            if (!accepted && !pairingPaused) MarcusLogStore.append("HTTP 401: background requests paused. Check device pairing in Setup.")
+            if (!accepted && !pairingPaused) MarcusLogStore.append("HTTP 401: background requests paused. Check device pairing in Marcus Settings.")
             prefs.edit().putBoolean("pairing_paused", !accepted).apply()
         }
     }
@@ -46,7 +50,10 @@ class MarcusConfig(context: Context) {
     fun clearAck(key: String) { prefs.edit().remove(key).apply() }
 
     var brainUrl: String
-        get() = prefs.getString("brain_url", "") ?: ""
+        get() = prefs.getString("brain_url", null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_BRAIN_URL
         set(value) = prefs.edit().putString("brain_url", value.trim().trimEnd('/')).apply()
 
     var pairingToken: String

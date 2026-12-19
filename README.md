@@ -12,7 +12,7 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ```
 Jarvis/
-├── brain/        # Node.js 20+ Control Center, Scheduler, Planner, Vercel API & Phone Simulator
+├── brain/        # Node.js 20+ API, Scheduler, Planner & private APK download app
 ├── android/      # Native Kotlin + Jetpack Compose Android Agent App (APK project)
 ├── bridge/       # 5-minute Termux / MacroDroid bridge guide (test before building APK)
 ├── supabase/     # Postgres schema for cloud deployment
@@ -20,24 +20,21 @@ Jarvis/
 ```
 
 ### Rename compatibility
-UI, docs, visible branding and source/class/file names use **Marcus**. To preserve existing installs, login and saved data, these technical identifiers intentionally remain unchanged: repository/release URLs and APK asset names; Android `namespace`/`applicationId` (`com.jarvis.agent` / `com.saifali.jarvis`); `JARVIS_*` environment and signing variables; `X-Jarvis-Token`; `jarvis_*` Supabase tables, preferences and notification/work IDs; dashboard `jarvis_token`; the Personal Desk Keystore alias; and existing protocol User-Agent/referer values. `/api/health` returns `marcusX` only, and only Marcus wake words and module paths are used. Because Android component class names changed, Android may ask you to re-enable accessibility and notification access after installation.
+UI, docs, visible branding and source/class/file names use **Marcus**. To preserve existing installs and saved data, these technical identifiers intentionally remain unchanged: repository/release URLs and APK asset names; Android `namespace`/`applicationId` (`com.jarvis.agent` / `com.saifali.jarvis`); `JARVIS_*` environment and signing variables; `X-Jarvis-Token`; `jarvis_*` Supabase tables, preferences and notification/work IDs; the Personal Desk Keystore alias; and existing protocol User-Agent/referer values. `/api/health` returns `marcusX` only, and only Marcus wake words and module paths are used. Because Android component class names changed, Android may ask you to re-enable accessibility and notification access after installation.
 
 ---
 
-## 1. Run the Marcus Brain & Control Center Locally
+## 1. Run the Marcus Brain & Private Download Locally
 
 ```bash
 cd brain
 npm test   # Run automated unit + API tests
-export JARVIS_OPERATOR_TOKEN=$(openssl rand -hex 32)  # enter this in the dashboard
+export JARVIS_OPERATOR_TOKEN=$(openssl rand -hex 32)  # authenticated API clients
+export JARVIS_DOWNLOAD_PASSWORD='replace-with-the-private-download-password'
 npm start  # Starts server on http://0.0.0.0:3000
 ```
 
-Open the dashboard to test:
-- Natural language & browser voice commands
-- Interactive **Android Phone Simulator** (including lock-screen safety behavior, low-battery triggers, and simulated WhatsApp notifications)
-- Background Cron / Interval / One-shot task scheduling
-- Optional live LLM reasoning (OpenAI / Gemini / OpenRouter / Groq compatible) in **Brain Settings**
+Open `http://localhost:3000` for the password-protected APK download. The web root intentionally has no dashboard, account system, phone simulator or settings catalog. Enter phone requests in the Marcus Android chat; authenticated API clients can continue to use the Brain endpoints directly.
 
 ---
 
@@ -48,7 +45,28 @@ Open the dashboard to test:
    - `SUPABASE_URL`
    - `SUPABASE_ANON_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY`
-3. Verify `GET /api/health` returns `{"ok":true,"service":"jarvis-brain","marcusX":true,"supabase":true,...}`.
+   - `JARVIS_OPERATOR_TOKEN`
+   - `JARVIS_DOWNLOAD_PASSWORD` (required by the private download form)
+   - `JARVIS_DEVICE_TOKENS` for paired phones
+   - Optional `JARVIS_APK_URL` when the default GitHub release URL is not suitable
+3. Verify `GET /api/health` returns `{"ok":true,"service":"jarvis-brain","marcusX":true,"supabase":true,...}` and test both a wrong and the correct download password. The password is verified on the server and is never embedded in the page.
+
+The download cookie does not grant GitHub permissions. If the repository or release is private, recipients also need access to that GitHub release, or the APK URL must point to an artifact they are authorized to access.
+
+### One-phone QR pairing (recommended)
+
+QR enrollment is for **one Android phone now**; additional-device management is intentionally not included. A trusted computer or second screen is needed only to display the QR. Install the APK build that contains the scanner first.
+
+1. On the phone, open **Marcus → Settings → Brain pairing** and tap **Copy ID**.
+2. On the trusted computer, open **`tools/pairing/index.html`** directly in a current browser. The single HTML file works offline—no server, install, account, external script, browser storage, or network request. Paste the Device ID and confirm the HTTPS Brain URL (`https://marcuss.vercel.app` by default), then tap **Generate private QR & Vercel JSON**. See `tools/pairing/README.md` for the detailed guide.
+3. Copy the generated JSON into **Vercel → your project → Settings → Environment Variables → `JARVIS_DEVICE_TOKENS`**, select the appropriate environment(s), save, and **redeploy**. For an existing multi-device object, merge only this phone's entry rather than replacing the other mappings. The generator cannot update Vercel for you.
+4. After deployment finishes, tap **Scan pairing QR** in the phone's **Brain pairing** section. Allow camera access, scan the computer screen, verify the full Brain URL and Device ID, then tap **Save & connect**. The scanner rejects a QR for a different Device ID and asks before replacing saved credentials.
+5. Check the reported result. Device registration acceptance, background-bridge start, and heartbeat acknowledgement are separate states. If registration fails, verify the Vercel JSON and deployment before retrying; do not assume the phone is paired.
+6. Tap **Clear private output** on the computer. The QR and JSON contain a password-like token—never screenshot, share, commit, print, or send them in chat.
+
+The generator only creates a random credential locally; it becomes valid only when you authorize that exact Device ID/token mapping in Vercel and redeploy. There is **no public token-minting endpoint**, no shared token embedded in the APK, and no change to authenticated register/heartbeat/poll/ack. Existing private `SharedPreferences` persistence and manual/custom HTTPS self-hosted configuration remain available. QR enrollment requires HTTPS; other manual local setups must follow Android's cleartext-network restrictions.
+
+To revoke cloud access, remove or replace the phone's `JARVIS_DEVICE_TOKENS` mapping and redeploy. To remove local pairing, clear both **Brain URL** and **Pairing token**, then tap **Remove pairing**; this clears the token and restores the default URL. Uninstalling/clearing app data can change the Device ID, so generate a fresh QR afterward. Local-only mode still avoids Brain pairing but loses cloud-dependent chat, schedules, and control.
 
 ---
 
@@ -63,6 +81,8 @@ Open the dashboard to test:
 2. Download the compiled `jarvis-agent-apk` artifact and sideload `app-release.apk` on your phone.
 
 ### Permissions to Enable on Phone
+Open **Marcus → Settings → Device access** for the permission shortcuts.
+
 1. **Accessibility Service** (`Marcus Agent`) — lets Marcus read UI elements and tap/type inside third-party apps.
 2. **Notification Listener** — lets Marcus read incoming notifications and send background quick-replies.
 3. **Unrestricted Battery Usage** — stops Android OEM battery killers (Samsung/Xiaomi/OnePlus) from sleeping the background daemon.
@@ -83,8 +103,8 @@ Open the dashboard to test:
 | Toggle Wi-Fi / Mobile Data directly | ⚠️ Restricted on Android 10+ | Use Accessibility on Quick Settings or add **Shizuku** (non-root ADB bridge). |
 
 ### Deployment and migration checklist
-- Set `JARVIS_OPERATOR_TOKEN` to a unique random secret; the dashboard holds it only in memory. Serve over HTTPS. Local JSON storage is for one Node process only; use Supabase service-role access for serverless deployments.
-- For each phone, read its ID in the app, generate a separate token (`openssl rand -hex 32`), and configure `JARVIS_DEVICE_TOKENS` on the server as a JSON object mapping IDs to those tokens. Redeploy after changes. Enter the HTTPS Brain URL and matching token on the phone. Remove a mapping to revoke it. Old shared tokens are no longer accepted.
+- Set `JARVIS_OPERATOR_TOKEN` to a unique random secret for authenticated API clients and `JARVIS_DOWNLOAD_PASSWORD` separately for the web download. Serve over HTTPS. Local JSON storage is for one Node process only; use Supabase service-role access for serverless deployments.
+- The app defaults to `https://marcuss.vercel.app`; a saved custom Brain URL still overrides that default. Use the one-phone QR flow above for the easiest setup. Manual alternative: read the phone's ID in **Marcus → Settings**, generate a separate token (`openssl rand -hex 32`), configure `JARVIS_DEVICE_TOKENS` as a JSON object mapping IDs to tokens, redeploy, and enter the matching URL/token locally. Never put a token in chat or hardcode it in the APK. Remove a mapping to revoke it. Old shared tokens are no longer accepted.
 - Configure `CRON_SECRET` and install the durable minute trigger in `supabase/schedule.sql` (Vault + Cron + pg_net), or use an external scheduler to call `/api/cron/tick` with `Authorization: Bearer <CRON_SECRET>`. Missed cron minutes expire; overdue one-shot/interval tasks run once on recovery. Occurrences and phone commands are claimed before side effects: after a crash during execution, inspect the result before manually retrying. Sensitive automation runs require individual approval.
 - Android: JDK 17 and Android SDK 35; `cd android && ./gradlew testDebugUnitTest assembleDebug`. CI builds debug on PRs. Main publishes the verified release only after tests pass. Configure required reviewers on the `android-release` environment and supply **new** PKCS12 signing material via `JARVIS_KEYSTORE_BASE64`, `JARVIS_STORE_PASSWORD`, `JARVIS_KEY_ALIAS`, `JARVIS_KEY_PASSWORD`. The historical key is compromised: withdraw APKs signed by it and distribute the new certificate fingerprint independently. Without a trusted signing lineage users must uninstall the old app, reinstall, and re-pair; uninstall clears app data.
 
@@ -95,36 +115,27 @@ Open the dashboard to test:
 | `WhatsApp kholo`, `DND chalu karo`, `brightness 30% karo` | Open the app, enable Do Not Disturb, or change brightness using the existing Android permissions. |
 | `Kal subah 8 baje yaad dilana: dawa leni hai` or `कल सुबह ८ बजे याद दिलाना: दवा लेनी है` | Create a one-time reminder for tomorrow at 8 in the Brain’s configured timezone. `Aaj`, `shaam`, `raat` and `HH:MM` also work. |
 | `Aaj ki briefing` or `Daily briefing` | See the selected phone’s reported battery, recent unread notifications and enabled schedules for today. |
-| `Save routine Study mode: DND chalu karo; brightness 30% karo` | Save two ordered steps from the operator dashboard; use `Study mode` or `Run Study mode` from the dashboard or paired phone. Re-save the same name to replace it. Sensitive actions still require approval. |
+| `Save routine Study mode: DND chalu karo; brightness 30% karo` | Save two ordered steps through an authenticated API client or paired phone; use `Study mode` or `Run Study mode` from the paired phone. Re-save the same name to replace it. Sensitive actions still require approval. |
 
-For a hosted Brain, reapply `supabase/schema.sql` to add routine storage and configure the scheduler described above. For notifications, select a paired phone, install the updated Android app, allow notifications, and keep the bridge connected. **Snooze 10 min** reschedules locally with WorkManager (Android may delay delivery); **Complete** dismisses that occurrence. These buttons are not shown by the browser simulator.
+For a hosted Brain, reapply `supabase/schema.sql` to add routine storage and configure the scheduler described above. For notifications, pair the phone, install the updated Android app, allow notifications, and keep the bridge connected. **Snooze 10 min** reschedules locally with WorkManager (Android may delay delivery); **Complete** dismisses that occurrence. These buttons are Android notification actions, not web-page controls.
 
-### Personal Desk (Android, local only)
-Open **Personal Desk** rather than the networked Voice & Command HUD. Type `yaad rakho: bike basement B2` and later `find bike`; `list` shows IDs and `forget #1` deletes an entry. Add estimated tasks with `task 10: revise notes` or `task! 15: pay bill` (important). `mere paas 25 min hain` chooses a combination within the budget, maximizing important tasks first, then task count, then time used. `done #2` removes a completed task; generating a plan alone never executes or completes anything.
-
-Desk commands do not call the Brain, LLM, or Marcus log. The desk uses device-local AES-GCM encryption with an Android Keystore key and needs no pairing or internet. It is not a password manager or a biometric lock: anyone using your unlocked app can open it. Clearing app data or uninstalling loses the desk.
-
-**Notes, docs & messages** in the Android app is a local draft editor. Type a note or start with the meeting-notes template. Export plain text or a Word `.docx` using Android's file picker, or share the draft **as text** to the standard WhatsApp or Telegram app. Pick the recipient and confirm Send there. No Brain connection is required to draft or export. This editor does not generate prose from a topic or create a cloud Google Doc.
-
-**Command from another app:** On a paired Android phone with notification permission and the foreground bridge active, expand the **MARCUS command bar**, tap **Ask Marcus**, and type a Brain command. A briefing can return in the notification itself. This is explicit input, not always-on microphone monitoring. Sensitive commands still require dashboard approval. The bar is hidden on the lock screen; on a secured phone use Android's PIN/pattern/biometrics first. Device operations that need another app's UI can interrupt the foreground app and cannot be promised to run invisibly.
+**Command from another app:** On a paired Android phone with notification permission and the foreground bridge active, expand the **MARCUS command bar**, tap **Ask Marcus**, and type a Brain command. A briefing can return in the notification itself. This is explicit input, not always-on microphone monitoring. Sensitive commands still require explicit approval in Marcus chat or another authenticated approval client. The bar is hidden on the lock screen; on a secured phone use Android's PIN/pattern/biometrics first. Device operations that need another app's UI can interrupt the foreground app and cannot be promised to run invisibly.
 
 **Share → Marcus · Iska kaam bana** accepts plain text from another app, or paste it into the follow-up screen. The on-device Hindi/Hinglish/English keyword parser suggests editable checklists, local reminders and confirmation drafts; it does not send source text to the Brain. Select only the suggestions you want. Check actual dates, resolve missing times in 24-hour format, then approve. WorkManager reminders are approximate and require notifications. Open **Kya baaki hai?** to review outstanding items. Sharing a draft opens the system chooser, not a delivery receipt. Only mark it handled after you verify it yourself. Approved excerpts are saved in app-private SQLite (not the encrypted Personal Desk); uninstalling clears them.
 
 **Ask Marcus from Quick Settings (Android 7+):** After pairing, swipe down twice, edit the tiles and drag **Ask Marcus** into the active area. From another app, pull down Quick Settings, tap the tile, type a command (or **Dictate** with your system speech recognizer), review and tap **Send**. Close the small panel to return to the previous app. This shortcut does not require overlay permission or an active bridge notification. Sending requires a reachable Brain; queued device actions still need the bridge and relevant permissions. A secured phone must unlock first. Dictation availability and processing depend on the installed recognizer.
 
-**System assistant gesture:** In Marcus → Setup → Assistant shortcut, choose Marcus in Android’s default assistant picker. This replaces the current default assistant until you change it back. On supported unlocked phones the configured assistant gesture (e.g. long-press Home with button navigation) opens the compact Ask Marcus panel over the current app. Type or dictate, review, then send. Gesture support varies by manufacturer and navigation settings; the Quick Settings tile remains an alternative. This entry point does not read the foreground screen, listen for a wake word, or require draw-over-apps or accessibility access.
+**System assistant gesture:** In Marcus → Settings → Assistant shortcut, choose Marcus in Android’s default assistant picker. This replaces the current default assistant until you change it back. On supported unlocked phones the configured assistant gesture (e.g. long-press Home with button navigation) opens the compact Ask Marcus panel over the current app. Type or dictate, review, then send. Gesture support varies by manufacturer and navigation settings; the Quick Settings tile remains an alternative. This entry point does not read the foreground screen, listen for a wake word, or require draw-over-apps or accessibility access.
 
-**Managed Gemini Flash (optional):** Set `GEMINI_API_KEY` as a sensitive Brain server environment variable and redeploy. This selects `gemini-2.5-flash` (override with `GEMINI_FLASH_MODEL`) instead of the configurable dashboard LLM. Known single commands, routines and Mission Deck presets do not need Gemini. For unfamiliar immediate requests and compound workflows, the Brain asks Flash for ordered steps, validates tools and parameters, and labels the returned plan “Gemini Flash”. Provider or validation failures do not queue a pretend notification. Remove the variable and redeploy to disable this mode. Never put a provider key in the APK or repository.
+**Managed Gemini Flash (optional):** Set `GEMINI_API_KEY` as a sensitive Brain server environment variable and redeploy. This selects `gemini-2.5-flash` (override with `GEMINI_FLASH_MODEL`) instead of the configured Brain model route. Known single commands and saved routines do not need Gemini. For unfamiliar immediate requests and compound workflows, the Brain asks Flash for ordered steps, validates tools and parameters, and labels the returned plan “Gemini Flash”. Provider or validation failures do not queue a pretend notification. Remove the variable and redeploy to disable this mode. Never put a provider key in the APK or repository.
 
 **Flash multi-task workflows:** With managed Gemini enabled, combine immediate phone settings and actions using `phir`, `aur`, `then`, `and` or semicolons. Example: `DND chalu karo, phir brightness 30% karo aur Spotify kholo`. Flash proposes 2–8 ordered steps, validated before queuing as one command. Supported: DND, flashlight, brightness, volume, timer, app launch and local notification. No arbitrary scripts or generic screen clicks. The updated handset reports each step and skips remaining steps if one fails; earlier effects are not rolled back. Schedules and saved routines retain their own execution paths. Mixed unsupported requests should be sent as individual commands.
 
 **More phone controls:** `Bluetooth settings kholo`, `Open Wi-Fi settings`, `sound settings kholo` and `battery settings kholo` open the corresponding Android screen. They do not change connectivity or battery settings silently. Flash workflows can combine these screens with play/pause/next/previous media controls and clock alarms (`HH:MM` local time), e.g. `Music pause karo, phir subah 6:30 ka alarm lagao`. The phone needs an installed Clock handler for alarms and an active media session for playback controls; Android may restrict launching screens from the background.
 
-**20 opt-in automation recipes (no Gemini key required):** In the dashboard select the phone, then **Automations → Automation library**. Review the trigger and actions and choose Enable or Disable. On the paired phone, type `list automations`, `enable automation charge-ready` or `disable automation charge-ready`. Recipes are bound to the selected device at installation (Auto resolves once). Schedules appear in Tasks and use the configured Brain timezone and scheduler tick. Phone-state recipes use consecutive telemetry samples and fire on entry, not on every heartbeat. Notification keyword recipes depend on notification access, matching app names and notification text; they show local reminders, not automatic messages or payments. Access to DND or system brightness is needed only for recipes changing those settings.
+**20 opt-in automation recipes (no Gemini key required):** On the paired phone, ask Marcus to `list automations`, `enable automation charge-ready` or `disable automation charge-ready`. Recipes are bound to the selected device at installation (Auto resolves once). Schedules are stored by the Brain and run through its scheduler. Phone-state recipes use consecutive telemetry samples and fire on entry, not on every heartbeat. Notification keyword recipes depend on notification access, matching app names and notification text; they show local reminders, not automatic messages or payments. Access to DND or system brightness is needed only for recipes changing those settings.
 
 **Conditional multi-step commands:** Prefix `workflow:` to explicitly use Flash's validated 2–8-step planner. Example: `workflow: if battery < 30 then brightness 20%; volume 15% else volume 30%; open Spotify`. `agar … toh … warna …` also works. Supported conditions are battery comparisons, charging, locked and unlocked. The Brain checks the target's stored telemetry at submission time (requires a real phone seen within 60 seconds), sends only the selected branch to Gemini, and queues only validated actions. Omitting `else` skips the workflow when false. This is not a continuous trigger; each branch must describe immediate supported actions, not arbitrary phone UI automation.
-
-**Mission Deck** in Android → Ask previews local multi-step routines: Focus sprint, Reading light and Music break. Tap Run to dispatch the displayed steps directly on the handset, even without pairing. Failed steps stop the remaining sequence. Dispatched means Android accepted the action, not proof that a media player started or a timer rang; the screen does not automatically restore previous settings.
 
 ---
 
@@ -149,13 +160,13 @@ Google (`GEMINI_API_KEY`), Meta (`META_API_KEY`). Koi bhi subset chalega.
 ### Memory
 - `yaad rakho: …` / `remember …` → facts extract hote hain (model ya deterministic), dedupe ke saath.
 - `yaad hai kya …` / `what do you remember` → retrieval (keyword scoring; pgvector Supabase par).
-- Dashboard → **Marcus X** → Memory se list/forget; API: `GET|POST|DELETE /api/memory`.
+- Paired phone se list/forget; API: `GET|POST|DELETE /api/memory`.
 - `jarvis_memories`, `jarvis_profiles` tables (`supabase/schema.sql`).
 
 ### Agent (plan → act → verify)
 - Novel/compound requests Opus/Fable plan karta hai; har tool ka JSON schema + deterministic
   validator hai (models arbitrary action nahi bhej sakte). Sensitive actions approval maangti hain.
-- `POST /api/agent` `{prompt, deviceId}`; dashboard chat: `POST /api/chat`.
+- `POST /api/agent` `{prompt, deviceId}`; authenticated chat API: `POST /api/chat`.
 - `JARVIS_AGENT_MODE=auto` (novel/compound) ya `prefer` (compound par bhi model).
 
 ### Proactive

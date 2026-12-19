@@ -2,25 +2,19 @@ package com.jarvis.agent
 
 import android.Manifest
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,28 +22,24 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.jarvis.agent.abilities.AbilityCatalog
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfile
 import com.jarvis.agent.data.OperatorProfileStore
+import com.jarvis.agent.data.PairingCredentials
+import com.jarvis.agent.data.PairingQr
 import com.jarvis.agent.data.verificationSummary
 import com.jarvis.agent.service.AutonomyMode
 import com.jarvis.agent.service.CommandActionReceipt
@@ -60,158 +50,161 @@ import com.jarvis.agent.service.MarcusCommandProcessor
 import com.jarvis.agent.service.MarcusForegroundService
 import com.jarvis.agent.service.MarcusVoiceEngine
 import com.jarvis.agent.service.PhoneStateMonitor
-import com.jarvis.agent.service.StarkPhoneState
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-
-private data class ReviewRequest(val prompt: String, val mode: AutonomyMode, val source: String)
-private data class CommandActionRequest(val entry: WorkbenchEntry, val approve: Boolean)
 
 @Composable
 fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(pageCount = { 2 })
-    val logs by MarcusLogStore.logs.collectAsState()
-    val executionEntries by ExecutionStore.entries.collectAsState()
-    val overlayRunning by FloatingChatHeadService.running.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
-
-    var brainUrl by remember { mutableStateOf(config.brainUrl) }
-    var pairingToken by remember { mutableStateOf(config.pairingToken) }
-    var voiceFeedback by remember { mutableStateOf(config.voiceFeedback) }
-    var localFirst by remember { mutableStateOf(config.localFirst) }
+    val entries by ExecutionStore.entries.collectAsState()
+    val overlayRunning by FloatingChatHeadService.running.collectAsState()
     val profileStore = remember { OperatorProfileStore(context) }
-    var operatorProfile by remember { mutableStateOf(profileStore.profile) }
-    val abilityCatalog = remember { AbilityCatalog(context) }
     val commandProcessor = remember { MarcusCommandProcessor(context) }
-    var commandText by rememberSaveable { mutableStateOf("") }
-    var mode by rememberSaveable { mutableStateOf(AutonomyMode.AUTO) }
-    var statusMessage by rememberSaveable { mutableStateOf("Local Marcus controls are ready.") }
-    var busy by remember { mutableStateOf(false) }
-    var phoneState by remember { mutableStateOf(PhoneStateMonitor.collect(context)) }
-    var permTick by remember { mutableIntStateOf(0) }
-    var configRevision by remember { mutableIntStateOf(0) }
-    var pendingReview by remember { mutableStateOf<ReviewRequest?>(null) }
-    var pendingCommandAction by remember { mutableStateOf<CommandActionRequest?>(null) }
-    var headquartersRequest by remember { mutableStateOf<HeadquartersRequest?>(null) }
-    var bootPlayed by rememberSaveable { mutableStateOf(false) }
-    val bootAlpha by animateFloatAsState(targetValue = if (bootPlayed) 1f else 0f, animationSpec = tween(1200), label = "restrained-boot")
 
+    var operatorProfile by remember { mutableStateOf(profileStore.profile) }
+    var commandText by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var activeEntryId by remember { mutableStateOf<String?>(null) }
+    var chatNotice by rememberSaveable { mutableStateOf("") }
+    var settingsStatus by rememberSaveable { mutableStateOf("") }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var phoneState by remember { mutableStateOf(PhoneStateMonitor.collect(context)) }
+    var pairingPaused by remember { mutableStateOf(config.pairingPaused) }
+    var pendingPairing by remember { mutableStateOf<PairingCredentials?>(null) }
+
+    // The intent extra keeps its compatibility name; every launch now opens the same chat.
     LaunchedEffect(openConsole) {
-        if (openConsole) pagerState.scrollToPage(0)
-    }
-    LaunchedEffect(Unit) {
-        if (!bootPlayed) {
-            delay(80)
-            bootPlayed = true
-        }
-        while (true) {
-            delay(5_000L)
-            phoneState = PhoneStateMonitor.collect(context)
-        }
+        if (openConsole) settingsOpen = false
     }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                permTick++
                 phoneState = PhoneStateMonitor.collect(context)
+                pairingPaused = config.pairingPaused
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    permTick.let { }
-    configRevision.let { }
 
-    val brainConfigured = config.brainUrl.isNotBlank() && config.pairingToken.isNotBlank()
-    val pairingPaused = config.pairingPaused
-    var modelLabel by remember { mutableStateOf(if (brainConfigured) "Checking model status…" else "Setup needed") }
-    LaunchedEffect(configRevision, brainConfigured) {
-        if (!brainConfigured) {
-            modelLabel = "Setup needed"
-        } else {
-            modelLabel = "Checking model status…"
-            try {
-                modelLabel = modelStatusLabel(MarcusApiClient(config).modelStatus())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                modelLabel = if (config.pairingPaused) "Pairing needed" else "Status unavailable"
-            }
-        }
-    }
-
-    fun executeRequest(prompt: String, requestMode: AutonomyMode, source: String, reviewConfirmed: Boolean = false) {
+    fun executeRequest(prompt: String, source: String = "Text") {
         if (busy) return
-        val id = ExecutionStore.begin(prompt, requestMode, source)
+        val id = ExecutionStore.begin(prompt, AutonomyMode.AUTO, source)
+        val latestPhoneState = PhoneStateMonitor.collect(context)
+        phoneState = latestPhoneState
+        activeEntryId = id
         busy = true
-        statusMessage = if (requestMode == AutonomyMode.DEVICE) "Checking the recognized on-phone command path…" else "Submitting through the validated command processor…"
+        chatNotice = ""
         scope.launch {
             try {
-                if (reviewConfirmed) ExecutionStore.event(id, "Review confirmed", "The reviewed request was released to the existing processor; sensitive cloud steps can still require approval.")
-                ExecutionStore.event(id, "Processor started", if (requestMode == AutonomyMode.DEVICE) "Local parser only · no cloud submission" else "Validating local and authenticated Brain paths")
+                ExecutionStore.event(
+                    id,
+                    "Processor started",
+                    "Validating local and authenticated Brain paths; no result is assumed yet."
+                )
                 val result = commandProcessor.process(
                     rawInput = prompt,
-                    phoneState = phoneState,
+                    phoneState = latestPhoneState,
                     speakResponse = true,
-                    mode = requestMode,
-                    reviewConfirmed = reviewConfirmed
+                    mode = AutonomyMode.AUTO
                 )
                 ExecutionStore.complete(id, result)
-                statusMessage = result.message
-                if (result.state != CommandState.ERROR) commandText = ""
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                MarcusLogStore.append("Console command error: ${e.message}")
+                MarcusLogStore.append("Chat command error: ${e.message}")
                 val error = CommandOutcome(
                     "Marcus could not confirm that request. Check command history before retrying; no success is assumed.",
                     CommandState.ERROR,
                     operatorProfile
                 )
                 ExecutionStore.complete(id, error)
-                statusMessage = error.message
             } finally {
+                activeEntryId = null
                 busy = false
             }
         }
     }
 
-    fun openTool(tool: String, input: String = "") {
-        headquartersRequest = HeadquartersRequest(tool, input, System.nanoTime())
-        scope.launch { pagerState.animateScrollToPage(1) }
-    }
-
     fun submitCommand(raw: String, source: String = "Text") {
         val prompt = raw.trim()
         if (prompt.isBlank() || busy) return
-        commandText = prompt
-        if (mode == AutonomyMode.CODE) {
-            openTool("Skills", prompt)
-            statusMessage = "Code runner opened. No code was submitted."
-            return
-        }
-        if (mode.requiresReview) {
-            pendingReview = ReviewRequest(prompt, mode, source)
-            return
-        }
-        executeRequest(prompt, mode, source)
+        commandText = ""
+        executeRequest(prompt.take(1000), source)
     }
 
-    val runtimePermsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        permTick++
+    val runtimePermissionsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
         phoneState = PhoneStateMonitor.collect(context)
+        pairingPaused = config.pairingPaused
+        settingsStatus = "Permission state refreshed. Review Device access below."
+        if (grants.containsKey(Manifest.permission.RECORD_AUDIO)) {
+            chatNotice = if (grants[Manifest.permission.RECORD_AUDIO] == true) {
+                "Microphone access granted. Tap Mic to speak."
+            } else {
+                "Microphone access was not granted. You can still type your request."
+            }
+        }
         MarcusLogStore.append("Updated runtime permissions")
     }
-    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+
+    val pairingScannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val raw: String? = result.contents
+        if (raw == null) {
+            pendingPairing = null
+            settingsStatus = "No QR was read. No pairing changes were saved."
+        } else {
+            try {
+                val credentials = PairingQr.parse(raw)
+                if (credentials.deviceId != config.deviceId) {
+                    pendingPairing = null
+                    settingsStatus = "This QR is for ${credentials.deviceId}, but this phone is ${config.deviceId}. Copy this phone’s Device ID and generate a fresh QR."
+                } else {
+                    settingsStatus = ""
+                    pendingPairing = credentials
+                }
+            } catch (_: Exception) {
+                pendingPairing = null
+                settingsStatus = "That is not a valid Marcus pairing QR. Use the offline generator and try again; no pairing changes were saved."
+            }
+        }
+    }
+
+    fun launchPairingScanner() {
+        if (busy) return
+        settingsStatus = ""
+        try {
+            pairingScannerLauncher.launch(
+                ScanOptions().apply {
+                    setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    setPrompt("Scan the private Marcus pairing QR")
+                    setBeepEnabled(false)
+                    setBarcodeImageEnabled(false)
+                }
+            )
+        } catch (e: Exception) {
+            settingsStatus = "The QR scanner could not open: ${e.message}. You can still pair manually below."
+        }
+    }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
             if (spoken.isNotEmpty()) {
-                commandText = spoken
+                commandText = spoken.take(1000)
                 MarcusLogStore.append("Voice heard: \"$spoken\"")
                 submitCommand(spoken, "Voice")
             }
@@ -219,6 +212,15 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
     }
 
     fun launchVoice() {
+        if (busy) return
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            chatNotice = "Allow microphone access to use voice input, or keep typing."
+            runtimePermissionsLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+            return
+        }
+        chatNotice = ""
         try {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -227,7 +229,7 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
             }
             voiceLauncher.launch(intent)
         } catch (e: Exception) {
-            statusMessage = "Voice input is unavailable: ${e.message}. Type your request instead."
+            chatNotice = "Voice input is unavailable on this device. Type your request instead."
             MarcusLogStore.append("Voice input unavailable: ${e.message}")
         }
     }
@@ -235,33 +237,57 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
     fun resolveCommand(entry: WorkbenchEntry, approve: Boolean) {
         val commandId = entry.outcome?.commandId.orEmpty()
         if (commandId.isBlank() || busy) return
+        activeEntryId = entry.id
         busy = true
         val action = if (approve) "Approval" else "Cancellation"
-        ExecutionStore.event(entry.id, "$action requested", "Waiting for the authenticated Brain response; no outcome is assumed.")
-        statusMessage = "$action submitted; waiting for confirmation…"
+        ExecutionStore.event(
+            entry.id,
+            "$action requested",
+            "Waiting for the authenticated Brain response; no outcome is assumed."
+        )
         scope.launch {
             try {
                 val client = MarcusApiClient(config)
                 val response = if (approve) client.approveCommand(commandId) else client.cancelCommand(commandId)
                 val outcome = commandActionOutcome(response, operatorProfile, approve)
                 ExecutionStore.replaceOutcome(entry.id, outcome, "$action result")
-                statusMessage = outcome.message
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 MarcusLogStore.append("$action unconfirmed for $commandId: ${e.message}")
-                ExecutionStore.event(entry.id, "$action not confirmed", "Check command history before retrying. The previous receipt is preserved.")
-                statusMessage = "$action could not be confirmed. Check command history before retrying."
+                ExecutionStore.event(
+                    entry.id,
+                    "$action not confirmed",
+                    "Check command history before retrying. The previous receipt is preserved.",
+                    CommandState.ERROR
+                )
             } finally {
+                activeEntryId = null
                 busy = false
             }
         }
     }
 
-    fun saveConnection() {
-        config.brainUrl = brainUrl
-        config.pairingToken = pairingToken
-        configRevision++
+    fun saveConnection(brainUrl: String, pairingToken: String) {
+        if (busy) return
+        val url = brainUrl.trim().trimEnd('/')
+        val token = pairingToken.trim()
+        if (url.isBlank() && token.isBlank()) {
+            config.brainUrl = MarcusConfig.DEFAULT_BRAIN_URL
+            config.pairingToken = ""
+            pairingPaused = config.pairingPaused
+            settingsStatus = "Brain pairing removed. Recognized on-device commands remain available."
+            return
+        }
+        if (url.isBlank() || token.isBlank()) {
+            settingsStatus = "Enter both Brain URL and pairing token, or clear both to remove pairing."
+            return
+        }
+
+        config.brainUrl = url
+        config.pairingToken = token
+        busy = true
+        settingsStatus = "Registering this phone; connection is not confirmed yet."
         scope.launch {
             try {
                 val latest = PhoneStateMonitor.collect(context)
@@ -271,21 +297,23 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
                     PhoneStateMonitor.capabilitiesJson(latest),
                     operatorProfile
                 )
-                configRevision++
-                statusMessage = "Device registered and telemetry accepted. Background bridge start is requested; heartbeat acknowledgement is separate."
-                MarcusLogStore.append("Registered with $brainUrl")
+                pairingPaused = config.pairingPaused
+                settingsStatus = "Device registration accepted. Background bridge start is requested; heartbeat acknowledgement is separate."
+                MarcusLogStore.append("Registered with $url")
                 try {
                     MarcusForegroundService.start(context)
                 } catch (e: Exception) {
                     MarcusLogStore.append("Background bridge start failed after registration: ${e.message}")
-                    statusMessage = "Device registration was accepted, but the background bridge could not be started: ${e.message}"
+                    settingsStatus = "Device registration was accepted, but the background bridge could not be started: ${e.message}"
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                configRevision++
-                statusMessage = "Connection not confirmed: ${e.message}"
+                pairingPaused = config.pairingPaused
+                settingsStatus = "Connection not confirmed: ${e.message}"
                 MarcusLogStore.append("Pair error: ${e.message}")
+            } finally {
+                busy = false
             }
         }
     }
@@ -293,212 +321,106 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
     fun toggleOverlay() {
         if (overlayRunning) {
             FloatingChatHeadService.stop(context)
-            statusMessage = "Floating pill stop requested."
+            settingsStatus = "Floating Marcus stop requested."
             return
         }
         if (!Settings.canDrawOverlays(context)) {
-            statusMessage = "Grant Display over other apps access, then return to enable the pill."
+            settingsStatus = "Grant Display over other apps access, then return to enable floating Marcus."
             runCatching {
-                context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
-            }.onFailure { statusMessage = "Overlay settings are unavailable: ${it.message}" }
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}")
+                    )
+                )
+            }.onFailure { settingsStatus = "Overlay settings are unavailable: ${it.message}" }
             return
         }
         val started = FloatingChatHeadService.start(context)
-        statusMessage = if (started) "Floating pill foreground start requested." else "Floating pill could not be started. Check overlay permission and background restrictions."
-    }
-
-    Column(modifier = Modifier.fillMaxSize().background(HudColors.Carbon)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                MarcusMonogram(size = 36)
-                Column {
-                    Text("Marcus", fontFamily = MarcusFonts.Editorial, fontSize = 25.sp, color = HudColors.Ivory)
-                    Text(if (pagerState.currentPage == 0) "AGENT CONSOLE" else "HEADQUARTERS", fontFamily = MarcusFonts.Mono, fontSize = 8.sp, letterSpacing = 1.1.sp, color = HudColors.Muted)
-                }
-            }
-            Row(
-                modifier = Modifier.background(HudColors.Recessed, RoundedCornerShape(12.dp)).padding(horizontal = 9.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(modifier = Modifier.size(6.dp).background(if (pairingPaused) HudColors.Amber else HudColors.Sage, CircleShape))
-                Text(if (pairingPaused) "ON DEVICE" else "BRAIN CONFIGURED", fontFamily = MarcusFonts.Mono, fontSize = 8.sp, color = if (pairingPaused) HudColors.Amber else HudColors.Sage)
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            listOf("Console", "Headquarters").forEachIndexed { index, label ->
-                Column(
-                    modifier = Modifier.tactileClickable { scope.launch { pagerState.animateScrollToPage(index) } }.padding(horizontal = 14.dp, vertical = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text(label, fontFamily = MarcusFonts.Mono, fontSize = 9.sp, color = if (pagerState.currentPage == index) HudColors.SoftBrass else HudColors.Muted)
-                    Box(modifier = Modifier.width(34.dp).height(2.dp).background(if (pagerState.currentPage == index) HudColors.Champagne else HudColors.Hairline, RoundedCornerShape(2.dp)))
-                }
-            }
-        }
-        HorizontalDivider(color = HudColors.Hairline)
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.weight(1f).fillMaxWidth().graphicsLayer {
-                alpha = bootAlpha
-                translationY = (1f - bootAlpha) * 8.dp.toPx()
-            }
-        ) { page ->
-            if (page == 0) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    item("console") {
-                        AgentConsolePage(
-                            phoneState = phoneState,
-                            operatorProfile = operatorProfile,
-                            brainConfigured = brainConfigured,
-                            pairingPaused = pairingPaused,
-                            modelLabel = modelLabel,
-                            voiceEnabled = voiceFeedback,
-                            commandText = commandText,
-                            onCommandTextChange = { commandText = it },
-                            mode = mode,
-                            onModeChange = { mode = it },
-                            busy = busy,
-                            entries = executionEntries,
-                            statusMessage = statusMessage,
-                            onSubmit = { submitCommand(it) },
-                            onVoice = ::launchVoice,
-                            onOpenCode = { openTool("Skills", it) },
-                            onOpenSetup = { openTool("Setup") },
-                            onOpenAbilities = { openTool("Abilities") },
-                            onApprove = { pendingCommandAction = CommandActionRequest(it, true) },
-                            onCancel = { pendingCommandAction = CommandActionRequest(it, false) },
-                            onReplay = { MarcusVoiceEngine.speak(context, it.message, operatorProfile.language) },
-                            onStopVoice = { MarcusVoiceEngine.stop(context) }
-                        )
-                    }
-                }
-            } else {
-                HeadquartersPage(
-                    config = config,
-                    phoneState = phoneState,
-                    operatorProfile = operatorProfile,
-                    abilityCatalog = abilityCatalog,
-                    brainUrl = brainUrl,
-                    onBrainUrlChange = { brainUrl = it },
-                    pairingToken = pairingToken,
-                    onPairingTokenChange = { pairingToken = it },
-                    brainConfigured = brainConfigured,
-                    pairingPaused = pairingPaused,
-                    modelLabel = modelLabel,
-                    voiceFeedback = voiceFeedback,
-                    onVoiceFeedbackChange = { voiceFeedback = it; config.voiceFeedback = it },
-                    localFirst = localFirst,
-                    onLocalFirstChange = { localFirst = it; config.localFirst = it },
-                    logs = logs,
-                    statusMessage = statusMessage,
-                    overlayRunning = overlayRunning,
-                    overlayPermission = phoneState.overlay,
-                    request = headquartersRequest,
-                    onRequestHandled = { headquartersRequest = null },
-                    onProfileChange = {
-                        operatorProfile = it
-                        profileStore.profile = it
-                        MarcusLogStore.append("Operator profile updated")
-                    },
-                    onSaveConnection = ::saveConnection,
-                    onToggleOverlay = ::toggleOverlay,
-                    onRequestPermissions = { runtimePermsLauncher.launch(it) },
-                    onRunRoutine = { command ->
-                        scope.launch {
-                            pagerState.animateScrollToPage(0)
-                            submitCommand(command, "Routine")
-                        }
-                    },
-                    onUseCommand = { command ->
-                        scope.launch {
-                            pagerState.animateScrollToPage(0)
-                            submitCommand(command, "Ability")
-                        }
-                    },
-                    onStatus = { statusMessage = it }
-                )
-            }
+        settingsStatus = if (started) {
+            "Floating Marcus foreground start requested."
+        } else {
+            "Floating Marcus could not be started. Check overlay permission and background restrictions."
         }
     }
 
-    pendingReview?.let { review ->
-        AlertDialog(
-            onDismissRequest = { if (!busy) pendingReview = null },
-            containerColor = HudColors.Graphite,
-            title = { Text("Review ${review.mode.label} request", fontFamily = MarcusFonts.Editorial, fontSize = 27.sp, color = HudColors.Ivory) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(review.prompt, color = HudColors.Ivory, fontSize = 15.sp, lineHeight = 22.sp)
-                    Text(review.mode.description, color = HudColors.Ash, fontSize = 12.sp, lineHeight = 18.sp)
-                    Text("Confirming releases this request to the existing processor. Sensitive cloud actions can still wait for a separate explicit approval; delivery and real-world effects are never assumed.", color = HudColors.Amber, fontSize = 11.sp, lineHeight = 17.sp)
-                }
+    Box(modifier = Modifier.fillMaxSize().background(HudColors.Carbon)) {
+        MarcusChatScreen(
+            entries = entries,
+            commandText = commandText,
+            onCommandTextChange = {
+                commandText = it.take(1000)
+                chatNotice = ""
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingReview = null
-                    executeRequest(review.prompt, review.mode, review.source, reviewConfirmed = true)
-                }) { Text("Confirm request", color = HudColors.Champagne, fontWeight = FontWeight.SemiBold) }
+            busy = busy,
+            activeEntryId = activeEntryId,
+            pairingPaused = pairingPaused,
+            notice = chatNotice,
+            onSubmit = { submitCommand(it) },
+            onVoice = ::launchVoice,
+            onOpenSettings = {
+                settingsStatus = ""
+                phoneState = PhoneStateMonitor.collect(context)
+                pairingPaused = config.pairingPaused
+                settingsOpen = true
             },
-            dismissButton = { TextButton(onClick = { pendingReview = null }) { Text("Keep editing", color = HudColors.Ash) } }
+            onApprove = { resolveCommand(it, true) },
+            onCancel = { resolveCommand(it, false) },
+            onReplay = { MarcusVoiceEngine.speak(context, it.message, operatorProfile.language) },
+            onStopVoice = { MarcusVoiceEngine.stop(context) },
+            modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding()
         )
-    }
 
-    pendingCommandAction?.let { action ->
-        val outcome = action.entry.outcome
-        AlertDialog(
-            onDismissRequest = { if (!busy) pendingCommandAction = null },
-            containerColor = HudColors.Graphite,
-            title = { Text(if (action.approve) "Approve this command?" else "Cancel this command?", fontFamily = MarcusFonts.Editorial, fontSize = 27.sp, color = HudColors.Ivory) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text(action.entry.prompt, color = HudColors.Ivory, fontSize = 15.sp, lineHeight = 22.sp)
-                    if (outcome?.commandId?.isNotBlank() == true) Text(outcome.commandId, fontFamily = MarcusFonts.Mono, fontSize = 10.sp, color = HudColors.Ash, softWrap = true)
-                    outcome?.actionReceipts?.forEach { receipt ->
-                        Text("${receipt.label} · ${receipt.receiptStatusLabel}", color = HudColors.Ash, fontSize = 12.sp, lineHeight = 17.sp)
-                    }
+        if (settingsOpen) {
+            MarcusSettingsSheet(
+                config = config,
+                phoneState = phoneState,
+                pairingPaused = pairingPaused,
+                overlayRunning = overlayRunning,
+                operatorProfile = operatorProfile,
+                busy = busy,
+                statusMessage = settingsStatus,
+                onDismiss = { settingsOpen = false; pendingPairing = null },
+                onSaveConnection = ::saveConnection,
+                onScanPairingQr = ::launchPairingScanner,
+                onProfileChange = {
+                    profileStore.profile = it
+                    operatorProfile = profileStore.profile
+                    settingsStatus = "Profile saved on this phone."
+                },
+                onVoiceFeedbackChange = { config.voiceFeedback = it },
+                onLocalFirstChange = { config.localFirst = it },
+                onToggleOverlay = ::toggleOverlay,
+                onRequestPermissions = { runtimePermissionsLauncher.launch(it) },
+                onStatus = { settingsStatus = it },
+                onStopVoice = { MarcusVoiceEngine.stop(context) }
+            )
+        }
+
+        pendingPairing?.let { credentials ->
+            AlertDialog(
+                onDismissRequest = { if (!busy) pendingPairing = null },
+                title = { Text("Confirm phone pairing") },
+                text = {
                     Text(
-                        if (action.approve) "Approval releases the reviewed actions. A queued response is not proof that Android executed them."
-                        else "Cancellation is accepted only for a command still awaiting approval or queued. An executing or completed command cannot be rewritten by this dialog.",
-                        color = HudColors.Amber,
-                        fontSize = 11.sp,
-                        lineHeight = 17.sp
+                        "Brain URL\n${credentials.brainUrl}\n\nDevice ID\n${credentials.deviceId}\n\n" +
+                            "Only continue if you generated this QR for this phone. Saving replaces the stored Brain URL and token, then requests authenticated registration; acceptance is reported separately."
                     )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingPairing = null
+                            saveConnection(credentials.brainUrl, credentials.token)
+                        },
+                        enabled = !busy
+                    ) { Text("Save & connect") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingPairing = null }, enabled = !busy) { Text("Cancel") }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingCommandAction = null
-                    resolveCommand(action.entry, action.approve)
-                }, enabled = !busy) { Text(if (action.approve) "Approve & run" else "Cancel command", color = if (action.approve) HudColors.Champagne else HudColors.Oxide) }
-            },
-            dismissButton = { TextButton(onClick = { pendingCommandAction = null }, enabled = !busy) { Text("Back", color = HudColors.Ash) } }
-        )
-    }
-}
-
-private fun modelStatusLabel(response: JSONObject): String {
-    val config = response.optJSONObject("config") ?: return "Status unavailable"
-    if (!config.optBoolean("enabled", false)) return "Not configured"
-    val route = config.optJSONObject("models")?.optJSONObject("smart")
-        ?: return "Smart route not reported"
-    if (!route.has("configured")) return "Route configuration not reported"
-    if (!route.optBoolean("configured", false)) return "Smart route not configured"
-    val provider = route.optString("provider", "").orEmpty()
-    val model = route.optString("model", "").orEmpty()
-    return when {
-        provider.isNotBlank() && model.isNotBlank() -> "$provider · $model · configured"
-        model.isNotBlank() -> "$model · configured"
-        else -> "Smart route configured"
+            )
+        }
     }
 }
 
