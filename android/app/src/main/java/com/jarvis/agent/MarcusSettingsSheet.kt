@@ -138,7 +138,7 @@ fun MarcusSettingsSheet(
                         enabled = !busy && config.pairingToken.isNotBlank()
                     )
                     Text(
-                        "Save the private JSON, set its full content as Vercel JARVIS_DEVICE_TOKENS, then redeploy.",
+                        "Save the private JSON, merge this phone’s entry into Vercel JARVIS_DEVICE_TOKENS (keep other phones), then redeploy.",
                         color = HudColors.Muted,
                         fontSize = 10.sp,
                         lineHeight = 15.sp

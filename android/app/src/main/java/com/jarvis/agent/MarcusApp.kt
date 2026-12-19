@@ -167,7 +167,7 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
                             output.flush()
                         }
                     }
-                    settingsStatus = "Private JSON saved. Set its content as JARVIS_DEVICE_TOKENS in Vercel, redeploy, then tap Pair now."
+                    settingsStatus = "Private JSON saved. Merge this phone’s entry into Vercel JARVIS_DEVICE_TOKENS, keep other phones, redeploy, then tap Pair now."
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
