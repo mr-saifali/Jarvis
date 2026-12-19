@@ -12,8 +12,7 @@ import { verifyActions, verificationSummary } from "./agent/verify.mjs";
 import { remember } from "./memory/index.mjs";
 import { llmConfig } from "./llm/index.mjs";
 import { handleDirectMarcusRequest, stripWakeWord } from "./marcus-request.mjs";
-
-const CLOUD_ONLY_TYPES = new Set(["summarize_notifications", "save_to_vault"]);
+import { normalizeVaultDestination, vaultReceipt } from "./vault-destination.mjs";
 
 export async function resolveTargetDevice(store, requestedDeviceId) {
   const devices = await store.listDevices();
@@ -28,7 +27,30 @@ export async function resolveTargetDevice(store, requestedDeviceId) {
 }
 
 export async function executeActionsForDevice(store, device, actions) {
-  const telemetry = { ...(device?.telemetry || {}) };
+  if (!device) {
+    const blockedActions = (Array.isArray(actions) ? actions : []).map((action) => ({
+      ...action,
+      status: "blocked",
+      receiptSource: "brain",
+      detail: "No target device was resolved. Nothing was queued or executed."
+    }));
+    await store.addLog("warn", "brain", "Execution blocked: no target device was resolved.");
+    return {
+      actions: blockedActions,
+      verification: { checks: [], verified: 0, failed: 0, unverifiable: blockedActions.length, ok: false, reason: "no_device" },
+      status: "failed",
+      result_message: "No target device was resolved. Nothing was queued or executed."
+    };
+  }
+  if (!Array.isArray(actions) || actions.length === 0) {
+    return {
+      actions: [],
+      verification: { checks: [], verified: 0, failed: 0, unverifiable: 0, ok: false, reason: "empty" },
+      status: "failed",
+      result_message: "No executable actions were returned. Nothing was queued or changed."
+    };
+  }
+  const telemetry = { ...(device.telemetry || {}) };
   const screenMessages = Array.isArray(telemetry.screenMessages)
     ? [...telemetry.screenMessages]
     : [];
@@ -50,15 +72,22 @@ export async function executeActionsForDevice(store, device, actions) {
           ? unread
               .map((n) => `• [${n.app}] ${n.sender || "System"}: ${n.text || ""}`)
               .join("\n")
-          : "No unread notifications right now. All quiet across WhatsApp, Gmail, and system channels.";
+          : "No unread notifications are present in the Brain store for this device. Other apps and channels were not checked.";
       stepResults.push({ ...action, status: "done", detail: `Summarized ${unread.length} unread notification(s)` });
       await store.addLog("info", "cloud", `Summarized ${unread.length} unread notifications.`);
       continue;
     }
 
     if (action.type === "save_to_vault") {
-      const destination = action.destination || "Notion";
+      const receipt = vaultReceipt(action.destination);
+      const destination = normalizeVaultDestination(action.destination);
       const title = action.title || "Marcus Cloud Note";
+      if (!receipt.ok) {
+        blockedCount += 1;
+        stepResults.push({ ...action, status: receipt.status, detail: receipt.detail });
+        await store.addLog("warn", "vault", receipt.detail);
+        continue;
+      }
       const content =
         summaryBuffer ||
         action.content ||
@@ -69,8 +98,8 @@ export async function executeActionsForDevice(store, device, actions) {
         title,
         content
       });
-      stepResults.push({ ...action, status: "done", detail: `Saved to ${destination}` });
-      await store.addLog("info", "vault", `Saved "${title}" to ${destination} vault.`);
+      stepResults.push({ ...action, status: receipt.status, detail: receipt.detail });
+      await store.addLog("info", "vault", `Saved "${title}" to Brain vault (${destination}); no external delivery performed.`);
       continue;
     }
 
@@ -166,7 +195,14 @@ export async function executeActionsForDevice(store, device, actions) {
         case "open_notifications":
           break;
         default:
-          break;
+          blockedCount += 1;
+          stepResults.push({
+            ...action,
+            status: "blocked",
+            detail: `Unsupported simulator action: ${action.type || "unknown"}. Nothing was executed.`
+          });
+          await store.addLog("warn", "simulator", `Blocked unsupported action: ${action.type || "unknown"}`);
+          continue;
       }
 
       stepResults.push({ ...action, status: "done" });
@@ -187,28 +223,28 @@ export async function executeActionsForDevice(store, device, actions) {
     });
   }
 
-  const allCloudOnly = actions.length > 0 && actions.every((a) => CLOUD_ONLY_TYPES.has(a.type));
-  const isRealDeviceWithDeviceSteps = device && device.type !== "simulator" && !allCloudOnly;
-
   // Verify: simulator par asar telemetry par dikhta hai; real device par action
   // queue rehta hai, wahan verify possible nahi (device ack baad me aayega).
   const verification = device && device.type === "simulator"
     ? verifyActions({ telemetry }, actions)
     : { checks: [], verified: 0, failed: 0, unverifiable: (actions || []).length, ok: null, reason: "queued" };
+  const queuedCount = stepResults.filter((action) => action.status === "queued").length;
+  const status = blockedCount > 0 && queuedCount === 0
+    ? "failed"
+    : queuedCount > 0
+      ? "queued"
+      : "completed";
+  const resultMessage = queuedCount > 0
+    ? `Queued ${queuedCount} step(s) for ${device?.name || "Android device"}${blockedCount > 0 ? `; ${blockedCount} step(s) blocked. Inspect action receipts; the queue is not completion.` : ". Execution is not confirmed until the device acknowledges it."}`
+    : blockedCount > 0
+      ? `Failed: ${blockedCount} of ${actions.length} step(s) blocked. Inspect action receipts; no success is assumed for blocked work.`
+      : `Completed ${actions.length} step(s)${verification.checks.length ? ` · ${verificationSummary(verification)}` : ""}`;
 
   return {
-    actions: stepResults,
+    actions: stepResults.map((action) => ({ ...action, receiptSource: "brain" })),
     verification,
-    status: isRealDeviceWithDeviceSteps
-      ? "queued"
-      : blockedCount > 0 && (blockedCount === actions.length || actions.some(a=>a.stopOnFailure))
-        ? "failed"
-        : "completed",
-    result_message: isRealDeviceWithDeviceSteps
-      ? `Queued ${actions.length} step(s) for ${device.name}`
-      : blockedCount > 0
-        ? `Completed with ${blockedCount} UI step(s) blocked by lock screen`
-        : `Completed ${actions.length} step(s)${verification.checks.length ? ` · ${verificationSummary(verification)}` : ""}`
+    status,
+    result_message: resultMessage
   };
 }
 
@@ -429,7 +465,7 @@ export async function approveCommand(store, commandId) {
     status: exec.status,
     result_message: exec.result_message
   });
-  await store.addLog("info", "safety", `Approved & executed command ${commandId}`);
+  await store.addLog("info", "safety", `Approval recorded for command ${commandId}; resulting status: ${updated?.status || "not reported"}`);
   return updated;
 }
 

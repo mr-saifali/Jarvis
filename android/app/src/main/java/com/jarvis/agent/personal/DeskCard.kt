@@ -1,4 +1,5 @@
 package com.jarvis.agent.personal
+import com.jarvis.agent.MarcusFonts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,7 +42,7 @@ internal fun DeskCard() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(8.dp, RoundedCornerShape(18.dp))
+
             .clip(RoundedCornerShape(18.dp))
             .background(Graphite)
             .border(1.dp, Hairline, RoundedCornerShape(18.dp))
@@ -51,7 +52,7 @@ internal fun DeskCard() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "LOCAL VAULT // PRIVATE",
-                fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp,
+                fontFamily = MarcusFonts.Mono, fontSize = 10.sp, letterSpacing = 1.5.sp,
                 color = SoftBrass,
                 modifier = Modifier.background(SoftBrass.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -63,9 +64,9 @@ internal fun DeskCard() {
         Button(
             enabled = !busy,
             onClick = { open = !open; input = ""; output = "" },
-            modifier = Modifier.shadow(8.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)),
+            modifier = Modifier.clip(RoundedCornerShape(16.dp)),
             colors = ButtonDefaults.buttonColors(containerColor = Champagne, contentColor = Carbon),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(16.dp),
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
         ) {
             Text(if (open) "HIDE DESK" else "LAUNCH DESK →", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.5.sp)
@@ -74,12 +75,12 @@ internal fun DeskCard() {
         if (open) {
             Text(
                 "Save: yaad rakho: bike B2\nRecall: find bike\nPriority task: task! 15: pay bill\nNormal task: task 10: revise notes\nPlan: mere paas 25 min hain\nManage: list · done #2 · forget #1",
-                fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Ash,
+                fontFamily = MarcusFonts.Mono, fontSize = 11.sp, color = Ash,
                 modifier = Modifier.background(Carbon.copy(alpha = 0.5f), RoundedCornerShape(8.dp)).padding(10.dp)
             )
             OutlinedTextField(
                 value = input, onValueChange = { input = it.take(550) }, singleLine = true, enabled = !busy,
-                label = { Text("Private command", color = Ash, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                label = { Text("Private command", color = Ash, fontSize = 11.sp, fontFamily = MarcusFonts.Mono) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Champagne, unfocusedBorderColor = Hairline,
@@ -97,11 +98,11 @@ internal fun DeskCard() {
                         finally { busy = false }
                     }
                 },
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)),
                 colors = ButtonDefaults.buttonColors(containerColor = Champagne, contentColor = Carbon),
-                shape = RoundedCornerShape(24.dp)
+                shape = RoundedCornerShape(16.dp)
             ) { Text(if (busy) "RUNNING…" else "RUN LOCALLY", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
-            if (output.isNotEmpty()) Text(output, fontSize = 12.sp, color = Ivory, fontFamily = FontFamily.Monospace)
+            if (output.isNotEmpty()) Text(output, fontSize = 12.sp, color = Ivory, fontFamily = MarcusFonts.Mono)
         }
     }
 }

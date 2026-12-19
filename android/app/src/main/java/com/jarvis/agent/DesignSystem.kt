@@ -207,13 +207,6 @@ fun MarcusMonogram(size: Int = 42, onTap: (() -> Unit)? = null) {
             fontSize = (size * 0.58f).sp,
             color = HudColors.SoftBrass
         )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding((size * 0.12f).dp)
-                .size((size * 0.10f).dp)
-                .background(HudColors.Sage, CircleShape)
-        )
     }
 }
 

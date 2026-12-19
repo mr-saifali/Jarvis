@@ -1,4 +1,5 @@
 package com.jarvis.agent.personal
+import com.jarvis.agent.MarcusFonts
 
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -76,7 +77,7 @@ internal fun WriterCard() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(8.dp, RoundedCornerShape(18.dp))
+
             .clip(RoundedCornerShape(18.dp))
             .background(Graphite)
             .border(1.dp, Hairline, RoundedCornerShape(18.dp))
@@ -84,8 +85,8 @@ internal fun WriterCard() {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            "DRAFTER // AI",
-            fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp,
+            "LOCAL DRAFTING",
+            fontFamily = MarcusFonts.Mono, fontSize = 10.sp, letterSpacing = 1.5.sp,
             color = Champagne,
             modifier = Modifier.background(Champagne.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
                 .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -94,9 +95,9 @@ internal fun WriterCard() {
 
         Button(
             onClick = { open = !open },
-            modifier = Modifier.shadow(8.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)),
+            modifier = Modifier.clip(RoundedCornerShape(16.dp)),
             colors = ButtonDefaults.buttonColors(containerColor = Champagne, contentColor = Carbon),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(16.dp),
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
         ) {
             Text(if (open) "HIDE EDITOR" else "WRITE A DRAFT ✦", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.5.sp)
@@ -105,7 +106,7 @@ internal fun WriterCard() {
         if (open) {
             OutlinedTextField(
                 title, { title = it.take(100) },
-                label = { Text("Title (optional)", color = Ash, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                label = { Text("Title (optional)", color = Ash, fontSize = 11.sp, fontFamily = MarcusFonts.Mono) },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Champagne, unfocusedBorderColor = Hairline,
@@ -114,7 +115,7 @@ internal fun WriterCard() {
             )
             OutlinedTextField(
                 body, { body = it.take(12000) },
-                label = { Text("Your note or message", color = Ash, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                label = { Text("Your note or message", color = Ash, fontSize = 11.sp, fontFamily = MarcusFonts.Mono) },
                 minLines = 3, modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Champagne, unfocusedBorderColor = Hairline,
@@ -132,7 +133,7 @@ internal fun WriterCard() {
                 TextButton(enabled = body.isNotBlank(), onClick = { share("com.whatsapp") }) { Text("WhatsApp", color = Champagne, fontSize = 12.sp) }
                 TextButton(enabled = body.isNotBlank(), onClick = { share("org.telegram.messenger") }) { Text("Telegram", color = Champagne, fontSize = 12.sp) }
             }
-            if (status.isNotEmpty()) Text(status, fontSize = 12.sp, color = Ash, fontFamily = FontFamily.Monospace)
+            if (status.isNotEmpty()) Text(status, fontSize = 12.sp, color = Ash, fontFamily = MarcusFonts.Mono)
         }
     }
 }

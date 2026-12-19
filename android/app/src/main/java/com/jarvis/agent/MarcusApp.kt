@@ -129,7 +129,21 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
 
     val brainConfigured = config.brainUrl.isNotBlank() && config.pairingToken.isNotBlank()
     val pairingPaused = config.pairingPaused
-    val modelLabel = if (brainConfigured) "Brain default · not reported" else "Setup needed"
+    var modelLabel by remember { mutableStateOf(if (brainConfigured) "Checking model status…" else "Setup needed") }
+    LaunchedEffect(configRevision, brainConfigured) {
+        if (!brainConfigured) {
+            modelLabel = "Setup needed"
+        } else {
+            modelLabel = "Checking model status…"
+            try {
+                modelLabel = modelStatusLabel(MarcusApiClient(config).modelStatus())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                modelLabel = if (config.pairingPaused) "Pairing needed" else "Status unavailable"
+            }
+        }
+    }
 
     fun executeRequest(prompt: String, requestMode: AutonomyMode, source: String, reviewConfirmed: Boolean = false) {
         if (busy) return
@@ -450,7 +464,7 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
                     Text(action.entry.prompt, color = HudColors.Ivory, fontSize = 15.sp, lineHeight = 22.sp)
                     if (outcome?.commandId?.isNotBlank() == true) Text(outcome.commandId, fontFamily = MarcusFonts.Mono, fontSize = 10.sp, color = HudColors.Ash, softWrap = true)
                     outcome?.actionReceipts?.forEach { receipt ->
-                        Text("${receipt.label} · ${receipt.status}", color = HudColors.Ash, fontSize = 12.sp)
+                        Text("${receipt.label} · ${receipt.receiptStatusLabel}", color = HudColors.Ash, fontSize = 12.sp, lineHeight = 17.sp)
                     }
                     Text(
                         if (action.approve) "Approval releases the reviewed actions. A queued response is not proof that Android executed them."
@@ -469,6 +483,22 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
             },
             dismissButton = { TextButton(onClick = { pendingCommandAction = null }, enabled = !busy) { Text("Back", color = HudColors.Ash) } }
         )
+    }
+}
+
+private fun modelStatusLabel(response: JSONObject): String {
+    val config = response.optJSONObject("config") ?: return "Status unavailable"
+    if (!config.optBoolean("enabled", false)) return "Not configured"
+    val route = config.optJSONObject("models")?.optJSONObject("smart")
+        ?: return "Smart route not reported"
+    if (!route.has("configured")) return "Route configuration not reported"
+    if (!route.optBoolean("configured", false)) return "Smart route not configured"
+    val provider = route.optString("provider", "").orEmpty()
+    val model = route.optString("model", "").orEmpty()
+    return when {
+        provider.isNotBlank() && model.isNotBlank() -> "$provider · $model · configured"
+        model.isNotBlank() -> "$model · configured"
+        else -> "Smart route configured"
     }
 }
 
@@ -507,6 +537,7 @@ private fun actionReceipts(json: JSONArray): List<CommandActionReceipt> = (0 unt
         label = action.optString("label", action.optString("type", "Action")),
         type = action.optString("type", ""),
         status = action.optString("status", "not reported"),
-        detail = action.optString("detail", action.optString("result_message", ""))
+        detail = action.optString("detail", action.optString("result_message", "")),
+        source = action.optString("receiptSource", "")
     )
 }

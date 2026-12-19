@@ -23,7 +23,7 @@ internal suspend fun runMission(mission: PhoneMission, progress: (Int, String) -
             for (later in i + 1 until mission.steps.size) progress(later, "Skipped")
             return false
         }
-        progress(i, "Dispatched")
+        progress(i, "Accepted")
     }
     return true
 }

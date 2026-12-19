@@ -120,8 +120,9 @@ class MarcusForegroundService : Service() {
                     for (cmd in commands) {
                         MarcusLogStore.append("Executing: ${cmd.prompt}")
                         val (status, resultActions) = executor.executeActions(cmd.actions, config.voiceFeedback)
-                        MarcusLogStore.append("Ack ${cmd.id}: ${cmd.ackMessage}")
-                        client.ackCommand(cmd.id, status, cmd.ackMessage, resultActions)
+                        val receipt = androidReceiptMessage(status, resultActions)
+                        MarcusLogStore.append("Ack ${cmd.id}: $receipt")
+                        client.ackCommand(cmd.id, status, receipt, resultActions)
                     }
                 } catch (_: com.jarvis.agent.data.PairingRequired) {
                     status("Pairing required. Open Setup and tap Save & Connect.")

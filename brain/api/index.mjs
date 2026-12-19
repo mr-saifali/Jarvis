@@ -322,7 +322,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && bearerToken === process.env.CRON_SECRET;
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/memory", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/memory", "/api/models/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
       const identityCommandAction = /^\/api\/commands\/[^/]+\/(approve|cancel)$/.test(pathname);
       const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction;
       if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityRouteAllowed)) return denied();
@@ -607,10 +607,19 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         const prior = await store.getCommand(commandId);
         if (!prior || prior.device_id !== identity) return denied();
         if (!["completed", "failed"].includes(body.status)) return sendJson(res, 400, {error:"Invalid result"});
+        const resultMessage = String(body.resultMessage || "").trim();
+        if (!resultMessage) return sendJson(res, 400, {error:"A factual Android result message is required"});
+        const receiptActions = Array.isArray(body.actions) ? body.actions : [];
+        const inconsistentCompletion = body.status === "completed" && receiptActions.some((action) =>
+          !["done", "completed"].includes(action?.status)
+        );
+        if (inconsistentCompletion) {
+          return sendJson(res, 400, {error:"Completed acknowledgement conflicts with Android action receipts"});
+        }
         if (prior.status === body.status) return sendJson(res, 200, {ok:true});
         const updated = await store.updateCommand(commandId, {
-          status: body.status || "completed",
-          result_message: body.resultMessage || "Executed on Android device",
+          status: body.status,
+          result_message: resultMessage,
           ...(Array.isArray(body.actions) ? { actions: body.actions } : {})
         }, "executing");
         if (!updated) return sendJson(res, 409, {error:"Not executing"});
@@ -721,6 +730,28 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       }
 
       // ---------------- Marcus X: models / budget / traces ----------------
+      // Device-safe model routes only. Never serialize provider configuration or API keys here.
+      if (method === "GET" && pathname === "/api/models/status") {
+        const cfg = llmConfig();
+        // Whitelist route fields: model overrides must never become a credential leak.
+        // "configured" means a provider credential exists; it is not a reachability probe.
+        const models = Object.fromEntries(Object.entries(cfg.models || {}).map(([tier, value]) => {
+          const route = value && typeof value === "object" ? value : {};
+          const provider = typeof route.provider === "string" ? route.provider : "";
+          const model = typeof value === "string"
+            ? value
+            : typeof route.model === "string" ? route.model : "";
+          return [tier, {
+            provider: provider || null,
+            model: model || null,
+            configured: Boolean(provider && model && cfg.providers?.[provider]?.apiKey)
+          }];
+        }));
+        return sendJson(res, 200, {
+          ok: true,
+          config: { enabled: cfg.enabled === true, models }
+        });
+      }
       if (method === "GET" && pathname === "/api/models") {
         const cfg = llmConfig();
         const budget = await budgetStatus(store, cfg, new Date());

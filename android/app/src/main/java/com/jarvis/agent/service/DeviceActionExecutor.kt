@@ -14,8 +14,6 @@ import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.AlarmClock
@@ -49,18 +47,35 @@ class DeviceActionExecutor(private val context: Context) {
         val resultActions = JSONArray()
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         var blocked = 0
+        var brainIncomplete = 0
         var executed = 0
         var lastLabel = ""
         var spokeExplicitly = false
 
         for (i in 0 until actions.length()) {
-            val action = JSONObject(actions.getJSONObject(i).toString())
+            val original = actions.optJSONObject(i)
+            if (original == null) {
+                blocked++
+                resultActions.put(
+                    JSONObject()
+                        .put("type", "unknown")
+                        .put("label", "Malformed action ${i + 1}")
+                        .put("status", "failed")
+                        .put("receiptSource", "android")
+                        .put("detail", "The action was not a JSON object; nothing was executed.")
+                )
+                continue
+            }
+            val action = JSONObject(original.toString())
             val type = action.optString("type", "")
             val requiresUnlock = action.optBoolean("requiresUnlock", false)
 
-            // Brain-completed cloud steps are included in mixed command payloads. Preserve
-            // their result instead of executing or acknowledging them a second time.
-            if (action.optString("status", "") == "done") {
+            // Terminal Brain receipts in mixed payloads are history, not new Android work.
+            // In particular, never retry a cloud step that the Brain already blocked.
+            val priorStatus = action.optString("status", "")
+            if (priorStatus in setOf("done", "completed", "blocked", "failed", "skipped", "cancelled")) {
+                action.put("receiptSource", "brain")
+                if (priorStatus !in setOf("done", "completed")) brainIncomplete++
                 resultActions.put(action)
                 continue
             }
@@ -69,17 +84,23 @@ class DeviceActionExecutor(private val context: Context) {
             if (type in APPROVAL_REQUIRED_TYPES && !action.optBoolean("approved", false)) {
                 blocked++
                 action.put("status", "blocked")
+                action.put("receiptSource", "android")
                 action.put("detail", "Explicit approval required — action was not executed")
                 resultActions.put(action)
                 continue
             }
-            if (blocked > 0 && action.optBoolean("stopOnFailure")) {
-                resultActions.put(action.put("status", "skipped").put("detail", "Earlier workflow step failed"))
+            if ((blocked > 0 || brainIncomplete > 0) && action.optBoolean("stopOnFailure")) {
+                resultActions.put(
+                    action.put("status", "skipped")
+                        .put("receiptSource", "android")
+                        .put("detail", "Earlier workflow step failed")
+                )
                 continue
             }
             if (keyguard.isKeyguardLocked && requiresUnlock) {
                 blocked++
                 action.put("status", "blocked")
+                action.put("receiptSource", "android")
                 action.put("detail", "Device locked — UI action paused")
                 resultActions.put(action)
                 continue
@@ -87,6 +108,17 @@ class DeviceActionExecutor(private val context: Context) {
 
             val ok = executeSingle(type, action)
             action.put("status", if (ok) "done" else "failed")
+            action.put("receiptSource", "android")
+            if (action.optString("detail", "").isBlank()) {
+                action.put(
+                    "detail",
+                    if (ok) {
+                        "Android accepted this action; real-world and external effects are not independently verified."
+                    } else {
+                        "Android rejected the action or could not confirm it; no success is assumed."
+                    }
+                )
+            }
             if (ok) {
                 executed++
                 lastLabel = action.optString("label", type)
@@ -98,11 +130,15 @@ class DeviceActionExecutor(private val context: Context) {
         }
 
         val config = MarcusConfig(context)
-        val status = if (actions.length() == 0 || blocked > 0) "failed" else "completed"
+        val status = if (actions.length() == 0 || blocked > 0 || brainIncomplete > 0) "failed" else "completed"
         if (!silent && status == "completed" && (speakResult || config.voiceFeedback) && !spokeExplicitly && executed > 0 && lastLabel.isNotBlank()) {
             val operator = OperatorProfileStore(context).profile
             withContext(Dispatchers.Main) {
-                MarcusVoiceEngine.speak(context, "Done, ${operator.name}. $lastLabel", operator.language)
+                MarcusVoiceEngine.speak(
+                    context,
+                    "Android accepted, ${operator.name}. $lastLabel. Check the affected app for the final effect.",
+                    operator.language
+                )
             }
         }
 
@@ -142,7 +178,7 @@ class DeviceActionExecutor(private val context: Context) {
                     MarcusLogStore.append("Battery saver toggle is restricted; open Battery settings instead")
                     false
                 }
-                "set_brightness" -> setBrightness(action.optInt("level", 50))
+                "set_brightness" -> setBrightness(action.optInt("level", 50), action)
                 "set_flashlight" -> setFlashlight(action.optBoolean("enabled", true))
                 "set_volume" -> setVolume(
                     action.optInt("level", 60),
@@ -223,7 +259,7 @@ class DeviceActionExecutor(private val context: Context) {
         if (launchIntent != null) {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(launchIntent)
-            MarcusLogStore.append("Opened $appName")
+            MarcusLogStore.append("Open intent accepted for $appName; visible launch was not independently verified")
             return true
         }
         MarcusLogStore.append("App not found: $appName")
@@ -239,7 +275,7 @@ class DeviceActionExecutor(private val context: Context) {
         } ?: cm.cameraIdList.firstOrNull() ?: return false
 
         cm.setTorchMode(cameraId, enabled)
-        MarcusLogStore.append("Flashlight ${if (enabled) "ON" else "OFF"}")
+        MarcusLogStore.append("Torch mode request accepted for ${if (enabled) "ON" else "OFF"}; light output was not independently verified")
         return true
     }
 
@@ -251,25 +287,25 @@ class DeviceActionExecutor(private val context: Context) {
                 if (am.isVolumeFixed.not()) {
                     try { am.ringerMode = AudioManager.RINGER_MODE_SILENT } catch (_: Exception) {}
                 }
-                MarcusLogStore.append("Audio muted")
+                MarcusLogStore.append("Mute request accepted; the resulting audio state was not independently verified")
                 return true
             }
             "vibrate" -> {
                 try { am.ringerMode = AudioManager.RINGER_MODE_VIBRATE } catch (_: Exception) {}
-                MarcusLogStore.append("Ringer set to vibrate")
+                MarcusLogStore.append("Vibrate request accepted; the resulting ringer state was not independently verified")
                 return true
             }
             "unmute", "normal" -> {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
                 try { am.ringerMode = AudioManager.RINGER_MODE_NORMAL } catch (_: Exception) {}
-                MarcusLogStore.append("Audio unmuted")
+                MarcusLogStore.append("Unmute request accepted; the resulting audio state was not independently verified")
                 return true
             }
             else -> {
                 val maxMusic = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 val targetMusic = ((percent.coerceIn(0, 100) / 100.0) * maxMusic).toInt().coerceIn(0, maxMusic)
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, targetMusic, 0)
-                MarcusLogStore.append("Media volume set to $percent%")
+                MarcusLogStore.append("Media volume write requested for $percent%; the resulting stream level was not independently verified")
                 return true
             }
         }
@@ -286,7 +322,7 @@ class DeviceActionExecutor(private val context: Context) {
         }
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-        MarcusLogStore.append("Media control: $command")
+        MarcusLogStore.append("Media key dispatched: $command; target-app playback state was not independently verified")
         return true
     }
 
@@ -309,7 +345,7 @@ class DeviceActionExecutor(private val context: Context) {
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
         val ringtone = RingtoneManager.getRingtone(context, uri)
         ringtone?.play()
-        MarcusLogStore.append("Ringing phone for 4 seconds")
+        MarcusLogStore.append("Ring request ran for 4 seconds; audible output was not independently verified")
         delay(4000)
         ringtone?.stop()
         return true
@@ -322,16 +358,29 @@ class DeviceActionExecutor(private val context: Context) {
             if (enabled) NotificationManager.INTERRUPTION_FILTER_PRIORITY
             else NotificationManager.INTERRUPTION_FILTER_ALL
         )
-        MarcusLogStore.append("DND set to $enabled")
+        MarcusLogStore.append("DND change request accepted for $enabled; the resulting filter was not independently verified")
         return true
     }
 
-    private fun setBrightness(percent: Int): Boolean {
+    private fun setBrightness(percent: Int, action: JSONObject): Boolean {
         if (!Settings.System.canWrite(context)) return false
         val value = ((percent.coerceIn(5, 100) / 100.0) * 255).toInt().coerceIn(10, 255)
-        Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-        Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, value)
-        MarcusLogStore.append("Brightness set to $percent%")
+        val modeWritten = Settings.System.putInt(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS_MODE,
+            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+        )
+        val brightnessWritten = Settings.System.putInt(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS,
+            value
+        )
+        if (!modeWritten || !brightnessWritten) {
+            action.put("detail", "Android did not confirm both brightness writes (mode=$modeWritten, value=$brightnessWritten). Inspect the current setting; a partial change is possible.")
+            MarcusLogStore.append("Brightness write was not fully confirmed: mode=$modeWritten value=$brightnessWritten")
+            return false
+        }
+        MarcusLogStore.append("Both brightness write calls returned success; the visible level was not independently verified")
         return true
     }
 
@@ -347,7 +396,7 @@ class DeviceActionExecutor(private val context: Context) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        MarcusLogStore.append("Set alarm for $time")
+        MarcusLogStore.append("Alarm intent accepted for $time; the clock app's final state was not independently verified")
         return true
     }
 
@@ -359,7 +408,7 @@ class DeviceActionExecutor(private val context: Context) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        MarcusLogStore.append("Set timer for ${seconds}s")
+        MarcusLogStore.append("Timer intent accepted for ${seconds}s; the clock app's final state was not independently verified")
         return true
     }
 
@@ -374,17 +423,17 @@ class DeviceActionExecutor(private val context: Context) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        MarcusLogStore.append("Opened URI: $url")
+        MarcusLogStore.append("View intent accepted for $url; the target page or app was not independently verified")
         return true
     }
 
-    private fun copyClipboard(text: String): Boolean {
+    private suspend fun copyClipboard(text: String): Boolean {
         if (text.isBlank()) return false
-        Handler(Looper.getMainLooper()).post {
+        withContext(Dispatchers.Main) {
             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cb.setPrimaryClip(ClipData.newPlainText("Marcus", text))
         }
-        MarcusLogStore.append("Copied to clipboard")
+        MarcusLogStore.append("Clipboard write call completed; the pasted result was not independently verified")
         return true
     }
 
@@ -397,7 +446,7 @@ class DeviceActionExecutor(private val context: Context) {
         }
         val smsManager = context.getSystemService(SmsManager::class.java)
         smsManager.sendTextMessage(recipient, null, message, null, null)
-        MarcusLogStore.append("Sent SMS to $recipient")
+        MarcusLogStore.append("SMS send request submitted to Android for $recipient; carrier delivery was not confirmed")
         return true
     }
 
@@ -412,7 +461,7 @@ class DeviceActionExecutor(private val context: Context) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        MarcusLogStore.append("Calling $recipient")
+        MarcusLogStore.append("Call intent accepted for $recipient; call connection was not confirmed")
         return true
     }
 

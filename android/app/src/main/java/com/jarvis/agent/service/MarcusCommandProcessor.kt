@@ -8,6 +8,7 @@ import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfile
 import com.jarvis.agent.data.OperatorProfileStore
 import com.jarvis.agent.data.PairingRequired
+import com.jarvis.agent.data.verificationSummary
 import com.jarvis.agent.persona.MarcusPersonaEngine
 import com.jarvis.agent.persona.PersonaContext
 import com.jarvis.agent.personal.LocalAction
@@ -35,8 +36,30 @@ data class CommandActionReceipt(
     val label: String,
     val type: String,
     val status: String,
-    val detail: String = ""
-)
+    val detail: String = "",
+    val source: String = ""
+) {
+    val receiptStatusLabel: String
+        get() {
+            val normalized = status.trim().lowercase()
+            return when (normalized) {
+                "done", "completed" -> when (source) {
+                    "android" -> "ANDROID ACCEPTED · NOT INDEPENDENTLY VERIFIED"
+                    "brain" -> "BRAIN REPORTED DONE"
+                    else -> "DONE · SOURCE NOT REPORTED"
+                }
+                "queued" -> "QUEUED · EXECUTION NOT CONFIRMED"
+                "awaiting_approval" -> "AWAITING APPROVAL · NOT EXECUTED"
+                "approving" -> "APPROVAL IN PROGRESS"
+                "executing" -> "EXECUTING REPORTED · EFFECTS NOT VERIFIED"
+                "blocked" -> "BLOCKED · NOT EXECUTED"
+                "failed", "error" -> "FAILED · INSPECT RECEIPT"
+                "skipped" -> "SKIPPED · NOT EXECUTED"
+                "cancelled" -> "CANCELLED · NOT EXECUTED"
+                else -> "${normalized.ifBlank { "not reported" }.uppercase()} · SOURCE NOT REPORTED"
+            }
+        }
+}
 
 data class CommandOutcome(
     val message: String,
@@ -49,7 +72,7 @@ data class CommandOutcome(
     val statusLabel: String
         get() = when (state) {
             CommandState.LOCAL_ANSWER -> "MARCUS · ON-PHONE ANSWER"
-            CommandState.LOCAL_EXECUTED -> "EXECUTED LOCALLY"
+            CommandState.LOCAL_EXECUTED -> "ANDROID ACCEPTED LOCALLY"
             CommandState.LOCAL_FAILED -> "LOCAL ACTION NEEDS ATTENTION"
             CommandState.BRAIN_ANSWER -> "BRAIN ANSWER"
             CommandState.QUEUED -> "QUEUED · NOT YET VERIFIED"
@@ -200,7 +223,8 @@ class MarcusCommandProcessor(context: Context) {
                     label = action.optString("label", action.optString("type", "Action")),
                     type = action.optString("type", ""),
                     status = action.optString("status", "not reported"),
-                    detail = action.optString("detail", action.optString("result_message", ""))
+                    detail = action.optString("detail", action.optString("result_message", "")),
+                    source = action.optString("receiptSource", "")
                 )
             }
             val receipted = outcome.copy(
@@ -266,7 +290,8 @@ class MarcusCommandProcessor(context: Context) {
                 label = action.optString("label", action.optString("type", "Action")),
                 type = action.optString("type", ""),
                 status = action.optString("status", "not reported"),
-                detail = action.optString("detail", "")
+                detail = action.optString("detail", ""),
+                source = action.optString("receiptSource", "")
             )
         }
         MarcusLogStore.append("Local $status: $message")

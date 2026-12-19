@@ -78,7 +78,7 @@ class AbilityCatalog(context: Context) {
                 "maps_app" -> if (!state.mapsApp) "No compatible maps handler was reported" else null
                 "android_28" -> if (state.sdkInt < 28) "Android 9+ is required" else null
                 "android_29" -> if (state.sdkInt < 29) "Android 10+ is required" else null
-                "llm" -> "A server-side model provider must be configured"
+                "llm" -> "Model provider configuration is not verified by this on-device snapshot"
                 "vision_model" -> "A vision provider and Android capture hook are required"
                 "oauth" -> "OAuth connector setup is not implemented"
                 else -> null // approval, installed_app and provider-specific checks happen at execution

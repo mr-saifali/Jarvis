@@ -1,4 +1,5 @@
 package com.jarvis.agent.skills
+import com.jarvis.agent.MarcusFonts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -95,7 +96,7 @@ fun SkillsScreen(config: MarcusConfig, initialSkill: String? = null, initialInpu
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("🛠️", fontSize = 24.sp)
                     Column {
-                        Text("SKILLS HUB", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp, color = Sage, fontWeight = FontWeight.Bold)
+                        Text("SKILLS HUB", fontFamily = MarcusFonts.Mono, fontSize = 12.sp, letterSpacing = 2.sp, color = Sage, fontWeight = FontWeight.Bold)
                         Text("${skills.size} skills available", fontSize = 13.sp, color = Ash)
                     }
                 }
@@ -118,7 +119,7 @@ fun SkillsScreen(config: MarcusConfig, initialSkill: String? = null, initialInpu
                             .clickable { selectedCategory = cat }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Text(cat, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = if (isSelected) Sage else Ash)
+                        Text(cat, fontFamily = MarcusFonts.Mono, fontSize = 9.sp, letterSpacing = 1.5.sp, color = if (isSelected) Sage else Ash)
                     }
                 }
             }
@@ -130,7 +131,7 @@ fun SkillsScreen(config: MarcusConfig, initialSkill: String? = null, initialInpu
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .shadow(8.dp, RoundedCornerShape(18.dp))
+
                         .clip(RoundedCornerShape(18.dp))
                         .background(Graphite)
                         .border(1.dp, Sage.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
@@ -140,14 +141,14 @@ fun SkillsScreen(config: MarcusConfig, initialSkill: String? = null, initialInpu
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("⚡", fontSize = 20.sp)
                         Column {
-                            Text(skill.name.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 1.5.sp, color = Sage, fontWeight = FontWeight.Bold)
+                            Text(skill.name.uppercase(), fontFamily = MarcusFonts.Mono, fontSize = 12.sp, letterSpacing = 1.5.sp, color = Sage, fontWeight = FontWeight.Bold)
                             Text(skill.description, fontSize = 12.sp, color = Ash)
                         }
                     }
                     OutlinedTextField(
                         value = skillInput,
                         onValueChange = { skillInput = it },
-                        placeholder = { Text("Enter input for ${skill.name}...", color = Ash, fontSize = 12.sp, fontFamily = FontFamily.Monospace) },
+                        placeholder = { Text("Enter input for ${skill.name}...", color = Ash, fontSize = 12.sp, fontFamily = MarcusFonts.Mono) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Sage, unfocusedBorderColor = Hairline,
@@ -172,15 +173,15 @@ fun SkillsScreen(config: MarcusConfig, initialSkill: String? = null, initialInpu
                                 }
                             },
                             enabled = !isLoading,
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp)),
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)),
                             colors = ButtonDefaults.buttonColors(containerColor = Sage, contentColor = Carbon),
-                            shape = RoundedCornerShape(24.dp)
+                            shape = RoundedCornerShape(16.dp)
                         ) {
                             Text(if (isLoading) "RUNNING..." else "RUN SKILL", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                         }
                         OutlinedButton(
                             onClick = { selectedSkill = null; skillInput = ""; skillResult = "" },
-                            modifier = Modifier.clip(RoundedCornerShape(24.dp)),
+                            modifier = Modifier.clip(RoundedCornerShape(16.dp)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Ash)
                         ) {
                             Text("CLOSE", fontSize = 12.sp)
@@ -190,7 +191,7 @@ fun SkillsScreen(config: MarcusConfig, initialSkill: String? = null, initialInpu
                         Box(
                             modifier = Modifier.fillMaxWidth().background(Carbon.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(12.dp)
                         ) {
-                            Text(skillResult, fontSize = 12.sp, color = Sage, fontFamily = FontFamily.Monospace, lineHeight = 18.sp)
+                            Text(skillResult, fontSize = 12.sp, color = Sage, fontFamily = MarcusFonts.Mono, lineHeight = 18.sp)
                         }
                     }
                 }
@@ -225,7 +226,7 @@ fun SkillCard(skill: Skill, modifier: Modifier = Modifier, onClick: () -> Unit) 
     }
     Column(
         modifier = modifier
-            .shadow(4.dp, RoundedCornerShape(14.dp))
+
             .clip(RoundedCornerShape(14.dp))
             .background(Graphite)
             .border(1.dp, Hairline, RoundedCornerShape(14.dp))
@@ -241,14 +242,14 @@ fun SkillCard(skill: Skill, modifier: Modifier = Modifier, onClick: () -> Unit) 
             Text("⚡", fontSize = 16.sp)
             Text(
                 skill.category.uppercase(),
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MarcusFonts.Mono,
                 fontSize = 7.sp,
                 letterSpacing = 1.sp,
                 color = catColor,
                 modifier = Modifier.background(catColor.copy(alpha = 0.1f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
-        Text(skill.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ivory, fontFamily = FontFamily.Monospace, maxLines = 1)
+        Text(skill.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ivory, fontFamily = MarcusFonts.Mono, maxLines = 1)
         Text(skill.description, fontSize = 9.sp, color = Ash, maxLines = 2, lineHeight = 12.sp)
     }
 }

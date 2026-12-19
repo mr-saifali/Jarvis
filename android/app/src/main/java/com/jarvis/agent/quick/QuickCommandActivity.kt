@@ -1,4 +1,5 @@
 package com.jarvis.agent.quick
+import com.jarvis.agent.MarcusFonts
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -56,7 +57,7 @@ class QuickCommandActivity : ComponentActivity() {
                         Text("MARCUS // QUICK COMMAND", style = MaterialTheme.typography.titleLarge, color = HudColors.Champagne)
                         Text(
                             "LOCAL FIRST  •  SENSITIVE ACTIONS NEED APPROVAL",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MarcusFonts.Mono,
                             fontSize = 9.sp,
                             color = HudColors.Ash
                         )

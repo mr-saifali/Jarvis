@@ -43,7 +43,7 @@ class MarcusNotificationService : NotificationListenerService() {
             RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
             return try {
                 action.actionIntent.send(svc, 0, intent)
-                MarcusLogStore.append("Auto-replied via RemoteInput to $app ($sender)")
+                MarcusLogStore.append("RemoteInput reply intent sent to $app ($sender); delivery was not confirmed")
                 true
             } catch (e: Exception) {
                 MarcusLogStore.append("RemoteInput reply failed: ${e.message}")

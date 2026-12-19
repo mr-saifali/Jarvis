@@ -5,6 +5,7 @@ import { getToolRegistry } from './tool-registry.mjs';
 import { getSafetyGuard, SAFETY_LEVELS } from './safety-guard.mjs';
 import { ContextBuilder } from '../context/context-builder.mjs';
 import { MemoryEngine } from '../memory/memory-engine.mjs';
+import { vaultReceipt } from '../vault-destination.mjs';
 
 // Agent loop states
 export const AGENT_STATES = {
@@ -652,14 +653,16 @@ export class AgentLoop {
 
   async _toolSaveNote(args) {
     try {
-      const entry = await this.store.createVaultEntry({
+      const receipt = vaultReceipt(args.destination);
+      if (!receipt.ok) return { success: false, result: receipt.detail };
+      await this.store.createVaultEntry({
         id: `vault_${Date.now()}`,
-        destination: args.destination || 'Marcus',
+        destination: receipt.destination,
         title: args.title,
         content: args.content
       });
 
-      return { success: true, result: `Note saved: "${args.title}" to ${args.destination || 'Marcus'}` };
+      return { success: true, result: `Note saved: "${args.title}". ${receipt.detail}` };
     } catch (err) {
       return { success: false, result: `Save failed: ${err.message}` };
     }

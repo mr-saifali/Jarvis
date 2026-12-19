@@ -10,7 +10,7 @@ class MissionTest {
         var calls=0
         assertFalse(runMission(phoneMissions.first(), { i,s -> events.add(i to s) }) { ++calls < 2 })
         assertEquals(2,calls)
-        assertEquals(listOf(0 to "Running",0 to "Dispatched",1 to "Running",1 to "Failed",2 to "Skipped"),events)
+        assertEquals(listOf(0 to "Running",0 to "Accepted",1 to "Running",1 to "Failed",2 to "Skipped"),events)
     }
     @Test fun eachMissionUsesItsPreviewOrder() = runBlocking {
         for(m in phoneMissions) {

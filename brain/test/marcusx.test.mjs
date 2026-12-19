@@ -12,6 +12,7 @@ import { SafetyGuard, SAFETY_LEVELS } from "../src/agent/safety-guard.mjs";
 import { evaluateRules } from "../src/engine.mjs";
 import { stripWakeWord } from "../src/marcus-request.mjs";
 import { ABILITY_CATALOG, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
+import { handlePersonaRequest, sanitizeOperatorProfile } from "../src/persona/marcus-persona.mjs";
 
 process.env.JARVIS_OPERATOR_TOKEN = "test-operator";
 process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({ "pixel-real": "test-device", "pixel-other": "other-device" });
@@ -245,7 +246,8 @@ test("Local MARCUS persona answers persist without claiming model use", async t 
   assert.equal(greeting.status, 200);
   assert.equal(greeting.data.direct, true);
   assert.equal(greeting.data.modelUsed, false);
-  assert.match(greeting.data.reply, /MARCUS core is ready/i);
+  assert.match(greeting.data.reply, /Marcus is ready/i);
+  assert.doesNotMatch(greeting.data.reply, /call sign/i);
   const session = await store.getSession(greeting.data.sessionId);
   assert.equal(session.messages.length, 2);
   assert.equal(session.messages[0].content, "Hey Marcus");
@@ -262,6 +264,20 @@ test("Local MARCUS persona answers persist without claiming model use", async t 
   assert.equal((await store.getSession(greeting.data.sessionId)).messages.length, 4);
 });
 
+test("Brain persona uses neutral defaults and refuses to activate a Stark mode", () => {
+  const profile = sanitizeOperatorProfile({});
+  assert.deepEqual(profile, {
+    name: "Operator", callSign: "", title: "Personal assistant", language: "en-IN"
+  });
+  const greeting = handlePersonaRequest({ prompt: "hello", operator: profile });
+  assert.match(greeting.summary, /Operator/);
+  assert.doesNotMatch(greeting.summary, /ALPHA|call sign|Sir/i);
+
+  const refusal = handlePersonaRequest({ prompt: "stark mode", operator: profile });
+  assert.match(refusal.summary, /No special mode was activated/);
+  assert.doesNotMatch(refusal.summary, /HUD active|Stark-style|Stark Industries/i);
+});
+
 test("Ability catalog keeps approval-gated device actions truthful", () => {
   const catalog = ABILITY_CATALOG;
   assert.deepEqual(validateAbilityCatalog(), []);
@@ -276,6 +292,35 @@ test("Ability catalog keeps approval-gated device actions truthful", () => {
     assert.ok(ability.execution.includes("approval"), id);
     assert.ok(ability.requirementKeys.includes("approval"), id);
   }
+});
+
+test("Ability registry preserves compatibility IDs while describing routines and vault limits", () => {
+  const routine = ABILITY_CATALOG.find((entry) => entry.id === "mission-decks");
+  assert.equal(routine.name, "Local routine presets");
+  assert.doesNotMatch(routine.name + routine.details + routine.examples.join(" "), /Mission Deck|mission deck/i);
+  const vault = ABILITY_CATALOG.find((entry) => entry.id === "cloud-vault");
+  assert.match(vault.details, /New Notion, Google Drive, and Gmail destination requests are blocked/);
+  assert.match(vault.details, /No external delivery is claimed/);
+  for (const id of ["gmail", "notion-connector", "drive-connector"]) {
+    assert.equal(ABILITY_CATALOG.find((entry) => entry.id === id).status, "setup", id);
+  }
+});
+
+test("Agent note saves block external destinations before writing and describe local receipts honestly", async () => {
+  const agent = Object.create(AgentLoop.prototype);
+  let writes = 0;
+  agent.store = { createVaultEntry: async (entry) => { writes++; return entry; } };
+  for (const destination of ["Notion", "Drive", "Google Drive", "Gmail"]) {
+    const blocked = await agent._toolSaveNote({ destination, title: "Private", content: "secret" });
+    assert.equal(blocked.success, false, destination);
+    assert.match(blocked.result, /Nothing was saved or sent externally/);
+  }
+  assert.equal(writes, 0);
+  const local = await agent._toolSaveNote({ destination: "Marcus", title: "Private", content: "secret" });
+  assert.equal(local.success, true);
+  assert.equal(writes, 1);
+  assert.match(local.result, /Brain vault \(Marcus\)/);
+  assert.match(local.result, /No external delivery was performed/);
 });
 
 test("Device operator profile persists without inventing capabilities", async t => {
@@ -319,6 +364,45 @@ test("Device operator profile persists without inventing capabilities", async t 
   assert.match(status.data.summary, /Status report, Ada/);
   assert.match(status.data.summary, /battery 63%/);
   assert.equal(status.data.command, undefined);
+});
+
+test("Device model status shares per-route configuration without provider credentials", async t => {
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  const names = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "JARVIS_LLM_SMART_MODEL", "JARVIS_LLM_FAST_MODEL", "JARVIS_LLM_CONFIG"];
+  const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+  });
+  delete process.env.OPENAI_API_KEY;
+  process.env.ANTHROPIC_API_KEY = "test-secret-that-must-not-leak";
+  process.env.JARVIS_LLM_SMART_MODEL = "anthropic:claude-test";
+  process.env.JARVIS_LLM_FAST_MODEL = "openai:gpt-test";
+  process.env.JARVIS_LLM_CONFIG = JSON.stringify({
+    models: { smart: { provider: "anthropic", model: "claude-test", apiKey: "nested-secret", baseUrl: "https://invalid.example" } }
+  });
+  const res = await invokeHandler(handler, {
+    method: "GET",
+    url: "/api/models/status",
+    headers: { "x-jarvis-token": "test-device" }
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.config.enabled, true);
+  assert.deepEqual(res.data.config.models.smart, {
+    provider: "anthropic", model: "claude-test", configured: true
+  });
+  assert.deepEqual(res.data.config.models.fast, {
+    provider: "openai", model: "gpt-test", configured: false
+  });
+  assert.equal(res.data.config.providers, undefined);
+  const serialized = JSON.stringify(res.data);
+  assert.equal(serialized.includes("apiKey"), false);
+  assert.equal(serialized.includes("test-secret-that-must-not-leak"), false);
+  assert.equal(serialized.includes("nested-secret"), false);
+  assert.equal(serialized.includes("baseUrl"), false);
 });
 
 test("Device polling withholds sensitive commands until explicit approval", async t => {

@@ -52,7 +52,7 @@ import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.OperatorProfile
 import com.jarvis.agent.memory.MemoryScreen
 import com.jarvis.agent.personal.DeskCard
-import com.jarvis.agent.personal.MissionDeck
+import com.jarvis.agent.personal.RoutineDeck
 import com.jarvis.agent.personal.WriterCard
 import com.jarvis.agent.quick.AssistantSetup
 import com.jarvis.agent.service.MarcusAccessibilityService
@@ -131,7 +131,12 @@ fun HeadquartersPage(
                         onOpenSetup = { selectedTool = "Setup" }
                     )
                     "Chat" -> ChatScreen(config)
-                    "Dashboard" -> DashboardScreen(config)
+                    "Dashboard" -> DashboardScreen(
+                        catalog = abilityCatalog,
+                        phoneState = phoneState,
+                        brainConfigured = brainConfigured,
+                        modifier = Modifier.fillMaxSize()
+                    )
                     "Quick tools" -> QuickToolsScreen(config)
                     "Memory" -> MemoryScreen(config)
                     "Skills" -> SkillsScreen(config, initialSkill = "run_code", initialInput = skillInput)
@@ -326,7 +331,7 @@ private fun TelemetryText(label: String, value: String) {
 @Composable
 private fun RoutineLedger(onRunRoutine: (String) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { MissionDeck() }
+        item { RoutineDeck() }
         item { LedgerSectionLabel("Command routines", "Review the exact request and requirements before running") }
         items(routineRows) { routine ->
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -389,7 +394,9 @@ private fun ProfileLedger(profile: OperatorProfile, onEdit: () -> Unit) {
                     TextButton(onClick = onEdit) { Text("Edit", color = HudColors.Champagne) }
                 }
                 Text(profile.name, fontFamily = MarcusFonts.Editorial, fontSize = 32.sp, color = HudColors.Ivory)
-                Text(profile.callSign, fontFamily = MarcusFonts.Mono, fontSize = 11.sp, color = HudColors.Champagne)
+                if (profile.callSign.isNotBlank()) {
+                    Text(profile.callSign, fontFamily = MarcusFonts.Mono, fontSize = 11.sp, color = HudColors.Champagne)
+                }
                 Text(profile.title, color = HudColors.SoftBrass, fontSize = 14.sp)
                 HorizontalDivider(color = HudColors.Hairline)
                 DiagnosticRow("Voice locale", profile.language)
@@ -581,7 +588,7 @@ private fun OperatorProfileDialog(initial: OperatorProfile, onDismiss: () -> Uni
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = draft.name, onValueChange = { draft = draft.copy(name = it.take(40)) }, label = { Text("Name / how Marcus addresses you") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = MarcusFieldColors())
-                OutlinedTextField(value = draft.callSign, onValueChange = { draft = draft.copy(callSign = it.take(24)) }, label = { Text("Short label") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = MarcusFieldColors())
+                OutlinedTextField(value = draft.callSign, onValueChange = { draft = draft.copy(callSign = it.take(24)) }, label = { Text("Short label (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = MarcusFieldColors())
                 OutlinedTextField(value = draft.title, onValueChange = { draft = draft.copy(title = it.take(60)) }, label = { Text("Interface title") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = MarcusFieldColors())
                 Text("VOICE LOCALE", fontFamily = MarcusFonts.Mono, fontSize = 9.sp, color = HudColors.Champagne)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

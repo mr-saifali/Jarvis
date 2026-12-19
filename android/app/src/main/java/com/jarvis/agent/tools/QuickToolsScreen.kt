@@ -1,4 +1,5 @@
 package com.jarvis.agent.tools
+import com.jarvis.agent.MarcusFonts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,7 +72,7 @@ fun QuickToolsScreen(config: MarcusConfig) {
         // HEADER
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("QUICK TOOLS", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp, color = Champagne, fontWeight = FontWeight.Bold)
+                Text("QUICK TOOLS", fontFamily = MarcusFonts.Mono, fontSize = 12.sp, letterSpacing = 2.sp, color = Champagne, fontWeight = FontWeight.Bold)
                 Text("Instant utilities at your fingertips", fontSize = 13.sp, color = Ash)
             }
         }
@@ -101,7 +102,7 @@ fun QuickToolsScreen(config: MarcusConfig) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .shadow(8.dp, RoundedCornerShape(18.dp))
+
                         .clip(RoundedCornerShape(18.dp))
                         .background(Graphite)
                         .border(1.dp, tool.color.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
@@ -117,7 +118,7 @@ fun QuickToolsScreen(config: MarcusConfig) {
                         OutlinedTextField(
                             value = inputText,
                             onValueChange = { inputText = it },
-                            label = { Text(tool.inputLabel, color = Ash, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            label = { Text(tool.inputLabel, color = Ash, fontSize = 11.sp, fontFamily = MarcusFonts.Mono) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = tool.color, unfocusedBorderColor = Hairline,
@@ -144,9 +145,9 @@ fun QuickToolsScreen(config: MarcusConfig) {
                             }
                         },
                         enabled = !isLoading,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)),
                         colors = ButtonDefaults.buttonColors(containerColor = tool.color, contentColor = Carbon),
-                        shape = RoundedCornerShape(24.dp)
+                        shape = RoundedCornerShape(16.dp)
                     ) {
                         Text(if (isLoading) "LOADING..." else "RUN ${tool.name.uppercase()}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.5.sp)
                     }
@@ -159,7 +160,7 @@ fun QuickToolsScreen(config: MarcusConfig) {
                                 .border(1.dp, Hairline, RoundedCornerShape(12.dp))
                                 .padding(12.dp)
                         ) {
-                            Text(result, fontSize = 12.sp, color = Sage, fontFamily = FontFamily.Monospace, lineHeight = 18.sp)
+                            Text(result, fontSize = 12.sp, color = Sage, fontFamily = MarcusFonts.Mono, lineHeight = 18.sp)
                         }
                     }
                 }
@@ -172,7 +173,7 @@ fun QuickToolsScreen(config: MarcusConfig) {
 fun QuickToolCard(tool: QuickTool, isSelected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
         modifier = modifier
-            .shadow(4.dp, RoundedCornerShape(14.dp))
+
             .clip(RoundedCornerShape(14.dp))
             .background(if (isSelected) tool.color.copy(alpha = 0.15f) else Graphite)
             .border(1.dp, if (isSelected) tool.color else Hairline, RoundedCornerShape(14.dp))
@@ -184,9 +185,9 @@ fun QuickToolCard(tool: QuickTool, isSelected: Boolean, modifier: Modifier = Mod
         Text(tool.icon, fontSize = 28.sp)
         Text(tool.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isSelected) tool.color else Ivory)
         if (tool.inputLabel.isNotEmpty()) {
-            Text("INPUT", fontFamily = FontFamily.Monospace, fontSize = 7.sp, letterSpacing = 1.5.sp, color = Ash)
+            Text("INPUT", fontFamily = MarcusFonts.Mono, fontSize = 7.sp, letterSpacing = 1.5.sp, color = Ash)
         } else {
-            Text("ONE-TAP", fontFamily = FontFamily.Monospace, fontSize = 7.sp, letterSpacing = 1.5.sp, color = Ash)
+            Text("ONE-TAP", fontFamily = MarcusFonts.Mono, fontSize = 7.sp, letterSpacing = 1.5.sp, color = Ash)
         }
     }
 }

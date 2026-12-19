@@ -1,4 +1,5 @@
 package com.jarvis.agent.youtube
+import com.jarvis.agent.MarcusFonts
 
 import android.content.Intent
 import android.net.Uri
@@ -67,7 +68,7 @@ fun YouTubeScreen(config: MarcusConfig) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("▶️", fontSize = 24.sp)
                 Column {
-                    Text("YOUTUBE PLAYER", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp, color = YouTubeRed, fontWeight = FontWeight.Bold)
+                    Text("YOUTUBE PLAYER", fontFamily = MarcusFonts.Mono, fontSize = 12.sp, letterSpacing = 2.sp, color = YouTubeRed, fontWeight = FontWeight.Bold)
                     Text("Search & play any video", fontSize = 13.sp, color = Ash)
                 }
             }
@@ -89,16 +90,16 @@ fun YouTubeScreen(config: MarcusConfig) {
                         focusedBorderColor = YouTubeRed, unfocusedBorderColor = Hairline,
                         focusedTextColor = Ivory, unfocusedTextColor = Ivory, cursorColor = YouTubeRed
                     ),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(16.dp),
                     singleLine = true
                 )
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .shadow(8.dp, RoundedCornerShape(24.dp))
-                        .clip(RoundedCornerShape(24.dp))
+
+                        .clip(RoundedCornerShape(16.dp))
                         .background(if (searchQuery.isNotBlank()) YouTubeRed else Graphite)
-                        .border(1.dp, if (searchQuery.isNotBlank()) YouTubeRed else Hairline, RoundedCornerShape(24.dp))
+                        .border(1.dp, if (searchQuery.isNotBlank()) YouTubeRed else Hairline, RoundedCornerShape(16.dp))
                         .clickable(enabled = searchQuery.isNotBlank()) {
                             isLoading = true
                             error = ""
@@ -132,7 +133,7 @@ fun YouTubeScreen(config: MarcusConfig) {
                             .clickable { searchQuery = s }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text(s, fontSize = 11.sp, color = Champagne, fontFamily = FontFamily.Monospace)
+                        Text(s, fontSize = 11.sp, color = Champagne, fontFamily = MarcusFonts.Mono)
                     }
                 }
             }
@@ -148,7 +149,7 @@ fun YouTubeScreen(config: MarcusConfig) {
                 ) {
                     CircularProgressIndicator(color = YouTubeRed, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text("Searching YouTube...", fontSize = 13.sp, color = Ash, fontFamily = FontFamily.Monospace)
+                    Text("Searching YouTube...", fontSize = 13.sp, color = Ash, fontFamily = MarcusFonts.Mono)
                 }
             }
         }
@@ -159,7 +160,7 @@ fun YouTubeScreen(config: MarcusConfig) {
                 Box(
                     modifier = Modifier.fillMaxWidth().background(Color(0x33B85448), RoundedCornerShape(12.dp)).padding(12.dp)
                 ) {
-                    Text(error, fontSize = 12.sp, color = Color(0xFFB85448), fontFamily = FontFamily.Monospace)
+                    Text(error, fontSize = 12.sp, color = Color(0xFFB85448), fontFamily = MarcusFonts.Mono)
                 }
             }
         }
@@ -200,7 +201,7 @@ fun YouTubeVideoCard(video: YouTubeResult, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(4.dp, RoundedCornerShape(14.dp))
+
             .clip(RoundedCornerShape(14.dp))
             .background(Graphite)
             .border(1.dp, Hairline, RoundedCornerShape(14.dp))
@@ -225,7 +226,7 @@ fun YouTubeVideoCard(video: YouTubeResult, onClick: () -> Unit) {
                 Text(video.channel, fontSize = 11.sp, color = Ash, maxLines = 1)
             }
         }
-        Text("OPEN ↗", fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = YouTubeRed)
+        Text("OPEN ↗", fontFamily = MarcusFonts.Mono, fontSize = 9.sp, letterSpacing = 1.5.sp, color = YouTubeRed)
     }
 }
 

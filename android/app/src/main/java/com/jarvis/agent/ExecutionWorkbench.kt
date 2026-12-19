@@ -165,12 +165,12 @@ private fun WorkbenchRow(
         entry.events.forEachIndexed { index, event ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(modifier = Modifier.size(6.dp).background(event.tone?.let(::outcomeColor) ?: HudColors.Muted, CircleShape))
+                    Box(modifier = Modifier.size(6.dp).background(event.tone?.let { outcomeColor(it) } ?: HudColors.Muted, CircleShape))
                     if (index != entry.events.lastIndex) Box(modifier = Modifier.size(width = 1.dp, height = 24.dp).background(HudColors.Hairline))
                 }
                 Column(modifier = Modifier.weight(1f).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(event.title, fontFamily = MarcusFonts.Mono, fontSize = 10.sp, color = event.tone?.let(::outcomeColor) ?: HudColors.SoftBrass, modifier = Modifier.weight(1f))
+                        Text(event.title, fontFamily = MarcusFonts.Mono, fontSize = 10.sp, color = event.tone?.let { outcomeColor(it) } ?: HudColors.SoftBrass, modifier = Modifier.weight(1f))
                         Text(formatTime(event.at), fontFamily = MarcusFonts.Mono, fontSize = 8.sp, color = HudColors.Muted)
                     }
                     Text(event.detail, color = HudColors.Ash, fontSize = 12.sp, lineHeight = 18.sp)
@@ -191,12 +191,23 @@ private fun WorkbenchRow(
                 Text("No tool, file, or terminal artifact was returned for this request.", color = HudColors.Muted, fontSize = 11.sp, lineHeight = 16.sp)
             } else {
                 outcome.actionReceipts.forEach { action ->
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(action.label, color = HudColors.Ivory, fontSize = 12.sp)
-                            if (action.detail.isNotBlank()) Text(action.detail, color = HudColors.Ash, fontSize = 11.sp)
+                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(action.label, color = HudColors.Ivory, fontSize = 12.sp)
+                        if (action.detail.isNotBlank()) {
+                            Text(action.detail, color = HudColors.Ash, fontSize = 11.sp, lineHeight = 16.sp)
                         }
-                        Text(action.status.ifBlank { "not reported" }, fontFamily = MarcusFonts.Mono, fontSize = 9.sp, color = if (action.status == "done" || action.status == "completed") HudColors.Sage else HudColors.Amber, modifier = Modifier.padding(start = 8.dp))
+                        Text(
+                            action.receiptStatusLabel,
+                            fontFamily = MarcusFonts.Mono,
+                            fontSize = 9.sp,
+                            lineHeight = 14.sp,
+                            color = when (action.status.lowercase()) {
+                                "failed", "error", "blocked" -> HudColors.Oxide
+                                "done", "completed" -> HudColors.Champagne
+                                "cancelled", "skipped" -> HudColors.Ash
+                                else -> HudColors.Amber
+                            }
+                        )
                     }
                 }
             }
@@ -210,6 +221,9 @@ private fun WorkbenchRow(
                     HudButton("Review & approve", { onApprove(entry) }, modifier = Modifier.weight(1f), primary = true)
                     HudButton("Cancel", { onCancel(entry) }, modifier = Modifier.weight(1f))
                 }
+            } else if (outcome.state == CommandState.QUEUED && outcome.commandId.isNotBlank()) {
+                Text("Queued is not completed. Cancellation is available only while the Brain still reports this command as queued.", color = HudColors.Ash, fontSize = 11.sp, lineHeight = 16.sp)
+                HudButton("Review cancellation", { onCancel(entry) }, modifier = Modifier.fillMaxWidth())
             }
         }
     }

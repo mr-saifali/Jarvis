@@ -99,7 +99,7 @@ fun AbilityMatrixScreen(
         }
         if (filtered.isEmpty()) {
             item("empty") {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp).padding(vertical = 12.dp)) {
+                Column(modifier = Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("No matching ability", color = HudColors.Ivory, fontWeight = FontWeight.Medium)
                     Text("Clear the search or choose another category. The catalog does not invent unsupported abilities.", color = HudColors.Ash, fontSize = 12.sp)
                 }
