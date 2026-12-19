@@ -1,18 +1,34 @@
 // MARCUS — Anthropic Claude Provider (Opus / Sonnet / Haiku)
 // Heavy reasoning, complex planning, multi-step automation
+import { guardedFetch } from '../spending-guard.mjs';
+
 const PROVIDER = 'anthropic';
 const DEFAULT_BASE_URL = 'https://api.anthropic.com/v1/messages';
 
 export class AnthropicProvider {
-  constructor({ apiKey, model = 'claude-opus-4-20250514', baseUrl = DEFAULT_BASE_URL }) {
+  constructor({ apiKey, model, baseUrl = DEFAULT_BASE_URL, spendingGuard = null, env = process.env }) {
     if (!apiKey) throw new Error('Anthropic API key required');
+    if (!model) throw new Error('Anthropic explicit model required');
     this.apiKey = apiKey;
     this.model = model;
     this.baseUrl = baseUrl;
     this.provider = PROVIDER;
+    this.spendingGuard = spendingGuard;
+    this.env = env;
   }
 
   get name() { return PROVIDER; }
+
+  _fetch(url, options, task = 'general') {
+    return guardedFetch(url, options, {
+      provider: PROVIDER,
+      model: this.model,
+      baseUrl: this.baseUrl,
+      task,
+      spendingGuard: this.spendingGuard,
+      env: this.env
+    });
+  }
 
   /**
    * Unified chat interface — same signature as all providers
@@ -53,7 +69,7 @@ export class AnthropicProvider {
       }));
     }
 
-    const res = await fetch(this.baseUrl, {
+    const res = await this._fetch(this.baseUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -62,7 +78,7 @@ export class AnthropicProvider {
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(60000)
-    });
+    }, options.taskType || 'general');
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -108,7 +124,7 @@ export class AnthropicProvider {
       }));
     }
 
-    const res = await fetch(this.baseUrl, {
+    const res = await this._fetch(this.baseUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -117,7 +133,7 @@ export class AnthropicProvider {
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(120000)
-    });
+    }, options.taskType || 'general');
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -165,7 +181,7 @@ export class AnthropicProvider {
     const toolCalls = [];
     if (result.stopReason === 'tool_use') {
       // Re-fetch raw content blocks for tool parsing
-      const res = await fetch(this.baseUrl, {
+      const res = await this._fetch(this.baseUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -188,7 +204,7 @@ export class AnthropicProvider {
           }))
         }),
         signal: AbortSignal.timeout(60000)
-      });
+      }, options.taskType || 'general');
 
       if (res.ok) {
         const data = await res.json();

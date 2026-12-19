@@ -5,6 +5,10 @@ import { llmJSON } from "../src/llm/index.mjs";
 import { callProvider } from "../src/llm/providers.mjs";
 import { ProviderRouter } from "../src/llm/provider-router.mjs";
 import { chat } from "../src/chat/session.mjs";
+import { enableRemoteRequestsForTests } from "./remote-test-helper.mjs";
+
+const restoreRemoteRequests = enableRemoteRequestsForTests();
+test.after(restoreRemoteRequests);
 
 const providerEnv = (key) =>
   /^(?:ANTHROPIC|OPENAI|GEMINI|GOOGLE|META|OPENROUTER|FABLE)_/i.test(key) ||
@@ -54,30 +58,39 @@ function chatStore() {
   };
 }
 
-test("Gemini-only credentials select usable default model tiers", () => {
+test("credentials alone never select implicit proprietary model tiers", () => {
   const cfg = llmConfig({
     GEMINI_API_KEY: "dummy-test-key",
     GEMINI_FLASH_MODEL: "gemini-test-flash",
     GEMINI_PRO_MODEL: "gemini-test-pro"
   });
-
-  assert.equal(cfg.enabled, true);
-  assert.deepEqual(cfg.models.smart, { provider: "google", model: "gemini-test-flash" });
-  assert.deepEqual(cfg.models.fast, { provider: "google", model: "gemini-test-flash" });
-  assert.deepEqual(cfg.models.frontier, { provider: "google", model: "gemini-test-pro" });
-  assert.deepEqual(cfg.models.vision, { provider: "google", model: "gemini-test-flash" });
-  assert.equal(resolveModel("chat", cfg).apiKey, "dummy-test-key");
-  assert.equal(resolveModel("chat", llmConfig({ GOOGLE_API_KEY: "dummy-google-key" })).provider, "google");
+  assert.equal(cfg.enabled, false);
+  assert.deepEqual(cfg.models, {});
+  assert.throws(() => resolveModel("chat", cfg), ModelUnavailable);
+  assert.throws(() => resolveModel("chat", llmConfig({ GOOGLE_API_KEY: "dummy-google-key" })), ModelUnavailable);
 });
 
-test("Available default providers keep priority over automatic fallbacks", () => {
+test("shared and per-tier routes are explicit and have no automatic fallback", () => {
+  const shared = llmConfig({
+    GEMINI_API_KEY: "dummy-test-key",
+    JARVIS_LLM_MODEL: "gemini:gemini-test-flash"
+  });
+  assert.equal(shared.enabled, true);
+  assert.deepEqual(shared.models.smart, { provider: "google", model: "gemini-test-flash" });
+  assert.deepEqual(shared.models.vision, { provider: "google", model: "gemini-test-flash" });
+  assert.equal(resolveModel("chat", shared).apiKey, "dummy-test-key");
+
   const cfg = llmConfig({
     ANTHROPIC_API_KEY: "dummy-anthropic-key",
     OPENAI_API_KEY: "dummy-openai-key",
-    GEMINI_API_KEY: "dummy-google-key"
+    GEMINI_API_KEY: "dummy-google-key",
+    JARVIS_LLM_SMART_MODEL: "anthropic:claude-explicit",
+    JARVIS_LLM_VISION_MODEL: "openai:gpt-explicit"
   });
-  assert.deepEqual(cfg.models.smart, { provider: "anthropic", model: "claude-opus-5-5" });
-  assert.deepEqual(cfg.models.vision, { provider: "openai", model: "gpt-6-astra" });
+  assert.deepEqual(cfg.models.smart, { provider: "anthropic", model: "claude-explicit" });
+  assert.deepEqual(cfg.models.vision, { provider: "openai", model: "gpt-explicit" });
+  assert.equal(cfg.models.fast, undefined);
+  assert.equal(cfg.models.frontier, undefined);
 });
 
 test("Explicit model overrides keep fail-fast behaviour and accept the gemini alias", () => {
@@ -98,6 +111,7 @@ test("Explicit model overrides keep fail-fast behaviour and accept the gemini al
 test("Gemini-only chat returns a mocked answer through the real chat path", async (t) => {
   isolateProviderEnv(t);
   process.env.GEMINI_API_KEY = "dummy-test-key";
+  process.env.JARVIS_LLM_MODEL = "gemini:gemini-2.5-flash";
   const store = chatStore();
   let request;
   const fetcher = t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -132,6 +146,7 @@ test("Gemini-only chat returns a mocked answer through the real chat path", asyn
 test("Gemini structured output maps schemas, tools and multimodal parts", async (t) => {
   isolateProviderEnv(t);
   process.env.GEMINI_API_KEY = "dummy-test-key";
+  process.env.JARVIS_LLM_MODEL = "gemini:gemini-2.5-flash";
   let body;
   t.mock.method(globalThis, "fetch", async (_url, options) => {
     body = JSON.parse(options.body);
@@ -171,7 +186,9 @@ test("Gemini structured output maps schemas, tools and multimodal parts", async 
 
 test("The secondary provider router accepts Google key and base URL conventions", async (t) => {
   const router = ProviderRouter.fromEnv({
+    ...process.env,
     GOOGLE_API_KEY: "dummy-test-key",
+    GEMINI_FLASH_MODEL: "gemini-2.5-flash",
     GOOGLE_BASE_URL: "https://generativelanguage.googleapis.com/v1beta"
   });
   assert.deepEqual(router.getAvailableProviders(), ["gemini"]);
@@ -185,7 +202,7 @@ test("The secondary provider router accepts Google key and base URL conventions"
       candidates: [{ content: { parts: [{ text: "Router answer" }] }, finishReason: "STOP" }]
     });
   });
-  const result = await router.chat([{ role: "user", content: "hello" }]);
+  const result = await router.chat([{ role: "user", content: "hello" }], { taskType: "speed" });
   assert.equal(result.content, "Router answer");
   assert.equal(request.url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent");
   assert.equal(request.options.headers["x-goog-api-key"], "dummy-test-key");

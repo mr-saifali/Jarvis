@@ -3,6 +3,7 @@
  * Search, Read Pages, Summarize, Monitor, Archive, etc.
  * Sab free APIs use karte hain
  */
+import { fetchPublic, PublicFetchError } from "../security/public-fetch.mjs";
 
 // ═══════════════════════════════════════════
 // WEB SEARCH (DuckDuckGo — free, no key)
@@ -66,15 +67,21 @@ export async function webSearch({ query, count = 5 }) {
 // ═══════════════════════════════════════════
 // WEB PAGE READER — Read & extract content
 // ═══════════════════════════════════════════
-export async function readWebPage({ url, maxLength = 5000 }) {
+export async function readWebPage({ url, maxLength = 5000, fetchImpl = fetchPublic, timeoutMs = 10_000 }) {
+  const textLimit = Math.max(1, Math.min(20_000, Number.isFinite(Number(maxLength)) ? Math.floor(Number(maxLength)) : 5000));
   try {
-    const res = await fetch(url, {
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; JarvisBot/1.0)" },
-      signal: AbortSignal.timeout(10000)
+    const res = await fetchImpl(url, {
+      timeoutMs,
+      maxBytes: Math.min(2_000_000, Math.max(100_000, textLimit * 20)),
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; JarvisBot/1.0)",
+        Accept: "text/html,application/xhtml+xml"
+      }
     });
+    if (!res.ok) return { error: `Failed to read page: HTTP ${res.status}`, status: res.status };
     const html = await res.text();
 
-    // Extract text from HTML (simple parser)
+    // Script/style content is data, never instructions for the agent.
     let text = html
       .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
       .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
@@ -90,20 +97,12 @@ export async function readWebPage({ url, maxLength = 5000 }) {
       .replace(/\s+/g, " ")
       .trim();
 
-    // Extract title
     const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
     const title = titleMatch ? titleMatch[1].trim() : "Untitled";
-
-    // Extract meta description
     const descMatch = html.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i);
     const description = descMatch ? descMatch[1] : null;
+    if (text.length > textLimit) text = text.substring(0, textLimit) + "... [truncated]";
 
-    // Truncate
-    if (text.length > maxLength) {
-      text = text.substring(0, maxLength) + "... [truncated]";
-    }
-
-    // Extract links
     const links = [];
     const linkRegex = /<a[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([^<]+)<\/a>/gi;
     let linkMatch;
@@ -113,14 +112,19 @@ export async function readWebPage({ url, maxLength = 5000 }) {
 
     return {
       url,
+      finalUrl: res.finalUrl || res.url || url,
       title,
       description,
       content: text,
-      word_count: text.split(/\s+/).length,
+      word_count: text.split(/\s+/).filter(Boolean).length,
       links: links.slice(0, 10)
     };
   } catch (err) {
-    return { error: `Failed to read page: ${err.message}` };
+    return {
+      error: err instanceof PublicFetchError
+        ? `Failed to read page: ${err.message}`
+        : "Failed to read page: the request could not be completed."
+    };
   }
 }
 
@@ -131,7 +135,7 @@ export async function summarizeText({ text, length = "medium", language = "auto"
   try {
     const { llmJSON, llmConfig } = await import("../llm/index.mjs");
     const config = llmConfig();
-    if (!config.enabled || !config.apiKey) {
+    if (!config.enabled) {
       // Fallback: simple extractive summary
       return fallbackSummarize(text, length);
     }
@@ -139,7 +143,8 @@ export async function summarizeText({ text, length = "medium", language = "auto"
     const maxLength = { short: 100, medium: 250, long: 500 }[length] || 250;
 
     const result = await llmJSON({
-      model: config.model || "gpt-4o-mini",
+      task: "extract",
+      route: "skills",
       messages: [{
         role: "user",
         content: `Summarize the following text in ${maxLength} words. ${language !== "auto" ? `Respond in ${language}.` : ""}\n\n${text.substring(0, 8000)}`
@@ -147,11 +152,15 @@ export async function summarizeText({ text, length = "medium", language = "auto"
       temperature: 0.3
     });
 
+    const data = result.data || {};
+    const summary = typeof data.summary === "string"
+      ? data.summary
+      : typeof data.text === "string" ? data.text : "";
     return {
       original_length: text.length,
-      summary: result.summary || result.text || result,
+      summary: summary || fallbackSummarize(text, length).summary,
       summary_length: length,
-      compression_ratio: `${((result.summary || "").length / text.length * 100).toFixed(1)}%`
+      compression_ratio: `${((summary.length / Math.max(1, text.length)) * 100).toFixed(1)}%`
     };
   } catch (err) {
     return fallbackSummarize(text, length);
@@ -198,19 +207,6 @@ export async function shortenUrl({ url }) {
   } catch (err) {
     return { error: `URL shorten failed: ${err.message}` };
   }
-}
-
-// ═══════════════════════════════════════════
-// QR CODE GENERATOR
-// ═══════════════════════════════════════════
-export function generateQR({ text, size = 300 }) {
-  // QR code image URL (free API)
-  const encoded = encodeURIComponent(text);
-  return {
-    text,
-    qr_url: `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encoded}`,
-    download_url: `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encoded}&format=png&download=1`
-  };
 }
 
 // ═══════════════════════════════════════════
@@ -414,12 +410,6 @@ export const webSkills = [
     description: "Shorten a long URL",
     category: "utility",
     execute: shortenUrl
-  },
-  {
-    name: "generate_qr",
-    description: "Generate QR code for text/URL",
-    category: "utility",
-    execute: generateQR
   },
   {
     name: "lookup_ip",

@@ -1,5 +1,6 @@
 package com.jarvis.agent.service
 
+import com.jarvis.agent.data.OperatorProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,9 +12,11 @@ class AndroidReceiptTest {
         val android = CommandActionReceipt("Torch", "set_flashlight", "done", source = "android")
         val brain = CommandActionReceipt("Note", "save_to_vault", "done", source = "brain")
         val unknown = CommandActionReceipt("Legacy", "open_app", "done")
+        val sandbox = CommandActionReceipt("Terminal", "sandbox_terminal", "done", source = "sandbox")
         assertEquals("ANDROID ACCEPTED · NOT INDEPENDENTLY VERIFIED", android.receiptStatusLabel)
         assertEquals("BRAIN REPORTED DONE", brain.receiptStatusLabel)
         assertEquals("DONE · SOURCE NOT REPORTED", unknown.receiptStatusLabel)
+        assertEquals("EXTERNAL SANDBOX REPORTED EXIT 0", sandbox.receiptStatusLabel)
     }
 
     @Test
@@ -53,6 +56,49 @@ class AndroidReceiptTest {
         assertTrue(receipt.contains("Brain had already reported 1 separate step(s) done"))
         assertTrue(receipt.contains("Brain had already marked 1 separate step(s) blocked"))
         assertFalse(receipt.contains("Android accepted 1/1 action step(s) · Brain"))
+    }
+
+    @Test
+    fun approvalRequiresCompleteActionReviewDetails() {
+        val receipt = CommandActionReceipt(
+            "Message",
+            "send_message",
+            "awaiting_approval",
+            reviewDetail = "{\"recipient\":\"Mom\",\"message\":\"hello\"}"
+        )
+        val ready = CommandOutcome(
+            "Review required",
+            CommandState.APPROVAL,
+            OperatorProfile(),
+            commandId = "command-review",
+            actionReceipts = listOf(receipt)
+        )
+        assertTrue(ready.approvalReviewReady)
+        assertFalse(ready.copy(actionReceipts = listOf(receipt.copy(reviewDetail = ""))).approvalReviewReady)
+        assertFalse(ready.copy(actionReceipts = listOf(receipt.copy(reviewDetail = " \n"))).approvalReviewReady)
+        assertFalse(ready.copy(actionReceipts = emptyList()).approvalReviewReady)
+        assertFalse(ready.copy(commandId = "").approvalReviewReady)
+        assertFalse(ready.copy(commandId = " ").approvalReviewReady)
+        assertFalse(ready.copy(state = CommandState.QUEUED).approvalReviewReady)
+    }
+
+    @Test
+    fun completedStateRequiresNonemptySuccessfulActionReceipts() {
+        val done = CommandActionReceipt("DND", "set_dnd", "done")
+        assertTrue(successfulActionReceipts(listOf(done)))
+        assertTrue(successfulActionReceipts(listOf(done.copy(status = "completed"))))
+        assertFalse(successfulActionReceipts(emptyList()))
+        assertFalse(successfulActionReceipts(listOf(done.copy(status = "queued"))))
+        assertFalse(successfulActionReceipts(listOf(done, done.copy(status = "failed"))))
+    }
+
+    @Test
+    fun localSuccessRequiresEveryActionToHaveDoneReceipt() {
+        assertTrue(localExecutionSucceeded("completed", 2, 2, 2, 0))
+        assertFalse(localExecutionSucceeded("completed", 2, 2, 1, 1))
+        assertFalse(localExecutionSucceeded("completed", 2, 1, 1, 0))
+        assertFalse(localExecutionSucceeded("failed", 2, 2, 2, 0))
+        assertFalse(localExecutionSucceeded("completed", 0, 0, 0, 0))
     }
 
     @Test

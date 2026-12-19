@@ -2,8 +2,9 @@
  * MARCUS X — Skills registry (base).
  * Har skill ek manifest hai: scopes + risk + kind. Asli OAuth flows Phase 5 me;
  * abhi webhook/http skills chalti hain aur OAuth skills "connect" state return karti hain.
- * SSRF guard: private/local hosts allow nahi.
+ * User-supplied HTTP requests use the DNS-pinning, bounded public fetcher.
  */
+import { fetchPublic, isSafePublicUrl as validateSafePublicUrl, PublicFetchError } from "../security/public-fetch.mjs";
 
 export const BUILTIN_SKILLS = [
   {
@@ -89,37 +90,31 @@ export function getSkillManifest(id) {
   return BUILTIN_SKILLS.find((s) => s.id === id) || null;
 }
 
-const PRIVATE_HOST =
-  /^(localhost|127\.|0\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1\]?|metadata\.google\.internal)/i;
-
+// Synchronous preflight for manifests/UI. It is not a substitute for the DNS
+// and connection checks performed by fetchPublic on every actual request.
 export function isSafePublicUrl(rawUrl) {
-  let url;
-  try {
-    url = new URL(String(rawUrl || ""));
-  } catch {
-    return false;
-  }
-  if (!/^https?:$/.test(url.protocol)) return false;
-  if (PRIVATE_HOST.test(url.hostname)) return false;
-  return true;
+  return validateSafePublicUrl(rawUrl);
 }
 
-/** Webhook/http skill chalao (sirf public http(s), timeout ke saath). */
-export async function executeHttpSkill({ url, method = "GET", body = null, headers = {} }, { timeoutMs = 10_000 } = {}) {
+/** Webhook/http skill chalao (sirf public http(s), bounded response ke saath). */
+export async function executeHttpSkill(
+  { url, method = "GET", body = null, headers = {} },
+  { timeoutMs = 10_000, fetchImpl = fetchPublic } = {}
+) {
   if (!isSafePublicUrl(url)) {
     return { ok: false, error: "URL must be a public http(s) address." };
   }
   try {
-    const res = await fetch(url, {
+    const res = await fetchImpl(url, {
       method,
-      redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
+      timeoutMs,
+      maxBytes: 100_000,
       headers: {
         "Content-Type": "application/json",
         "User-Agent": "jarvis-x-skill",
-        ...Object.fromEntries(Object.entries(headers || {}).filter(([k]) => !/authorization|cookie/i.test(k)))
+        ...Object.fromEntries(Object.entries(headers || {}))
       },
-      body: body && method !== "GET" ? JSON.stringify(body) : undefined
+      body: body !== null && !["GET", "HEAD"].includes(String(method).toUpperCase()) ? JSON.stringify(body) : undefined
     });
     const text = await res.text();
     let parsed = null;
@@ -128,9 +123,12 @@ export async function executeHttpSkill({ url, method = "GET", body = null, heade
     } catch {
       parsed = text.slice(0, 2000);
     }
-    return { ok: res.ok, status: res.status, body: parsed };
+    return { ok: res.ok, status: res.status, body: parsed, finalUrl: res.finalUrl || res.url };
   } catch (err) {
-    return { ok: false, error: String(err?.message || err).slice(0, 300) };
+    return {
+      ok: false,
+      error: err instanceof PublicFetchError ? err.message : "The public HTTP request could not be completed."
+    };
   }
 }
 

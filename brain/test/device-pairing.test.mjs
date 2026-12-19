@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApiHandler } from "../api/index.mjs";
+import { webSkills } from "../src/skills/web-skills.mjs";
 
 function invokeRegistration(handler, deviceId, token) {
   return new Promise((resolve, reject) => {
@@ -24,6 +25,10 @@ function invokeRegistration(handler, deviceId, token) {
     Promise.resolve(handler(req, res)).catch(reject);
   });
 }
+
+test("QR generation stays removed from the executable skill catalog", () => {
+  assert.equal(webSkills.some((skill) => skill.name === "generate_qr"), false);
+});
 
 test("Pair now accepts only the exact downloaded Device ID/token map", async (t) => {
   const deviceId = "android-1234abcd";

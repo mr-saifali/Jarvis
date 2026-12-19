@@ -3,7 +3,7 @@
  * Deterministic planner hamesha pehle; model sirf tab jab request novel/compound ho.
  * Model ka plan validator se guzarta hai — model kabhi bhi seedha execute nahi karta.
  */
-import { llmJSON, llmConfig, ModelUnavailable } from "../llm/index.mjs";
+import { llmJSON, llmConfig, ModelUnavailable, SpendingLimitError } from "../llm/index.mjs";
 import { planTask } from "../llm/router.mjs";
 import { buildContext } from "../memory/index.mjs";
 import { toolForModel, validateActions } from "./tools.mjs";
@@ -78,7 +78,7 @@ export function validatePlan(data, prompt) {
 
 export async function planWithModel(store, { prompt, device = null, task = null, sessionId = null }) {
   const resolvedTask = task || planTask(prompt);
-  const memoryCtx = await buildContext(store, prompt);
+  const memoryCtx = await buildContext(store, prompt, { deviceId: device?.id || null });
   const messages = [
     { role: "system", content: SYSTEM },
     ...(memoryCtx ? [{ role: "system", content: memoryCtx }] : []),
@@ -121,7 +121,7 @@ export async function planHybrid(store, { prompt, device = null, deterministic =
     if (!isFallbackIntent(deterministic)) return { plan: deterministic, source: "deterministic" };
   }
 
-  if (!allowModel || !llmConfig().enabled) {
+  if (!allowModel || (!planner && !llmConfig().enabled)) {
     if (deterministic) return { plan: deterministic, source: "fallback" };
     throw new ModelUnavailable("No planner available: deterministic plan missing and no LLM configured.");
   }
@@ -134,6 +134,10 @@ export async function planHybrid(store, { prompt, device = null, deterministic =
     // (planWithModel pehle se validate karta hai — validatePlan idempotent hai.)
     return { plan: validatePlan(raw, prompt), source: "model" };
   } catch (err) {
+    // A budget/opt-in denial is a control decision, not a model outage. Never
+    // turn it into a generic notify/action plan that could be queued as if the
+    // user's intent had been executed or approved.
+    if (err instanceof SpendingLimitError || err?.name === "SpendingLimitError") throw err;
     if (deterministic) return { plan: deterministic, source: "fallback", error: err.message };
     throw err;
   }

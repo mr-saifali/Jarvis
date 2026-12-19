@@ -1,7 +1,7 @@
 /**
  * MARCUS X — Perception: screenshot/photo ko structured screen-state me badlo.
- * Model env-driven hai (default GPT-6 Astra vision). Koi model na ho to caller
- * deterministic fallback use kare — kabhi bhi andha nahi chalta.
+ * Vision requires an explicit model route, separate vision opt-in, and spending
+ * authorization. No implicit vision model or silent paid fallback is used.
  */
 import crypto from "node:crypto";
 import { llmJSON, llmConfig, ModelUnavailable } from "../llm/index.mjs";
@@ -97,21 +97,28 @@ export async function summarizeScreen(screenState, { store = null, sessionId = n
   if (!llmConfig().enabled) {
     return `${screenState.app}: ${screenState.text.slice(0, 300)}`;
   }
-  const { llmComplete } = await import("../llm/index.mjs");
-  const out = await llmComplete({
-    task: "extract",
-    route: "perception",
-    store,
-    sessionId,
-    messages: [
-      {
-        role: "system",
-        content: "Summarize this phone screen state in 1-3 short sentences for the user. Same language as the content. No invented facts."
-      },
-      { role: "user", content: JSON.stringify(screenState).slice(0, 4000) }
-    ],
-    maxTokens: 250,
-    temperature: 0.3
-  });
-  return out.content.trim();
+  try {
+    const { llmComplete } = await import("../llm/index.mjs");
+    const out = await llmComplete({
+      task: "extract",
+      route: "perception",
+      store,
+      sessionId,
+      messages: [
+        {
+          role: "system",
+          content: "Summarize this phone screen state in 1-3 short sentences for the user. Same language as the content. No invented facts."
+        },
+        { role: "user", content: JSON.stringify(screenState).slice(0, 4000) }
+      ],
+      maxTokens: 250,
+      temperature: 0.3
+    });
+    return out.content.trim();
+  } catch (error) {
+    if (error instanceof ModelUnavailable) {
+      return `${screenState.app}: ${screenState.text.slice(0, 300)} (local extract; model unavailable)`;
+    }
+    throw error;
+  }
 }

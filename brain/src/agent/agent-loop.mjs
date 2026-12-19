@@ -99,7 +99,7 @@ export class AgentLoop {
     if (availableProviders.length === 0) {
       return {
         success: false,
-        result: 'Koi LLM provider configured nahi hai — pehle API key daalo (Anthropic / OpenAI / OpenRouter / Gemini / Fable).',
+        result: 'Koi explicit LLM provider/model configured nahi hai — provider credential, model route aur spending budgets chahiye. Deterministic controls available hain.',
         steps: [{ iteration: 0, type: 'error', content: 'no_providers' }],
         tokensUsed: 0,
         executionId,

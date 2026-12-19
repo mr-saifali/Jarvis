@@ -33,13 +33,26 @@ import { describeScreen, summarizeScreen } from "../src/perception/index.mjs";
 import { listSkillManifests, registerSkill, executeSkill } from "../src/skills/registry.mjs";
 import { utilitySkills, getWeather, getNews, translate, convertUnit, defineWord, solveMath, findSynonyms, getIPInfo, getJoke, getFact, convertCurrency } from "../src/skills/utility-skills.mjs";
 import { phoneSkills, screenOCR, createSmartReminder, analyzeAppUsage, getBatteryTips, getFocusModeConfig, organizeFiles } from "../src/skills/phone-skills.mjs";
-import { webSkills, webSearch, readWebPage, summarizeText, shortenUrl, generateQR, lookupIP, checkPasswordStrength, analyzeText, generatePalette } from "../src/skills/web-skills.mjs";
-import { aiSkills, runCode, analyzeSentiment, getTTSConfig, generateName, romanNumeral, calculateAge, findEmoji, generateLorem, calculateHours } from "../src/skills/ai-skills.mjs";
+import { webSkills, webSearch, readWebPage, summarizeText, shortenUrl, lookupIP, checkPasswordStrength, analyzeText, generatePalette } from "../src/skills/web-skills.mjs";
+import { aiSkills, analyzeSentiment, getTTSConfig, generateName, romanNumeral, calculateAge, findEmoji, generateLorem, calculateHours } from "../src/skills/ai-skills.mjs";
 import { productivitySkills, createEmailDraft, planDay, trackHealth, planWorkout, planStudy, findRecipe, generateInvoice, planTrip } from "../src/skills/productivity-skills.mjs";
-import { maskedConfig, budgetStatus, llmConfig } from "../src/llm/index.mjs";
+import { maskedConfig, budgetStatus, llmConfig, sanitizedBaseUrl } from "../src/llm/index.mjs";
+import { getSpendingGuard, SpendingLimitError } from "../src/llm/spending-guard.mjs";
 import { listAbilities, abilitySummary, getAbility, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
+import { getExpansionCapabilities, expansionCapabilitySummary, validateExpansionCatalog } from "../src/capabilities/expansion.mjs";
 import { sanitizeOperatorProfile } from "../src/persona/marcus-persona.mjs";
 import { createDownloadGate } from "../src/download-gate.mjs";
+import {
+  createDeviceAutomation,
+  listDeviceAutomations,
+  setDeviceAutomationEnabled,
+  deleteDeviceAutomation
+} from "../src/device-automation.mjs";
+import {
+  runEphemeralTerminal,
+  sandboxProviderStatus
+} from "../src/sandbox/terminal.mjs";
+import { createCodeIntelligence } from "../src/code-intelligence.mjs";
 
 // Deploy verification ke liye — /api/health (public) ye version dikhata hai.
 const BRAIN_VERSION = "1.2.0";
@@ -58,6 +71,16 @@ function sendJson(res, status, payload) {
   res.end(JSON.stringify(payload));
 }
 
+function sendModelError(res, error, fallbackStatus = 502) {
+  const spending = error instanceof SpendingLimitError || error?.name === "SpendingLimitError";
+  const status = spending ? 503 : fallbackStatus;
+  return sendJson(res, status, {
+    ok: false,
+    error: spending || status < 500 ? String(error?.message || error) : "Model request could not be completed.",
+    ...(error?.code ? { code: error.code } : {})
+  });
+}
+
 function skillPayload(result, extra = {}) {
   const error = result?.error || (result?.ok === false ? (result.message || "Skill execution failed") : "");
   return {
@@ -69,9 +92,18 @@ function skillPayload(result, extra = {}) {
   };
 }
 
-async function readBody(req) {
-  if (req.body && typeof req.body === "object") return req.body;
+async function readBody(req, maxBytes = 0) {
+  const checkSize = (size) => {
+    if (maxBytes > 0 && size > maxBytes) {
+      throw Object.assign(new Error("Request body is too large."), { status: 413, code: "BODY_TOO_LARGE" });
+    }
+  };
+  if (req.body && typeof req.body === "object") {
+    checkSize(Buffer.byteLength(JSON.stringify(req.body), "utf8"));
+    return req.body;
+  }
   if (typeof req.body === "string") {
+    checkSize(Buffer.byteLength(req.body, "utf8"));
     try {
       return JSON.parse(req.body);
     } catch {
@@ -79,8 +111,12 @@ async function readBody(req) {
     }
   }
   const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    size += buffer.length;
+    checkSize(size);
+    chunks.push(buffer);
   }
   const raw = Buffer.concat(chunks).toString("utf8").trim();
   if (!raw) return {};
@@ -112,7 +148,7 @@ function publicSettings({confirm_sensitive_actions, timezone, llm_config = {}, o
     confirm_sensitive_actions,
     timezone,
     operator_profile: sanitizeOperatorProfile(operator_profile),
-    llm_config: {enabled, provider, model, baseUrl, apiKey: apiKey ? "••••••••" : ""}
+    llm_config: {enabled, provider, model, baseUrl: sanitizedBaseUrl(baseUrl), apiKey: apiKey ? "••••••••" : ""}
   };
 }
 async function claimCommands(store, id) {
@@ -202,8 +238,28 @@ async function patchUser(store, id, patch) {
 
 export function createApiHandler(
   storeFactory = () => createStoreFromEnv(process.env),
-  { downloadGate = createDownloadGate() } = {}
+  {
+    downloadGate = createDownloadGate(),
+    sandboxEnv = process.env,
+    sandboxRuntimeFactory = null,
+    sandboxNow = () => Date.now(),
+    capabilityEnv = process.env,
+    capabilityVerification = {},
+    codeEnv = process.env,
+    codeIntelligenceFactory = null
+  } = {}
 ) {
+  // Lazy construction keeps existing deployments default-deny and lets tests
+  // inject an isolated repository without changing process-wide environment.
+  let codeIntelligence = null;
+  const getCodeIntelligence = () => {
+    if (!codeIntelligence) {
+      codeIntelligence = codeIntelligenceFactory
+        ? codeIntelligenceFactory(codeEnv)
+        : createCodeIntelligence({ env: codeEnv });
+    }
+    return codeIntelligence;
+  };
   return async function handler(req, res) {
     const urlObj = new URL(req.url || "/", "http://localhost");
     const pathname = urlObj.pathname.replace(/\/+$/, "") || "/";
@@ -345,10 +401,139 @@ export function createApiHandler(
       const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && bearerToken === process.env.CRON_SECRET;
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/memory", "/api/models/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
       const identityCommandAction = /^\/api\/commands\/[^/]+\/(approve|cancel)$/.test(pathname);
-      const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction;
+      const identityAutomationAction = /^\/api\/agent\/automations\/[^/]+(?:\/toggle)?$/.test(pathname);
+      const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction || identityAutomationAction;
       if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityRouteAllowed)) return denied();
+
+      // Local spending telemetry is safe for an authenticated phone/user, but
+      // only the operator token can stop or explicitly resume remote requests.
+      if (method === "GET" && pathname === "/api/spending/status") {
+        try {
+          return sendJson(res, 200, { ok: true, spending: await getSpendingGuard().status() });
+        } catch (error) {
+          return sendModelError(res, error, 503);
+        }
+      }
+      if (method === "POST" && pathname === "/api/spending/emergency-stop") {
+        if (!operator) return denied();
+        try {
+          const body = await readBody(req, 4096);
+          if (typeof body.stop !== "boolean") {
+            return sendJson(res, 400, { ok: false, error: "stop must be true or false", code: "INVALID_SPENDING_STOP" });
+          }
+          if (!body.stop && body.confirm !== "RESUME_REMOTE_SPENDING") {
+            return sendJson(res, 400, {
+              ok: false,
+              error: "Resume requires confirm=RESUME_REMOTE_SPENDING",
+              code: "SPENDING_RESUME_CONFIRMATION_REQUIRED"
+            });
+          }
+          const spending = await getSpendingGuard().setEmergencyStop(
+            body.stop,
+            String(body.reason || "").slice(0, 300)
+          );
+          return sendJson(res, 200, { ok: true, spending });
+        } catch (error) {
+          return sendModelError(res, error, 503);
+        }
+      }
+
+      // External, ephemeral terminal. Device tokens are scoped to their own identity;
+      // account tokens use the account as the rate-limit owner. Operator/cron tokens
+      // are deliberately not accepted for interactive command execution.
+      if (pathname === "/api/sandbox/status" || pathname === "/api/sandbox/terminal") {
+        if (!identity && !authUserId) return denied();
+        if (method === "GET" && pathname === "/api/sandbox/status") {
+          return sendJson(res, 200, sandboxProviderStatus(sandboxEnv));
+        }
+        if (method === "POST" && pathname === "/api/sandbox/terminal") {
+          try {
+            const body = await readBody(req, 100_000);
+            if (body.deviceId !== undefined && (!identity || body.deviceId !== identity)) return denied();
+            const receipt = await runEphemeralTerminal({
+              body,
+              owner: identity ? `device:${identity}` : `user:${authUserId}`,
+              env: sandboxEnv,
+              loadRuntime: sandboxRuntimeFactory ? () => sandboxRuntimeFactory(sandboxEnv) : null,
+              now: sandboxNow()
+            });
+            return sendJson(res, 200, receipt);
+          } catch (error) {
+            const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
+              ? error.status
+              : 500;
+            const safeMessage = status < 500 || error?.code === "SANDBOX_SETUP_REQUIRED";
+            return sendJson(res, status, {
+              ok: false,
+              error: safeMessage ? error.message : "Sandbox request could not be completed.",
+              code: error?.code || "SANDBOX_ERROR"
+            });
+          }
+        }
+      }
+
+      // Bounded repository reading is separately opt-in. The owner and root
+      // are server-derived; request bodies can never select another owner/root.
+      if (["/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies"].includes(pathname)) {
+        if (!identity && !authUserId) return denied();
+        try {
+          const code = getCodeIntelligence();
+          if (method === "GET" && pathname === "/api/code/status") {
+            return sendJson(res, 200, await code.status());
+          }
+          if (method !== "POST" || pathname === "/api/code/status") {
+            return sendJson(res, 405, { ok: false, error: "Method not allowed", code: "METHOD_NOT_ALLOWED" });
+          }
+          const body = await readBody(req, 32_000);
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            return sendJson(res, 400, { ok: false, error: "A JSON object is required", code: "INVALID_CODE_REQUEST" });
+          }
+          if (body.deviceId !== undefined && (!identity || body.deviceId !== identity)) return denied();
+          if (body.owner !== undefined || body.root !== undefined || body.repositoryRoot !== undefined) {
+            return sendJson(res, 400, { ok: false, error: "Owner and repository root are server-controlled", code: "SERVER_CONTROLLED_CODE_SCOPE" });
+          }
+          const owner = identity ? `device:${identity}` : `user:${authUserId}`;
+          const common = { owner, confirmation: body.confirm };
+          let result;
+          if (pathname === "/api/code/search") {
+            result = await code.search({ ...common, query: body.query, path: body.path ?? "", limit: body.limit ?? 50 });
+          } else if (pathname === "/api/code/outline") {
+            result = await code.outline({ ...common, path: body.path });
+          } else {
+            result = await code.dependencies({ ...common, path: body.path });
+          }
+          return sendJson(res, 200, result);
+        } catch (error) {
+          const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 500;
+          const safeMessage = status < 500 || error?.code === "CODE_INTELLIGENCE_SETUP_REQUIRED";
+          return sendJson(res, status, {
+            ok: false,
+            error: safeMessage ? error.message : "Code intelligence request could not be completed.",
+            code: error?.code || "CODE_INTELLIGENCE_ERROR"
+          });
+        }
+      }
+
+      // Expansion status is read-only and never accepts verification from a request.
+      if (method === "GET" && pathname === "/api/capabilities/expansion") {
+        const capabilities = getExpansionCapabilities({ env: capabilityEnv, verification: capabilityVerification });
+        const errors = validateExpansionCatalog(capabilities);
+        return sendJson(res, errors.length ? 500 : 200, {
+          ok: errors.length === 0,
+          capabilities,
+          summary: expansionCapabilitySummary(capabilities),
+          ...(errors.length ? { error: "Expansion capability catalog validation failed", details: errors } : {}),
+          statusMeaning: {
+            limited: "An implementation exists with explicit provider, device, or verification limits.",
+            setup_required: "An adapter, external requirement, or configuration is still missing.",
+            configured_unverified: "Configuration is present but no live proof has been recorded.",
+            ready_verified: "Trusted server-side evidence and a proof reference are present."
+          },
+          verificationPolicy: "Environment variables and request parameters never constitute live proof."
+        });
+      }
 
       // Shared, honest capability matrix used by the dashboard and Android app.
       if (method === "GET" && pathname === "/api/abilities") {
@@ -632,8 +817,11 @@ export function createApiHandler(
         const resultMessage = String(body.resultMessage || "").trim();
         if (!resultMessage) return sendJson(res, 400, {error:"A factual Android result message is required"});
         const receiptActions = Array.isArray(body.actions) ? body.actions : [];
-        const inconsistentCompletion = body.status === "completed" && receiptActions.some((action) =>
-          !["done", "completed"].includes(action?.status)
+        const expectedActions = Array.isArray(prior.actions) ? prior.actions : [];
+        const inconsistentCompletion = body.status === "completed" && (
+          expectedActions.length === 0 ||
+          receiptActions.length !== expectedActions.length ||
+          receiptActions.some((action) => !["done", "completed"].includes(action?.status))
         );
         if (inconsistentCompletion) {
           return sendJson(res, 400, {error:"Completed acknowledgement conflicts with Android action receipts"});
@@ -677,7 +865,7 @@ export function createApiHandler(
 
       // ---------------- Marcus X: agent ----------------
       if (method === "POST" && pathname === "/api/agent") {
-        const body = await readBody(req);
+        const body = await readBody(req, 100_000);
         const prompt = String(body.prompt || "").trim();
         if (!prompt) return sendJson(res, 400, { ok: false, error: "prompt is required" });
         const deviceId = identity || body.deviceId || "auto";
@@ -707,7 +895,14 @@ export function createApiHandler(
 
       // ---------------- Marcus X: session chat (multi-turn + memory) ----------------
       if (method === "POST" && pathname === "/api/chat/session") {
-        const body = await readBody(req);
+        const body = await readBody(req, 100_000);
+        if (identity && body.deviceId && body.deviceId !== identity) return denied();
+        if (identity && body.sessionId) {
+          const ownedSession = await store.getSession(String(body.sessionId));
+          if (!ownedSession || ownedSession.device_id !== identity) {
+            return sendJson(res, 403, { ok: false, error: "This chat session does not belong to this phone" });
+          }
+        }
         const result = await routeAndExecute(store, {
           sessionId: body.sessionId || null,
           message: body.message,
@@ -731,7 +926,15 @@ export function createApiHandler(
         const body = await readBody(req);
         const text = String(body.text || "").trim();
         if (!text) return sendJson(res, 400, { ok: false, error: "text is required" });
-        const result = await remember(store, { text, source: identity ? "device" : "user", deviceId: identity });
+        if (text.length > 2000) return sendJson(res, 400, { ok: false, error: "Keep memories under 2000 characters" });
+        const explicit = body.explicit === true;
+        const result = await remember(store, {
+          text,
+          source: "user",
+          deviceId: identity,
+          explicit,
+          allowModel: !explicit
+        });
         return sendJson(res, 200, { ok: true, ...result });
       }
       if (method === "DELETE" && pathname === "/api/memory") {
@@ -769,15 +972,24 @@ export function createApiHandler(
             configured: Boolean(provider && model && cfg.providers?.[provider]?.apiKey)
           }];
         }));
+        let spending;
+        try { spending = await getSpendingGuard().status(); } catch (error) {
+          return sendModelError(res, error, 503);
+        }
         return sendJson(res, 200, {
           ok: true,
-          config: { enabled: cfg.enabled === true, models }
+          config: { enabled: cfg.enabled === true, models, explicitModelsOnly: true, automaticFallback: false },
+          spending
         });
       }
       if (method === "GET" && pathname === "/api/models") {
         const cfg = llmConfig();
         const budget = await budgetStatus(store, cfg, new Date());
-        return sendJson(res, 200, { ok: true, config: maskedConfig(cfg), budget });
+        let spending;
+        try { spending = await getSpendingGuard().status(); } catch (error) {
+          return sendModelError(res, error, 503);
+        }
+        return sendJson(res, 200, { ok: true, config: maskedConfig(cfg), budget, spending });
       }
       if (method === "GET" && pathname === "/api/traces") {
         const traces = await store.listTraces(50);
@@ -806,13 +1018,93 @@ export function createApiHandler(
         const result = await tickProactive(store, new Date());
         return sendJson(res, 200, { ok: true, ...result });
       }
+      // Phone-scoped automation management. Creation is deterministic and safe-action
+      // validated; it never exposes the broad operator command path as an enrollment API.
+      if (pathname === "/api/agent/automations") {
+        if (!identity) return denied();
+        try {
+          if (method === "GET") {
+            const result = await listDeviceAutomations(store, identity);
+            return sendJson(res, 200, { ok: true, ...result });
+          }
+          if (method === "POST") {
+            const body = await readBody(req);
+            const result = await createDeviceAutomation(store, {
+              prompt: body.prompt,
+              deviceId: identity
+            });
+            return sendJson(res, 200, { ok: true, ...result });
+          }
+          return sendJson(res, 405, { ok: false, error: "Method not allowed" });
+        } catch (err) {
+          const status = Number.isInteger(err.status) ? err.status : 500;
+          return sendJson(res, status, { ok: false, error: status === 500 ? "Automation request could not be completed" : err.message });
+        }
+      }
+      const automationMatch = pathname.match(/^\/api\/agent\/automations\/([^/]+)(\/toggle)?$/);
+      if (automationMatch) {
+        if (!identity) return denied();
+        const id = decodeURIComponent(automationMatch[1]);
+        const kind = urlObj.searchParams.get("kind") || "task";
+        if (kind !== "task" && kind !== "rule") return sendJson(res, 400, { ok: false, error: "kind must be task or rule" });
+        try {
+          if (method === "DELETE" && !automationMatch[2]) {
+            const result = await deleteDeviceAutomation(store, { deviceId: identity, id, kind });
+            return sendJson(res, 200, result);
+          }
+          if (method === "POST" && automationMatch[2] === "/toggle") {
+            const body = await readBody(req);
+            const result = await setDeviceAutomationEnabled(store, {
+              deviceId: identity,
+              id,
+              kind,
+              enabled: body.enabled
+            });
+            return sendJson(res, 200, { ok: true, ...result });
+          }
+          return sendJson(res, 405, { ok: false, error: "Method not allowed" });
+        } catch (err) {
+          const status = Number.isInteger(err.status) ? err.status : 500;
+          return sendJson(res, status, { ok: false, error: status === 500 ? "Automation change could not be confirmed" : err.message });
+        }
+      }
+
       if (method === "GET" && pathname === "/api/briefing") {
-        const device = await resolveTargetDevice(store, urlObj.searchParams.get("deviceId") || "auto");
-        const settings = await store.getSettings();
-        const result = await dailyBriefing2(store, device, settings, {
-          useModel: urlObj.searchParams.get("model") !== "0"
-        });
-        return sendJson(res, 200, { ok: true, ...result, device: device.id });
+        try {
+          const requested = urlObj.searchParams.get("deviceId");
+          if (identity && requested && requested !== identity) return denied();
+          const device = identity
+            ? await store.getDevice(identity)
+            : await resolveTargetDevice(store, requested || "auto");
+          if (!device || (identity && device.id !== identity)) {
+            return sendJson(res, 403, { ok: false, error: "Register this phone with Pair now first" });
+          }
+          const settings = await store.getSettings();
+          const result = await dailyBriefing2(store, device, settings, {
+            useModel: urlObj.searchParams.get("model") !== "0"
+          });
+          let activity = [];
+          let activityError = false;
+          try {
+            const rows = await store.listCommands(12, device.id);
+            activity = rows
+              .filter((command) => command.device_id === device.id)
+              .slice(0, 8)
+              .map((command) => ({
+                id: String(command.id || ""),
+                title: String(command.summary || command.prompt || "Marcus request").slice(0, 160),
+                status: String(command.status || "not reported").slice(0, 40),
+                detail: String(command.result_message || "").slice(0, 300),
+                source: String(command.source || "chat").slice(0, 40),
+                createdAt: String(command.created_at || "")
+              }));
+          } catch {
+            activityError = true;
+          }
+          return sendJson(res, 200, { ok: true, ...result, activity, activityError, device: device.id });
+        } catch (err) {
+          return sendJson(res, 503, { ok: false, error: "Briefing is temporarily unavailable" });
+        }
       }
 
       // ---------------- Marcus X: skills ----------------
@@ -833,7 +1125,8 @@ export function createApiHandler(
 
       // ---------------- Marcus X: perception ----------------
       if (method === "POST" && pathname === "/api/perception/describe") {
-        const body = await readBody(req);
+        // Base64 images are bounded before decoding/model accounting.
+        const body = await readBody(req, 2_000_000);
         try {
           const state = await describeScreen({
             imageBase64: body.imageBase64 || null,
@@ -945,7 +1238,7 @@ export function createApiHandler(
 
       // Multi-model chat (unified interface)
       if (method === "POST" && pathname === "/api/llm/chat") {
-        const body = await readBody(req);
+        const body = await readBody(req, 100_000);
         const prompt = String(body.prompt || "").trim();
         if (!prompt) return sendJson(res, 400, { ok: false, error: "prompt required" });
 
@@ -955,7 +1248,7 @@ export function createApiHandler(
         if (availableProviders.length === 0) {
           return sendJson(res, 503, {
             ok: false,
-            error: "No LLM providers configured. Set API keys in environment or Settings."
+            error: "No explicit LLM provider/model configured. Set provider credential + model and the required spending budgets."
           });
         }
 
@@ -963,8 +1256,28 @@ export function createApiHandler(
           ? body.messages
           : [{ role: "user", content: prompt }];
 
-        // SSE streaming mode
+        // SSE streaming mode. Prime the async iterator before committing
+        // headers so an initial spending/opt-in denial is a real 503, not a
+        // successful HTTP 200 containing only an error event.
         if (body.stream) {
+          const taskType = body.taskType || "general";
+          const streamOptions = {
+            taskType,
+            temperature: body.temperature || 0.7,
+            maxTokens: body.maxTokens || 2048,
+            preferProvider: body.provider || null
+          };
+          let selection;
+          let iterator;
+          let first;
+          try {
+            selection = router.selectProvider(taskType, { preferProvider: body.provider || null });
+            iterator = router.chatStream(messages, streamOptions)[Symbol.asyncIterator]();
+            first = await iterator.next();
+          } catch (err) {
+            return sendModelError(res, err);
+          }
+
           res.statusCode = 200;
           res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
           res.setHeader("Cache-Control", "no-cache");
@@ -975,24 +1288,22 @@ export function createApiHandler(
             res.write(`event: ${event}\n`);
             res.write(`data: ${JSON.stringify(data)}\n\n`);
           };
-
+          sendEvent("start", { provider: selection.name, model: selection.provider.model });
+          let fullContent = "";
           try {
-            sendEvent("start", { provider: "streaming", model: router.selectProvider(body.taskType || "general").name });
-
-            let fullContent = "";
-            for await (const chunk of router.chatStream(messages, {
-              taskType: body.taskType || "general",
-              temperature: body.temperature || 0.7,
-              maxTokens: body.maxTokens || 2048,
-              preferProvider: body.provider || null
-            })) {
-              fullContent += chunk;
-              sendEvent("chunk", { content: chunk });
+            if (!first.done) {
+              fullContent += first.value;
+              sendEvent("chunk", { content: first.value });
             }
-
+            while (!first.done) {
+              first = await iterator.next();
+              if (first.done) break;
+              fullContent += first.value;
+              sendEvent("chunk", { content: first.value });
+            }
             sendEvent("done", { content: fullContent, usage: { totalChars: fullContent.length } });
           } catch (err) {
-            sendEvent("error", { error: err.message });
+            sendEvent("error", { error: err.message, ...(err?.code ? { code: err.code } : {}) });
           }
 
           res.end();
@@ -1025,19 +1336,21 @@ export function createApiHandler(
             routedFrom: result.routedFrom
           });
         } catch (err) {
-          return sendJson(res, 502, { ok: false, error: err.message });
+          return sendModelError(res, err);
         }
       }
 
       // Chat with full context (memories + device state + history)
       if (method === "POST" && pathname === "/api/chat") {
-        const body = await readBody(req);
+        const body = await readBody(req, 100_000);
         const prompt = String(body.prompt || "").trim();
         if (!prompt) return sendJson(res, 400, { ok: false, error: "prompt required" });
+        if (identity && body.deviceId && body.deviceId !== identity) return denied();
+        const deviceId = identity || body.deviceId || "auto";
 
         const router = getRouter();
         if (router.getAvailableProviders().length === 0) {
-          return sendJson(res, 503, { ok: false, error: "No LLM providers configured" });
+          return sendJson(res, 503, { ok: false, error: "No explicit LLM provider/model configured; remote spending is separately default-denied" });
         }
 
         const memory = new MemoryEngine(store);
@@ -1045,7 +1358,7 @@ export function createApiHandler(
 
         const { messages, meta } = await contextBuilder.build({
           userMessage: prompt,
-          deviceId: body.deviceId || "auto",
+          deviceId,
           source: identity ? "device" : "user",
           includeMemories: body.includeMemories !== false,
           includeDeviceState: body.includeDeviceState !== false,
@@ -1066,7 +1379,7 @@ export function createApiHandler(
 
           // Auto-extract and store facts from conversation
           try {
-            await memory.extractAndRemember(prompt, { source: "chat" });
+            await memory.extractAndRemember(prompt, { source: "chat", deviceId });
           } catch { /* non-critical */ }
 
           return sendJson(res, 200, {
@@ -1078,17 +1391,22 @@ export function createApiHandler(
             context: meta
           });
         } catch (err) {
-          return sendJson(res, 502, { ok: false, error: err.message });
+          return sendModelError(res, err);
         }
       }
 
       // LLM router status
       if (method === "GET" && pathname === "/api/llm/status") {
         const router = getRouter();
-        return sendJson(res, 200, {
-          ok: true,
-          ...router.getStatus()
-        });
+        try {
+          return sendJson(res, 200, {
+            ok: true,
+            ...router.getStatus(),
+            spending: await getSpendingGuard().status()
+          });
+        } catch (error) {
+          return sendModelError(res, error, 503);
+        }
       }
 
       // Agent execution (autonomous multi-step)
@@ -1515,9 +1833,11 @@ export function createApiHandler(
 
       return sendJson(res, 404, { ok: false, error: `Not found: ${method} ${pathname}` });
     } catch (err) {
-      return sendJson(res, err.status === 400 ? 400 : 500, {
+      const status = Number.isInteger(err?.status) ? err.status : 500;
+      return sendJson(res, status, {
         ok: false,
-        error: err?.message || "Internal server error"
+        error: err?.message || "Internal server error",
+        ...(err?.code ? { code: err.code } : {})
       });
     }
   };

@@ -1,71 +1,8 @@
 /**
  * MARCUS — AI Skills
- * Code Runner, Text-to-Speech, Sentiment Analysis, etc.
+ * Text-to-Speech, Sentiment Analysis, etc.
+ * Arbitrary code execution is provided only by the explicit ephemeral sandbox API.
  */
-
-// ═══════════════════════════════════════════
-// CODE RUNNER — Execute code snippets
-// ═══════════════════════════════════════════
-export async function runCode({ code, language = "javascript" }) {
-  const startTime = Date.now();
-
-  try {
-    if (language === "javascript" || language === "js") {
-      // Safe JS execution
-      const logs = [];
-      const originalLog = console.log;
-      console.log = (...args) => logs.push(args.map(a => typeof a === "object" ? JSON.stringify(a) : String(a)).join(" "));
-
-      let result;
-      try {
-        // Wrap in async function to support await
-        result = await Function(`"use strict"; return (async () => { ${code} })()`)();
-      } finally {
-        console.log = originalLog;
-      }
-
-      return {
-        language: "javascript",
-        success: true,
-        output: logs.join("\n") || (result !== undefined ? String(result) : "No output"),
-        result: result !== undefined ? result : null,
-        execution_time: `${Date.now() - startTime}ms`
-      };
-    }
-
-    if (language === "python" || language === "py") {
-      // Python execution via subprocess (if available)
-      const { execSync } = await import("node:child_process");
-      const fs = await import("node:fs");
-      const os = await import("node:os");
-      const path = await import("node:path");
-
-      const tmpFile = path.join(os.tmpdir(), `marcus_${Date.now()}.py`);
-      fs.writeFileSync(tmpFile, code);
-
-      try {
-        const output = execSync(`python3 ${tmpFile} 2>&1`, { timeout: 10000, encoding: "utf8" });
-        return {
-          language: "python",
-          success: true,
-          output: output.trim(),
-          execution_time: `${Date.now() - startTime}ms`
-        };
-      } finally {
-        fs.unlinkSync(tmpFile);
-      }
-    }
-
-    return { error: `Language "${language}" not supported. Use: javascript, python` };
-  } catch (err) {
-    return {
-      language,
-      success: false,
-      error: err.message,
-      execution_time: `${Date.now() - startTime}ms`
-    };
-  }
-}
 
 // ═══════════════════════════════════════════
 // SENTIMENT ANALYSIS (rule-based + LLM)
@@ -357,12 +294,6 @@ export function calculateHours({ start, end, break_minutes = 0 }) {
 // SKILL REGISTRY
 // ═══════════════════════════════════════════
 export const aiSkills = [
-  {
-    name: "run_code",
-    description: "Execute code snippets (JavaScript, Python)",
-    category: "code",
-    execute: runCode
-  },
   {
     name: "sentiment",
     description: "Analyze sentiment of text (positive/negative/neutral)",

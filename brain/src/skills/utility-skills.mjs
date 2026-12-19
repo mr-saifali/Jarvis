@@ -4,6 +4,8 @@
  * Sab free APIs use karte hain (no API key needed for most)
  */
 
+import { evaluateMathExpression } from "./math-expression.mjs";
+
 // ═══════════════════════════════════════════
 // WEATHER (Open-Meteo — free, no key)
 // ═══════════════════════════════════════════
@@ -224,25 +226,12 @@ export async function defineWord({ word }) {
 // ═══════════════════════════════════════════
 export function solveMath({ expression }) {
   try {
-    // Safe math evaluation
-    const sanitized = expression
-      .replace(/[^0-9+\-*/().^%\s]/g, '')
-      .replace(/\^/g, '**')
-      .replace(/%/g, '/100*');
-
-    if (!sanitized.trim()) return { error: "Invalid expression" };
-
-    // Evaluate with Function constructor (safe for math only)
-    const result = Function(`"use strict"; return (${sanitized})`)();
-
-    if (typeof result !== 'number' || !isFinite(result)) {
-      return { error: "Result is not a valid number" };
-    }
-
+    const result = evaluateMathExpression(expression);
+    const cleanExpression = String(expression).trim();
     return {
-      expression,
+      expression: cleanExpression,
       result: Number(result.toFixed(10)),
-      steps: generateMathSteps(expression, result)
+      steps: generateMathSteps(cleanExpression, result)
     };
   } catch (err) {
     return { error: `Math error: ${err.message}` };

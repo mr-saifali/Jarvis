@@ -18,10 +18,13 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import com.jarvis.agent.ExecutionStore
+import com.jarvis.agent.MainActivity
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfileStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -65,6 +68,15 @@ class MarcusForegroundService : Service() {
         val intent = Intent(this, MarcusForegroundService::class.java).setAction(ASK)
         val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
         val pending = PendingIntent.getService(this, 1, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutable)
+        val openIntent = Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.OPEN_CONSOLE, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val openPending = PendingIntent.getActivity(
+            this,
+            2,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val action = NotificationCompat.Action.Builder(android.R.drawable.ic_btn_speak_now, "Ask Marcus", pending)
             .addRemoteInput(RemoteInput.Builder(INPUT).setLabel("Type a command").build())
             .setAuthenticationRequired(true).build()
@@ -73,6 +85,7 @@ class MarcusForegroundService : Service() {
             .setContentTitle("MARCUS command bar")
             .setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setVisibility(NotificationCompat.VISIBILITY_SECRET).setOnlyAlertOnce(true)
+            .setContentIntent(openPending)
             .setOngoing(true).addAction(action).build()
     }
 
@@ -88,10 +101,21 @@ class MarcusForegroundService : Service() {
                 locked -> status("Unlock your phone, then submit again.")
                 input.length !in 1..1000 -> status("Enter a command between 1 and 1000 characters.")
                 else -> scope.launch {
+                    val id = ExecutionStore.begin(input, AutonomyMode.AUTO, "Notification")
                     try {
                         val outcome = MarcusCommandProcessor(applicationContext).process(input)
-                        status("${outcome.statusLabel}: ${outcome.message}".take(500))
+                        ExecutionStore.complete(id, outcome)
+                        val review = if (outcome.state == CommandState.APPROVAL) {
+                            " Open Marcus to review exact action details."
+                        } else {
+                            ""
+                        }
+                        status("${outcome.statusLabel}: ${outcome.message}$review".take(500))
+                    } catch (e: CancellationException) {
+                        ExecutionStore.event(id, "Request cancelled", "No result is assumed.")
+                        throw e
                     } catch (_: Exception) {
+                        ExecutionStore.event(id, "Request not confirmed", "Check command history before retrying.")
                         status("Could not confirm submission. Check connection and command history before retrying.")
                     }
                 }

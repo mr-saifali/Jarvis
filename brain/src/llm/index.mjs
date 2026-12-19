@@ -4,11 +4,14 @@
  */
 import { llmConfig, resolveModel, ModelUnavailable } from "./models.mjs";
 import { callProvider } from "./providers.mjs";
+import { SpendingLimitError } from "./spending-guard.mjs";
 import { traceCall, assertBudget, promptHash } from "./tracing.mjs";
 
 const RETRYABLE = /429|5\d\d|timeout|abort|network|ECONN|fetch failed|overloaded/i;
 
-async function withRetry(fn, attempts = 2) {
+// Retries are opt-in because every attempt can consume provider quota. The
+// spending guard independently accounts for each attempt.
+async function withRetry(fn, attempts = 1) {
   let lastErr;
   for (let i = 0; i < attempts; i++) {
     try {
@@ -38,13 +41,20 @@ export async function llmComplete({
   signal = null,
   store = null,
   sessionId = null,
-  route = "agent"
+  route = "agent",
+  retryAttempts = 1,
+  spendingGuard = null,
+  env = process.env
 }) {
-  const cfg = llmConfig();
+  const cfg = llmConfig(env);
   if (!cfg.enabled) throw new ModelUnavailable("No LLM provider configured.");
   await assertBudget(store, cfg, new Date());
   const resolved = resolveModel(task, cfg);
 
+  const attempts = Number(retryAttempts);
+  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 3) {
+    throw new SpendingLimitError("RETRY_LIMIT_INVALID", "retryAttempts must be an integer from 1 to 3.");
+  }
   const started = Date.now();
   const hash = promptHash(JSON.stringify(messages || []).slice(0, 4000));
   let result, error;
@@ -61,8 +71,11 @@ export async function llmComplete({
         maxTokens,
         temperature,
         timeoutMs: timeoutMs || resolved.timeoutMs,
-        signal
-      })
+        signal,
+        task,
+        spendingGuard,
+        env
+      }), attempts
     );
   } catch (err) {
     error = err;
@@ -98,7 +111,10 @@ export async function llmJSON({
   temperature = 0.1,
   store = null,
   sessionId = null,
-  route = "agent"
+  route = "agent",
+  retryAttempts = 1,
+  spendingGuard = null,
+  env = process.env
 }) {
   const tool = {
     name: schemaName,
@@ -121,7 +137,10 @@ export async function llmJSON({
     temperature,
     store,
     sessionId,
-    route
+    route,
+    retryAttempts,
+    spendingGuard,
+    env
   });
 
   const toolData = result.toolCalls.find((c) => c.name === schemaName)?.arguments;
@@ -154,9 +173,18 @@ export function parseJSON(text) {
   return null;
 }
 
-export { llmConfig, resolveModel, ModelUnavailable, maskedConfig } from "./models.mjs";
+export { llmConfig, resolveModel, ModelUnavailable, maskedConfig, sanitizedBaseUrl } from "./models.mjs";
 export { classifyTask, suggestModelUse, planTask, isComplex } from "./router.mjs";
 export { budgetStatus, spendSince } from "./tracing.mjs";
+export {
+  SpendingGuard,
+  SpendingLimitError,
+  JsonSpendingLedger,
+  MemorySpendingLedger,
+  getSpendingGuard,
+  spendingPolicy,
+  guardedFetch
+} from "./spending-guard.mjs";
 
 // Merged PR #13 ka multi-provider router — alag system, dono coexist karte hain.
 export { ProviderRouter, getRouter, resetRouter } from "./provider-router.mjs";

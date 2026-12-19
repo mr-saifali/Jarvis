@@ -1,18 +1,34 @@
 // MARCUS — OpenRouter Provider (Fallback: any open model)
 // Access to hundreds of models via unified API
+import { guardedFetch } from '../spending-guard.mjs';
+
 const PROVIDER = 'openrouter';
 const DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
 export class OpenRouterProvider {
-  constructor({ apiKey, model = 'anthropic/claude-sonnet-4', baseUrl = DEFAULT_BASE_URL }) {
+  constructor({ apiKey, model, baseUrl = DEFAULT_BASE_URL, spendingGuard = null, env = process.env }) {
     if (!apiKey) throw new Error('OpenRouter API key required');
+    if (!model) throw new Error('OpenRouter explicit model required');
     this.apiKey = apiKey;
     this.model = model;
     this.baseUrl = baseUrl;
     this.provider = PROVIDER;
+    this.spendingGuard = spendingGuard;
+    this.env = env;
   }
 
   get name() { return PROVIDER; }
+
+  _fetch(url, options, task = 'general') {
+    return guardedFetch(url, options, {
+      provider: PROVIDER,
+      model: this.model,
+      baseUrl: this.baseUrl,
+      task,
+      spendingGuard: this.spendingGuard,
+      env: this.env
+    });
+  }
 
   /**
    * Unified chat interface — OpenAI-compatible format
@@ -43,7 +59,7 @@ export class OpenRouterProvider {
       }));
     }
 
-    const res = await fetch(this.baseUrl, {
+    const res = await this._fetch(this.baseUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -53,7 +69,7 @@ export class OpenRouterProvider {
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(60000)
-    });
+    }, options.taskType || 'general');
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -99,7 +115,7 @@ export class OpenRouterProvider {
       }));
     }
 
-    const res = await fetch(this.baseUrl, {
+    const res = await this._fetch(this.baseUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -109,7 +125,7 @@ export class OpenRouterProvider {
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(120000)
-    });
+    }, options.taskType || 'general');
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');

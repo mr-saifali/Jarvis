@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { llmConfig, resolveModel, computeCostUsd, ModelUnavailable, maskedConfig } from "../src/llm/models.mjs";
 import { parseJSON, llmJSON, llmComplete } from "../src/llm/index.mjs";
 import { classifyTask, suggestModelUse } from "../src/llm/router.mjs";
+import { enableRemoteRequestsForTests } from "./remote-test-helper.mjs";
+
+const restoreRemoteRequests = enableRemoteRequestsForTests();
+test.after(restoreRemoteRequests);
 
 test("LLM config is env-driven and masks keys", () => {
   const original = { ...process.env };
@@ -120,6 +124,7 @@ test("Anthropic adapter maps system prompt, tools and usage", async () => {
       );
     };
     process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+    process.env.JARVIS_LLM_SMART_MODEL = "anthropic:claude-test";
     const out = await llmComplete({
       task: "memory_write",
       messages: [

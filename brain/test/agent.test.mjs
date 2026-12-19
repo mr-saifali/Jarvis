@@ -7,6 +7,10 @@ import { LocalJsonStore } from "../src/store.mjs";
 import { validateToolCall, validateActions, TOOL_NAMES, isSensitiveTool } from "../src/agent/tools.mjs";
 import { validatePlan, planHybrid } from "../src/agent/planner.mjs";
 import { dispatchAgentCommand, dispatchCommand } from "../src/engine.mjs";
+import { enableRemoteRequestsForTests } from "./remote-test-helper.mjs";
+
+const restoreRemoteRequests = enableRemoteRequestsForTests();
+test.after(restoreRemoteRequests);
 
 function fixture(t) {
   const dir = mkdtempSync(path.join(tmpdir(), "jarvis-agent-"));
@@ -142,6 +146,37 @@ test("dispatchCommand routes novel requests to the agent when a model is configu
     if (originalKey) process.env.OPENAI_API_KEY = originalKey;
     else delete process.env.OPENAI_API_KEY;
     delete process.env.JARVIS_LLM_SMART_MODEL;
+  }
+});
+
+test("spending denial never queues a deterministic fallback action", async t => {
+  const store = fixture(t);
+  const keys = [
+    "OPENAI_API_KEY", "JARVIS_LLM_SMART_MODEL", "JARVIS_REMOTE_LLM_ENABLED",
+    "GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_FLASH_MODEL"
+  ];
+  const original = new Map(keys.map((key) => [key, process.env[key]]));
+  try {
+    process.env.OPENAI_API_KEY = "sk-test";
+    process.env.JARVIS_LLM_SMART_MODEL = "openai:gpt-explicit";
+    process.env.JARVIS_REMOTE_LLM_ENABLED = "false";
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_API_KEY;
+    delete process.env.GEMINI_FLASH_MODEL;
+    const fetcher = t.mock.method(globalThis, "fetch", async () => {
+      throw new Error("network must not be reached");
+    });
+    await assert.rejects(
+      dispatchCommand(store, { prompt: "do something weird xyz", deviceId: "sim-pixel-9" }),
+      (error) => error?.name === "SpendingLimitError"
+    );
+    assert.equal((await store.listCommands()).length, 0);
+    assert.equal(fetcher.mock.callCount(), 0);
+  } finally {
+    for (const [key, value] of original) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });
 

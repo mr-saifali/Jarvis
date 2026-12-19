@@ -80,9 +80,9 @@ function defaultLocalState() {
       timezone: "Asia/Kolkata",
       operator_profile: { name: "Operator", callSign: "", title: "Personal assistant", language: "en-IN" },
       llm_config: {
-        provider: "openai-compatible",
-        baseUrl: "https://api.openai.com/v1/chat/completions",
-        model: "gpt-4o-mini",
+        provider: "",
+        baseUrl: "",
+        model: "",
         apiKey: "",
         enabled: false
       },
@@ -188,8 +188,9 @@ export class LocalJsonStore {
     return merged;
   }
 
-  async listCommands(limit = 40) {
-    return [...this._read().commands]
+  async listCommands(limit = 40, deviceId = null) {
+    return this._read().commands
+      .filter((command) => !deviceId || command.device_id === deviceId)
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
       .slice(0, limit);
   }
@@ -644,9 +645,9 @@ export class SupabaseRestStore {
       timezone: "Asia/Kolkata",
       operator_profile: { name: "Operator", callSign: "", title: "Personal assistant", language: "en-IN" },
       llm_config: {
-        provider: "openai-compatible",
-        baseUrl: "https://api.openai.com/v1/chat/completions",
-        model: "gpt-4o-mini",
+        provider: "",
+        baseUrl: "",
+        model: "",
         apiKey: "",
         enabled: false
       }
@@ -703,10 +704,11 @@ export class SupabaseRestStore {
     return rows?.[0] || device;
   }
 
-  async listCommands(limit = 40) {
+  async listCommands(limit = 40, deviceId = null) {
+    const scope = deviceId ? `&device_id=eq.${encodeURIComponent(deviceId)}` : "";
     return (
       (await this._rest("jarvis_commands", {
-        query: `order=created_at.desc&limit=${limit}`
+        query: `order=created_at.desc&limit=${limit}${scope}`
       })) || []
     );
   }

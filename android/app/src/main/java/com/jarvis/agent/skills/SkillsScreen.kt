@@ -339,7 +339,6 @@ private fun getFallbackSkills(): List<Skill> = listOf(
     Skill("read_page", "Read page", "WEB"),
     Skill("summarize", "Summarize", "WEB"),
     Skill("shorten_url", "Shorten URL", "WEB"),
-    Skill("run_code", "Run code", "AI"),
     Skill("sentiment", "Sentiment analysis", "AI"),
     Skill("generate_name", "Generate names", "AI"),
     Skill("find_emoji", "Find emoji", "AI"),

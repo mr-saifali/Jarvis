@@ -42,16 +42,16 @@ fun MarcusMessageBubble(
                     entry.prompt,
                     modifier = Modifier
                         .clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
-                        .background(HudColors.Champagne)
+                        .background(MarcusColors.current.accent)
                         .padding(horizontal = 15.dp, vertical = 11.dp),
-                    color = HudColors.Carbon,
+                    color = MarcusColors.current.onAccent,
                     fontSize = 15.sp,
                     lineHeight = 22.sp
                 )
                 Text(
                     "${entry.source} · ${chatTime(entry.createdAt)}",
                     modifier = Modifier.padding(top = 4.dp, end = 3.dp),
-                    color = HudColors.Muted,
+                    color = MarcusColors.current.mutedText,
                     fontFamily = MarcusFonts.Mono,
                     fontSize = 9.sp
                 )
@@ -66,7 +66,7 @@ fun MarcusMessageBubble(
                 Text(
                     "Marcus",
                     modifier = Modifier.padding(bottom = 4.dp, start = 3.dp),
-                    color = HudColors.Ash,
+                    color = MarcusColors.current.secondaryText,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -83,7 +83,7 @@ fun MarcusMessageBubble(
                 Text(
                     chatTime(entry.events.lastOrNull()?.at ?: entry.createdAt),
                     modifier = Modifier.padding(top = 4.dp, start = 3.dp),
-                    color = HudColors.Muted,
+                    color = MarcusColors.current.mutedText,
                     fontFamily = MarcusFonts.Mono,
                     fontSize = 9.sp
                 )
@@ -108,8 +108,8 @@ private fun AgentBubble(
     Column(
         modifier = Modifier
             .clip(shape)
-            .background(HudColors.Graphite)
-            .border(1.dp, HudColors.Hairline, shape)
+            .background(MarcusColors.current.surface)
+            .border(1.dp, MarcusColors.current.outline, shape)
             .padding(horizontal = 15.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
@@ -138,13 +138,13 @@ private fun PendingContent(entry: WorkbenchEntry, isActive: Boolean) {
             CircularProgressIndicator(
                 modifier = Modifier.size(15.dp).padding(top = 2.dp),
                 strokeWidth = 2.dp,
-                color = HudColors.Champagne
+                color = MarcusColors.current.accent
             )
         }
         Text(
             if (isActive) (entry.events.lastOrNull()?.detail ?: "Marcus is working…")
             else "No result has been recorded for this request yet.",
-            color = if (isActive) HudColors.Ash else HudColors.Amber,
+            color = if (isActive) MarcusColors.current.secondaryText else MarcusColors.current.warning,
             fontSize = 13.sp,
             lineHeight = 19.sp
         )
@@ -178,16 +178,16 @@ private fun OutcomeContent(
         ) {
             Text(
                 latestEvent.detail,
-                color = if (latestEvent.tone == CommandState.ERROR) HudColors.Oxide else HudColors.Amber,
+                color = if (latestEvent.tone == CommandState.ERROR) MarcusColors.current.error else MarcusColors.current.warning,
                 fontSize = 11.sp,
                 lineHeight = 16.sp
             )
         }
-        Text(outcome.message, color = HudColors.Ivory, fontSize = 14.sp, lineHeight = 21.sp)
+        Text(outcome.message, color = MarcusColors.current.text, fontSize = 14.sp, lineHeight = 21.sp)
         if (outcome.verification.isNotBlank()) {
             Text(
                 outcome.verification,
-                color = HudColors.SoftBrass,
+                color = MarcusColors.current.accentSoft,
                 fontFamily = MarcusFonts.Mono,
                 fontSize = 9.sp,
                 lineHeight = 14.sp
@@ -195,13 +195,13 @@ private fun OutcomeContent(
         }
         ReceiptContent(outcome)
         ApprovalContent(entry, outcome, busy, onApprove, onCancel)
-        if (isLatest) {
+        if (isLatest && outcome.state != CommandState.SANDBOX_SUCCEEDED && outcome.state != CommandState.SANDBOX_FAILED) {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 TextButton(onClick = { onReplay(outcome) }) {
-                    Text("Replay", color = HudColors.Ash, fontSize = 11.sp)
+                    Text("Replay", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
                 }
                 TextButton(onClick = onStopVoice) {
-                    Text("Stop voice", color = HudColors.Ash, fontSize = 11.sp)
+                    Text("Stop voice", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
                 }
             }
         }
@@ -211,21 +211,21 @@ private fun OutcomeContent(
 @Composable
 private fun ReceiptContent(outcome: CommandOutcome) {
     if (outcome.actionReceipts.isEmpty()) return
-    HorizontalDivider(color = HudColors.Hairline)
+    HorizontalDivider(color = MarcusColors.current.outline)
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         outcome.actionReceipts.forEach { receipt ->
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(receipt.label, color = HudColors.Ivory, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(receipt.label, color = MarcusColors.current.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 if (receipt.detail.isNotBlank()) {
-                    Text(receipt.detail, color = HudColors.Ash, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text(receipt.detail, color = MarcusColors.current.secondaryText, fontSize = 11.sp, lineHeight = 16.sp)
                 }
                 Text(
                     receipt.receiptStatusLabel,
                     color = when (receipt.status.lowercase()) {
-                        "failed", "error", "blocked" -> HudColors.Oxide
-                        "done", "completed" -> HudColors.Sage
-                        "cancelled", "skipped" -> HudColors.Ash
-                        else -> HudColors.Amber
+                        "failed", "error", "blocked" -> MarcusColors.current.error
+                        "done", "completed" -> MarcusColors.current.success
+                        "cancelled", "skipped" -> MarcusColors.current.secondaryText
+                        else -> MarcusColors.current.warning
                     },
                     fontFamily = MarcusFonts.Mono,
                     fontSize = 8.sp,
@@ -247,22 +247,32 @@ private fun ApprovalContent(
     if (outcome.commandId.isBlank()) return
     when (outcome.state) {
         CommandState.APPROVAL -> {
-            HorizontalDivider(color = HudColors.Hairline)
+            HorizontalDivider(color = MarcusColors.current.outline)
             Text(
-                "Review this request and its reported actions. Approval releases the command; execution is not confirmed until a receipt returns.",
-                color = HudColors.Amber,
+                if (outcome.approvalReviewReady) {
+                    "Review this request and every reported action. Approval releases the command; execution is not confirmed until a receipt returns."
+                } else {
+                    "Approval is disabled because action review details are missing. No command has been approved."
+                },
+                color = MarcusColors.current.warning,
                 fontSize = 11.sp,
                 lineHeight = 16.sp
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HudButton("Approve", { onApprove(entry) }, modifier = Modifier.weight(1f), primary = true, enabled = !busy)
+                HudButton(
+                    "Approve",
+                    { onApprove(entry) },
+                    modifier = Modifier.weight(1f),
+                    primary = true,
+                    enabled = !busy && outcome.approvalReviewReady
+                )
                 HudButton("Cancel", { onCancel(entry) }, modifier = Modifier.weight(1f), enabled = !busy)
             }
         }
         CommandState.QUEUED -> {
             Text(
                 "Queued is not completed. Cancellation works only while the Brain still reports this command as queued.",
-                color = HudColors.Ash,
+                color = MarcusColors.current.secondaryText,
                 fontSize = 11.sp,
                 lineHeight = 16.sp
             )

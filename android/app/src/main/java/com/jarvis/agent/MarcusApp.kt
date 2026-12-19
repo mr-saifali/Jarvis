@@ -12,8 +12,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,12 +33,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
+import com.jarvis.agent.data.MarcusThemeMode
 import com.jarvis.agent.data.OperatorProfile
 import com.jarvis.agent.data.OperatorProfileStore
 import com.jarvis.agent.data.PairingIdentity
@@ -46,6 +55,7 @@ import com.jarvis.agent.service.MarcusCommandProcessor
 import com.jarvis.agent.service.MarcusForegroundService
 import com.jarvis.agent.service.MarcusVoiceEngine
 import com.jarvis.agent.service.PhoneStateMonitor
+import com.jarvis.agent.service.successfulActionReceipts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -53,8 +63,19 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+private data class SandboxCheck(
+    val ready: Boolean,
+    val label: String,
+    val notice: String
+)
+
 @Composable
-fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
+fun MarcusApp(
+    config: MarcusConfig,
+    openConsole: Boolean = false,
+    themeMode: MarcusThemeMode = config.themeMode,
+    onThemeModeChange: (MarcusThemeMode) -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -69,9 +90,15 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
     var activeEntryId by remember { mutableStateOf<String?>(null) }
     var chatNotice by rememberSaveable { mutableStateOf("") }
     var settingsStatus by rememberSaveable { mutableStateOf("") }
-    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
     var phoneState by remember { mutableStateOf(PhoneStateMonitor.collect(context)) }
     var pairingPaused by remember { mutableStateOf(config.pairingPaused) }
+    var sandboxMode by rememberSaveable { mutableStateOf(false) }
+    var sandboxReady by remember { mutableStateOf(false) }
+    var sandboxStatusLabel by remember { mutableStateOf("Setup required / not connected") }
+    var pendingSandboxCommand by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCommandApprovalId by rememberSaveable { mutableStateOf<String?>(null) }
+    var sandboxStatusGeneration by remember { mutableStateOf(0) }
 
     // The intent extra keeps its compatibility name; every launch now opens the same chat.
     LaunchedEffect(openConsole) {
@@ -127,11 +154,118 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
         }
     }
 
+    fun executeSandbox(command: String) {
+        if (busy) return
+        if (!sandboxReady) {
+            pendingSandboxCommand = null
+            chatNotice = "Terminal: $sandboxStatusLabel. Provider setup changed or is unconfirmed; nothing was submitted."
+            return
+        }
+        val id = ExecutionStore.begin(command, AutonomyMode.CODE, "Sandbox")
+        activeEntryId = id
+        busy = true
+        chatNotice = ""
+        scope.launch {
+            try {
+                ExecutionStore.event(
+                    id,
+                    "Confirmed external sandbox request",
+                    "Requesting a fresh external VM. No execution or cleanup is assumed yet."
+                )
+                val result = commandProcessor.process(
+                    rawInput = command,
+                    phoneState = PhoneStateMonitor.collect(context),
+                    speakResponse = false,
+                    mode = AutonomyMode.CODE,
+                    reviewConfirmed = true
+                )
+                ExecutionStore.complete(id, result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                MarcusLogStore.append("Sandbox command error: ${e.message}")
+                ExecutionStore.complete(
+                    id,
+                    CommandOutcome(
+                        "The sandbox result could not be confirmed. Check the provider dashboard before retrying; no success or cleanup is assumed.",
+                        CommandState.SANDBOX_FAILED,
+                        operatorProfile
+                    )
+                )
+            } finally {
+                activeEntryId = null
+                busy = false
+            }
+        }
+    }
+
     fun submitCommand(raw: String, source: String = "Text") {
         val prompt = raw.trim()
         if (prompt.isBlank() || busy) return
+        val sandboxPrefix = prompt.startsWith("sandbox:", ignoreCase = true)
+        if (sandboxMode || sandboxPrefix) {
+            val command = if (sandboxPrefix) prompt.substringAfter(':', "").trim() else prompt
+            if (command.isBlank() || command.length > 20_000) {
+                chatNotice = "Enter a terminal command between 1 and 20000 characters. Nothing was submitted."
+                return
+            }
+            if (!sandboxReady) {
+                chatNotice = "Terminal: $sandboxStatusLabel. Open Terminal to refresh provider setup; nothing was submitted."
+                return
+            }
+            commandText = ""
+            pendingSandboxCommand = command
+            return
+        }
         commandText = ""
         executeRequest(prompt.take(1000), source)
+    }
+
+    fun setSandboxMode(enabled: Boolean) {
+        if (busy) return
+        val generation = sandboxStatusGeneration + 1
+        sandboxStatusGeneration = generation
+        sandboxMode = enabled
+        sandboxReady = false
+        sandboxStatusLabel = if (enabled) "Checking setup / not connected" else "Setup required / not connected"
+        pendingSandboxCommand = null
+        commandText = ""
+        chatNotice = ""
+        if (!enabled) return
+        chatNotice = "Checking sandbox provider setup. This is not a live execution or internet test."
+        scope.launch {
+            val check = try {
+                val status = MarcusApiClient(config).sandboxStatus()
+                val configured = status.optBoolean("configured", false)
+                if (configured) {
+                    SandboxCheck(
+                        ready = true,
+                        label = "Configured / live connection unverified",
+                        notice = "${status.optString("provider", "sandbox")} provider is configured. This is setup state, not live reachability or isolation proof. Each confirmed run uses a fresh sandbox and returns a cleanup receipt."
+                    )
+                } else {
+                    SandboxCheck(
+                        ready = false,
+                        label = "Setup required / not connected",
+                        notice = "Terminal setup required / not connected: ${status.optString("status", "setup_required").replace('_', ' ')}. Configure the Brain provider and reopen Terminal; nothing can be submitted yet."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                MarcusLogStore.append("Sandbox status unavailable: ${e.message}")
+                SandboxCheck(
+                    ready = false,
+                    label = "Status unavailable / not connected",
+                    notice = "Sandbox provider status is unavailable and connection is unverified. No active connection or execution is assumed."
+                )
+            }
+            if (sandboxMode && generation == sandboxStatusGeneration) {
+                sandboxReady = check.ready
+                sandboxStatusLabel = check.label
+                chatNotice = check.notice
+            }
+        }
     }
 
     val runtimePermissionsLauncher = rememberLauncherForActivityResult(
@@ -229,8 +363,14 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
     }
 
     fun resolveCommand(entry: WorkbenchEntry, approve: Boolean) {
-        val commandId = entry.outcome?.commandId.orEmpty()
+        val currentOutcome = entry.outcome
+        val commandId = currentOutcome?.commandId.orEmpty()
         if (commandId.isBlank() || busy) return
+        if (!approve && currentOutcome?.state != CommandState.APPROVAL && currentOutcome?.state != CommandState.QUEUED) return
+        if (approve && currentOutcome?.approvalReviewReady != true) {
+            chatNotice = "Approval is disabled until the request and every reported action can be reviewed."
+            return
+        }
         activeEntryId = entry.id
         busy = true
         val action = if (approve) "Approval" else "Cancellation"
@@ -323,11 +463,11 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
     fun toggleOverlay() {
         if (overlayRunning) {
             FloatingChatHeadService.stop(context)
-            settingsStatus = "Floating Marcus stop requested."
+            settingsStatus = "Marcus nudge stop requested."
             return
         }
         if (!Settings.canDrawOverlays(context)) {
-            settingsStatus = "Grant Display over other apps access, then return to enable floating Marcus."
+            settingsStatus = "Grant Display over other apps access, then return to enable the Marcus nudge."
             runCatching {
                 context.startActivity(
                     Intent(
@@ -340,20 +480,27 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
         }
         val started = FloatingChatHeadService.start(context)
         settingsStatus = if (started) {
-            "Floating Marcus foreground start requested."
+            "Marcus nudge foreground start requested."
         } else {
-            "Floating Marcus could not be started. Check overlay permission and background restrictions."
+            "Marcus nudge could not be started. Check overlay permission and background restrictions."
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(HudColors.Carbon)) {
+    val pendingCommandApproval = entries.firstOrNull { it.id == pendingCommandApprovalId }
+
+    Box(modifier = Modifier.fillMaxSize().background(MarcusColors.current.background)) {
+        if (!settingsOpen) {
         MarcusChatScreen(
             entries = entries,
             commandText = commandText,
             onCommandTextChange = {
-                commandText = it.take(1000)
+                commandText = it.take(if (sandboxMode) 20_000 else 1_000)
                 chatNotice = ""
             },
+            sandboxMode = sandboxMode,
+            sandboxReady = sandboxReady,
+            sandboxStatusLabel = sandboxStatusLabel,
+            onSandboxModeChange = ::setSandboxMode,
             busy = busy,
             activeEntryId = activeEntryId,
             pairingPaused = pairingPaused,
@@ -366,12 +513,16 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
                 pairingPaused = config.pairingPaused
                 settingsOpen = true
             },
-            onApprove = { resolveCommand(it, true) },
+            onApprove = { entry ->
+                if (entry.outcome?.approvalReviewReady == true) pendingCommandApprovalId = entry.id
+                else chatNotice = "Approval is disabled until every reported action includes review details."
+            },
             onCancel = { resolveCommand(it, false) },
             onReplay = { MarcusVoiceEngine.speak(context, it.message, operatorProfile.language) },
             onStopVoice = { MarcusVoiceEngine.stop(context) },
             modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding()
         )
+        }
 
         if (settingsOpen) {
             MarcusSettingsSheet(
@@ -382,6 +533,8 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
                 operatorProfile = operatorProfile,
                 busy = busy,
                 statusMessage = settingsStatus,
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
                 onDismiss = { settingsOpen = false },
                 onSaveConnection = ::saveConnection,
                 onDownloadPairingJson = ::launchPairingJsonDownload,
@@ -399,6 +552,102 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
                 onStopVoice = { MarcusVoiceEngine.stop(context) }
             )
         }
+
+        pendingCommandApproval?.let { entry ->
+            val outcome = entry.outcome
+            if (outcome != null) {
+                AlertDialog(
+                    onDismissRequest = { if (!busy) pendingCommandApprovalId = null },
+                    title = { Text("Review & approve") },
+                    text = {
+                        Text(
+                            modifier = Modifier
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                            text = buildString {
+                                append("Request:\n")
+                                append(entry.prompt)
+                                append("\n\nReported actions:\n")
+                                if (outcome.actionReceipts.isEmpty()) {
+                                    append("No action details were returned.")
+                                } else {
+                                    outcome.actionReceipts.forEachIndexed { index, receipt ->
+                                        if (index > 0) append("\n\n")
+                                        append(index + 1).append(". ").append(receipt.label).append('\n')
+                                        append(receipt.reviewDetail.ifBlank { "Review details unavailable." })
+                                    }
+                                }
+                                if (!outcome.approvalReviewReady) {
+                                    append("\n\nApproval is disabled until every reported action includes review details.")
+                                }
+                                append("\n\nApproval releases this command; execution is not confirmed until a receipt returns.")
+                            },
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                pendingCommandApprovalId = null
+                                resolveCommand(entry, true)
+                            },
+                            enabled = !busy && outcome.approvalReviewReady
+                        ) {
+                            Text("Approve & run")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { pendingCommandApprovalId = null },
+                            enabled = !busy
+                        ) {
+                            Text("Back")
+                        }
+                    }
+                )
+            }
+        }
+
+        pendingSandboxCommand?.let { command ->
+            AlertDialog(
+                onDismissRequest = { if (!busy) pendingSandboxCommand = null },
+                title = { Text("Run in external sandbox?") },
+                text = {
+                    Text(
+                        modifier = Modifier
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                        text = buildString {
+                            append("Command:\n")
+                            append(command)
+                            if (command.length > 4_000) append("\n\nScroll above to review the full ${command.length}-character command.")
+                            append("\n\nThis requests a one-shot external Linux sandbox; it is not a persistent interactive session. ")
+                            append("Guest files are temporary and do not persist between runs. ")
+                            append("Network access is blocked by provider policy; live isolation and egress enforcement are not verified here. ")
+                            append("Brain credentials are not forwarded. Maximum command time is 30 seconds. ")
+                            append("A result is successful only with exit code 0 and confirmed cleanup.")
+                        }
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingSandboxCommand = null
+                            executeSandbox(command)
+                        },
+                            enabled = !busy && sandboxReady
+                        ) {
+                            Text("Run in sandbox")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingSandboxCommand = null }, enabled = !busy) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -406,38 +655,53 @@ internal fun commandActionOutcome(response: JSONObject, profile: OperatorProfile
     val command = response.optJSONObject("command") ?: JSONObject()
     val status = command.optString("status", "not reported")
     val result = command.optString("result_message", "")
-    val state = when (status) {
-        "awaiting_approval" -> CommandState.APPROVAL
-        "queued" -> CommandState.QUEUED
-        "completed" -> CommandState.COMPLETED
-        "cancelled" -> CommandState.CANCELLED
-        "failed" -> CommandState.FAILED
-        else -> CommandState.BRAIN_ANSWER
+    val responseError = response.optString("error", "").trim()
+    val failed = !response.optBoolean("ok", true) || responseError.isNotBlank() || status == "failed"
+    val failureDetail = responseError.ifBlank { result }.ifBlank { "No success is assumed." }
+    val state = when {
+        failed -> CommandState.FAILED
+        status == "awaiting_approval" -> CommandState.APPROVAL
+        status == "queued" -> CommandState.QUEUED
+        status == "completed" -> CommandState.COMPLETED
+        status == "cancelled" -> CommandState.CANCELLED
+        else -> CommandState.ERROR
     }
+    val receipts = actionReceipts(
+        command.optJSONArray("actions") ?: JSONArray(),
+        includeReviewDetails = status == "awaiting_approval"
+    )
+    val receiptFailed = state == CommandState.COMPLETED && !successfulActionReceipts(receipts)
+    val receiptCheckedState = if (receiptFailed) CommandState.FAILED else state
     val message = when {
+        failed -> "Brain could not confirm the request. $failureDetail"
+        receiptFailed -> "Brain reported completed, but action receipts are missing or not successful. No completion is assumed."
         approve && status == "queued" -> "Approval accepted. $result Execution is not confirmed until this phone acknowledges it."
         approve && status == "completed" -> "Brain reported completed after approval. $result"
-        approve && status == "failed" -> "Brain reported failed after approval. $result"
         !approve && status == "cancelled" -> "Command cancelled. $result"
+        state == CommandState.ERROR -> "Command status was not confirmed. No execution is assumed."
         else -> "Command status: $status. ${result.ifBlank { "No additional result was reported." }}"
     }
     return CommandOutcome(
         message = message,
-        state = state,
+        state = receiptCheckedState,
         profile = profile,
         commandId = command.optString("id", ""),
-        actionReceipts = actionReceipts(command.optJSONArray("actions") ?: JSONArray()),
+        actionReceipts = receipts,
         verification = verificationSummary(command.optJSONObject("verification"))
     )
 }
 
-private fun actionReceipts(json: JSONArray): List<CommandActionReceipt> = (0 until json.length()).mapNotNull { index ->
+private fun actionReceipts(
+    json: JSONArray,
+    includeReviewDetails: Boolean = false
+): List<CommandActionReceipt> = (0 until json.length()).mapNotNull { index ->
     val action = json.optJSONObject(index) ?: return@mapNotNull null
     CommandActionReceipt(
         label = action.optString("label", action.optString("type", "Action")),
         type = action.optString("type", ""),
         status = action.optString("status", "not reported"),
         detail = action.optString("detail", action.optString("result_message", "")),
-        source = action.optString("receiptSource", "")
+        source = action.optString("receiptSource", ""),
+        reviewDetail = if (includeReviewDetails) action.toString(2) else ""
     )
 }

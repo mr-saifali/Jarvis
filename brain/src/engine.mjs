@@ -10,7 +10,7 @@ import { getZonedParts, isTaskDue, matchesRuleCondition } from "./scheduler.mjs"
 import { planHybrid } from "./agent/planner.mjs";
 import { verifyActions, verificationSummary } from "./agent/verify.mjs";
 import { remember } from "./memory/index.mjs";
-import { llmConfig } from "./llm/index.mjs";
+import { llmConfig, SpendingLimitError } from "./llm/index.mjs";
 import { handleDirectMarcusRequest, stripWakeWord } from "./marcus-request.mjs";
 import { normalizeVaultDestination, vaultReceipt } from "./vault-destination.mjs";
 
@@ -296,6 +296,7 @@ export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "au
       try {
         return await dispatchAgentCommand(store, { prompt, deviceId, source, deterministic: plan });
       } catch (err) {
+        if (err instanceof SpendingLimitError || err?.name === "SpendingLimitError") throw err;
         await store.addLog("warn", "agent", `Agent plan failed, using deterministic plan: ${err.message}`);
       }
     }

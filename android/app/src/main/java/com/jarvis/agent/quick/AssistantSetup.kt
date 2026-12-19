@@ -1,5 +1,4 @@
 package com.jarvis.agent.quick
-import com.jarvis.agent.MarcusFonts
 
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
@@ -8,28 +7,28 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-private val Carbon = Color(0xFF09090B)
-private val Graphite = Color(0xFF101115)
-private val Hairline = Color(0x33C9A86A)
-private val Champagne = Color(0xFFC9A86A)
-private val Ivory = Color(0xFFF3EFE6)
-private val Ash = Color(0xFF948F86)
+import com.jarvis.agent.HudGlassCard
+import com.jarvis.agent.MarcusColors
+import com.jarvis.agent.MarcusFonts
 
 @Composable
 internal fun AssistantSetup() {
@@ -44,49 +43,75 @@ internal fun AssistantSetup() {
         hint = if (held) "Marcus is your default assistant." else fallback
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-
-            .clip(RoundedCornerShape(18.dp))
-            .background(Graphite)
-            .border(1.dp, Hairline, RoundedCornerShape(18.dp))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    HudGlassCard {
         Text(
-            "ASSISTANT ACCESS",
-            fontFamily = MarcusFonts.Mono, fontSize = 10.sp, letterSpacing = 1.5.sp,
-            color = Champagne,
-            modifier = Modifier.background(Champagne.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 8.dp, vertical = 3.dp)
+            "Assistant access",
+            fontFamily = MarcusFonts.Mono,
+            fontSize = 10.sp,
+            letterSpacing = 1.2.sp,
+            color = MarcusColors.current.accent
         )
-        Text("Assistant shortcut", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ivory)
+        Text(
+            "Assistant shortcut",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MarcusColors.current.text
+        )
         Text(
             "Use your phone's assistant gesture to bring up Marcus over the app you're using. No floating-window or accessibility permission needed.",
-            fontSize = 13.sp, color = Ash
+            fontSize = 13.sp,
+            color = MarcusColors.current.secondaryText,
+            lineHeight = 19.sp
         )
         Button(
             onClick = {
                 try {
-                    val manager = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java) else null
-                    val intent = if (Build.VERSION.SDK_INT >= 29 && manager != null && manager.isRoleAvailable(RoleManager.ROLE_ASSISTANT) && !manager.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
+                    val manager = if (Build.VERSION.SDK_INT >= 29) {
+                        context.getSystemService(RoleManager::class.java)
+                    } else {
+                        null
+                    }
+                    val intent = if (Build.VERSION.SDK_INT >= 29 && manager != null &&
+                        manager.isRoleAvailable(RoleManager.ROLE_ASSISTANT) &&
+                        !manager.isRoleHeld(RoleManager.ROLE_ASSISTANT)
+                    ) {
                         manager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
-                    } else Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                    } else {
+                        Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                    }
                     picker.launch(intent)
-                } catch (_: ActivityNotFoundException) { hint = fallback }
-                catch (_: SecurityException) { hint = fallback }
+                } catch (_: ActivityNotFoundException) {
+                    hint = fallback
+                } catch (_: SecurityException) {
+                    hint = fallback
+                }
             },
-            modifier = Modifier.clip(RoundedCornerShape(16.dp)),
-            colors = ButtonDefaults.buttonColors(containerColor = if (held) Champagne else Color(0x22C9A86A), contentColor = if (held) Carbon else Champagne),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (held) {
+                    MarcusColors.current.accent
+                } else {
+                    MarcusColors.current.accent.copy(alpha = 0.13f)
+                },
+                contentColor = if (held) MarcusColors.current.onAccent else MarcusColors.current.accent
+            ),
             shape = RoundedCornerShape(16.dp),
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
         ) {
             Text(
-                if (held) "MANAGE DEFAULT ASSISTANT" else "CHOOSE MARCUS AS ASSISTANT",
-                fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.5.sp
+                if (held) "Manage default assistant" else "Choose Marcus as assistant",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp
             )
         }
-        if (hint.isNotEmpty()) Text(hint, fontSize = 12.sp, color = Ash, fontFamily = MarcusFonts.Mono)
+        if (hint.isNotEmpty()) {
+            Text(
+                hint,
+                fontSize = 12.sp,
+                color = MarcusColors.current.secondaryText,
+                fontFamily = MarcusFonts.Mono,
+                lineHeight = 18.sp
+            )
+        }
     }
 }

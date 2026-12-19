@@ -12,6 +12,7 @@ import { dispatchCommand, resolveTargetDevice } from "../engine.mjs";
 import { llmConfig, llmJSON } from "../llm/index.mjs";
 import { chat } from "./session.mjs";
 import { handleDirectMarcusRequest, stripWakeWord, resolveOperatorProfile } from "../marcus-request.mjs";
+import { createDeviceAutomation } from "../device-automation.mjs";
 
 // Action keywords — ye words dikhe toh command hai, question nahi
 const ACTION_KEYWORDS = {
@@ -50,6 +51,7 @@ const ACTION_KEYWORDS = {
   
   // Schedules
   schedule: ["schedule", "remind me", "yaad dilana", "remind", "set reminder", "yaad rakhna"],
+  briefing: ["aaj ki briefing", "daily briefing"],
   
   // Smart home (future)
   smart_home: ["lights on", "lights off", "ac on", "ac off", "fan on"],
@@ -84,6 +86,12 @@ export function detectIntent(message) {
     }
   }
 
+  const scheduleSyntax = /^(?:(?:please\s+)?remind\s+me\s+)?(?:in\s+\d+\s+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b|every\s+(?:day|weekday|\d+\s+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?))\b|daily\b)/i.test(lower);
+  const isBriefingRequest = detectedActions.some((item) => item.action === "briefing");
+  if (!isQuestion && scheduleSyntax && !isBriefingRequest && !detectedActions.some((item) => item.action === "schedule")) {
+    detectedActions.push({ action: "schedule", keyword: "time-based request", confidence: 0.9 });
+  }
+
   // Determine intent
   if (detectedActions.length > 0 && !isQuestion) {
     return { type: "action", actions: detectedActions, confidence: 0.9 };
@@ -107,11 +115,12 @@ export function detectIntent(message) {
  */
 export async function llmDetectIntent(message) {
   const config = llmConfig();
-  if (!config.enabled || !config.apiKey) return detectIntent(message);
+  if (!config.enabled) return detectIntent(message);
 
   try {
     const result = await llmJSON({
-      model: config.model || "gpt-4o-mini",
+      task: "classify",
+      route: "chat",
       messages: [{
         role: "user",
         content: `Classify this message as ACTION (user wants to DO something on phone) or QUESTION (user wants information).
@@ -130,10 +139,11 @@ Examples:
       temperature: 0.1
     });
 
+    const data = result.data || {};
     return {
-      type: result.type || "unknown",
-      actions: (result.actions || []).map(a => ({ action: a, confidence: 0.8 })),
-      reasoning: result.reasoning,
+      type: data.type || "unknown",
+      actions: (Array.isArray(data.actions) ? data.actions : []).map(a => ({ action: a, confidence: 0.8 })),
+      reasoning: data.reasoning,
       confidence: 0.85
     };
   } catch (err) {
@@ -151,6 +161,10 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
   const text = stripWakeWord(rawText);
   const settings = await store.getSettings();
   let session = sessionId ? await store.getSession(sessionId) : null;
+  const sessionOwnerId = device?.id || (deviceId === "auto" ? null : deviceId);
+  if (session && sessionOwnerId && session.device_id !== sessionOwnerId) {
+    throw Object.assign(new Error("This chat session does not belong to this phone"), { status: 403 });
+  }
   const ensureSession = async () => {
     if (!session) {
       const { makeId } = await import("../store.mjs");
@@ -218,13 +232,17 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
   const promises = [];
 
   if (needsAction) {
+    const scheduleRequest = source === "device" && intent.actions.some((item) => item.action === "schedule");
+    const actionPromise = scheduleRequest
+      ? createDeviceAutomation(store, { prompt: text, deviceId })
+      : dispatchCommand(store, {
+          prompt: text,
+          deviceId,
+          source,
+          operator,
+        });
     promises.push(
-      dispatchCommand(store, {
-        prompt: text,
-        deviceId,
-        source,
-        operator,
-      }).then(result => {
+      actionPromise.then(result => {
         actionResult = result;
         actionSummary = result.summary || result.kind || "Command submitted";
       }).catch(err => {
@@ -257,7 +275,13 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
       if (commandStatus === "awaiting_approval") {
         reply = `Understood, ${profile.name}. This sensitive action is waiting for your explicit approval. Nothing has been sent or changed yet.`;
       } else if (commandStatus === "queued") {
-        reply = `Command received, ${profile.name}. ${actionResult.command?.result_message || "The steps are queued for this phone"}. Execution is not confirmed until the handset acknowledges it.`;
+        const detail = (actionResult.command?.result_message || "The steps are queued for this phone")
+          .trim()
+          .replace(/[.!?]+$/, "");
+        const confirmation = /not confirmed|acknowledg/i.test(detail)
+          ? ""
+          : " Execution is not confirmed until the handset acknowledges it.";
+        reply = `Command received, ${profile.name}. ${detail}.${confirmation}`;
       } else if (commandStatus === "failed") {
         reply = `I could not complete that command, ${profile.name}. ${actionResult.command?.result_message || actionSummary}`;
       } else if (commandStatus === "completed") {
@@ -268,8 +292,16 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
         reply = actionSummary;
       }
       if (actionResult.kind === "briefing") reply = actionResult.summary;
-      if (actionResult.kind === "schedule") reply = `⏰ Schedule created: ${actionResult.task?.name || "Task"}\n${actionResult.summary}`;
-      if (actionResult.kind === "rule") reply = `🔄 Automation created: ${actionResult.rule?.name || "Rule"}`;
+      if (actionResult.kind === "schedule") {
+        reply = actionResult.duplicate
+          ? `Existing schedule: ${actionResult.task?.name || "Task"}. ${actionResult.summary}`
+          : `Schedule created: ${actionResult.task?.name || "Task"}. ${actionResult.summary}`;
+      }
+      if (actionResult.kind === "rule") {
+        reply = actionResult.duplicate
+          ? `Existing rule: ${actionResult.rule?.name || "Rule"}. ${actionResult.summary}`
+          : `Automation rule created: ${actionResult.rule?.name || "Rule"}. ${actionResult.summary}`;
+      }
     } else {
       reply = `❌ ${actionSummary}`;
     }

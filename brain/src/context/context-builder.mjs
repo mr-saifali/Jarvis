@@ -138,7 +138,8 @@ export class ContextBuilder {
   async _getDeviceContext(deviceId) {
     try {
       const devices = await this.store.listDevices();
-      const device = devices.find(d => d.id === deviceId) || devices[0];
+      const device = devices.find(d => d.id === deviceId) ||
+        (!deviceId || deviceId === 'auto' ? devices[0] : null);
 
       if (!device) return 'No device connected.';
 
@@ -209,11 +210,12 @@ export class ContextBuilder {
   async _fetchHistory(deviceId, source, limit = null) {
     try {
       const maxTurns = limit || this.config.maxRecentTurns;
-      const commands = await this.store.listCommands(maxTurns * 2);
+      const scoped = Boolean(deviceId && deviceId !== 'auto');
+      const commands = await this.store.listCommands(maxTurns * 2, scoped ? deviceId : null);
 
-      // Filter and convert to chat format
+      // Filter and convert to chat format without crossing device boundaries.
       const relevant = commands
-        .filter(c => c.source === source || source === 'user')
+        .filter(c => (!scoped || c.device_id === deviceId) && (c.source === source || source === 'user'))
         .slice(0, maxTurns)
         .reverse(); // Oldest first
 
@@ -223,7 +225,7 @@ export class ContextBuilder {
         history.push({ role: 'user', content: cmd.prompt });
 
         // Assistant response (summary or result)
-        const response = cmd.result_message || cmd.summary || 'Command executed.';
+        const response = cmd.result_message || cmd.summary || `Command status: ${cmd.status || 'not reported'}`;
         history.push({ role: 'assistant', content: response });
       }
 

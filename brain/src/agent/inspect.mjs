@@ -7,8 +7,9 @@
  * - Page changes monitor karo
  * - Visual representation banao
  *
- * Zero dependencies — pure Node.js fetch + regex HTML parsing
+ * HTML parsing is dependency-free; network access uses the bounded public fetcher.
  */
+import { fetchPublic, PublicFetchError } from "../security/public-fetch.mjs";
 
 // ==================== HTML PARSING ====================
 
@@ -287,21 +288,19 @@ function buildStructure(html) {
  * URL fetch karo aur inspect karo
  */
 export async function inspectPage(url, options = {}) {
-  const { maxText = 5000, includeHTML = false } = options;
+  const { includeHTML = false, fetchImpl = fetchPublic, timeoutMs = 5000 } = options;
+  const maxText = Math.max(1, Math.min(100_000, Number.isFinite(Number(options.maxText)) ? Math.floor(Number(options.maxText)) : 5000));
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-
-    const response = await fetch(url, {
-      signal: controller.signal,
+    const response = await fetchImpl(url, {
+      timeoutMs,
+      maxBytes: Math.min(2_000_000, Math.max(100_000, maxText * 4)),
       headers: {
         "User-Agent": "Mozilla/5.0 (compatible; JARVIS-Inspector/1.0)",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.5"
       }
     });
-    clearTimeout(timeout);
 
     if (!response.ok) {
       return {
@@ -319,7 +318,7 @@ export async function inspectPage(url, options = {}) {
     const result = {
       ok: true,
       url,
-      finalUrl: response.url,
+      finalUrl: response.finalUrl || response.url || url,
       status: response.status,
       contentType,
       size: html.length,
@@ -350,10 +349,14 @@ export async function inspectPage(url, options = {}) {
 
     return result;
   } catch (err) {
-    if (err.name === "AbortError") {
-      return { ok: false, url, error: "Request timeout (5s)" };
+    if (err instanceof PublicFetchError && err.code === "FETCH_TIMEOUT") {
+      return { ok: false, url, error: "Request timeout" };
     }
-    return { ok: false, url, error: err.message };
+    return {
+      ok: false,
+      url,
+      error: err instanceof PublicFetchError ? err.message : "The page request could not be completed."
+    };
   }
 }
 
