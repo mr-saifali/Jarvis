@@ -3,6 +3,8 @@ package com.jarvis.agent
 import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -279,6 +281,7 @@ fun JarvisHudScreen(config: JarvisConfig) {
 
     var brainUrl by remember { mutableStateOf(config.brainUrl) }
     var pairingToken by remember { mutableStateOf(config.pairingToken) }
+    var showPairingToken by rememberSaveable { mutableStateOf(false) }
     var voiceFeedback by remember { mutableStateOf(config.voiceFeedback) }
     var localFirst by remember { mutableStateOf(config.localFirst) }
     val profileStore = remember { OperatorProfileStore(context) }
@@ -299,6 +302,16 @@ fun JarvisHudScreen(config: JarvisConfig) {
             delay(5_000L)
             phoneState = PhoneStateMonitor.collect(context)
         }
+    }
+
+    fun copyCredential(label: String, value: String, confirmation: String) {
+        if (value.isBlank()) {
+            statusText = "$label is empty."
+            return
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+        statusText = confirmation
     }
 
     fun submitCommand(raw: String) {
@@ -567,10 +580,44 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                 ),
                                 shape = RoundedCornerShape(12.dp)
                             )
+                            Text(
+                                "FULL PHONE ID // COPY FOR DEVICE MAPPING",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                letterSpacing = 1.sp,
+                                color = HudColors.MutedSlate
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = config.deviceId,
+                                    modifier = Modifier.weight(1f),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 13.sp,
+                                    color = HudColors.IceWhite
+                                )
+                                HudButton(
+                                    text = "COPY ID",
+                                    onClick = {
+                                        copyCredential(
+                                            "Jarvis Phone ID",
+                                            config.deviceId,
+                                            "Full Phone ID copied."
+                                        )
+                                    }
+                                )
+                            }
                             OutlinedTextField(
                                 value = pairingToken, onValueChange = { pairingToken = it },
                                 label = { Text("Pairing Token", color = HudColors.MutedSlate, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
-                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                visualTransformation = if (showPairingToken) {
+                                    androidx.compose.ui.text.input.VisualTransformation.None
+                                } else {
+                                    androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                },
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = HudColors.ArcCyan, unfocusedBorderColor = HudColors.GlassBorder,
@@ -578,6 +625,32 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                     cursorColor = HudColors.ArcCyan, focusedLabelColor = HudColors.ArcCyan
                                 ),
                                 shape = RoundedCornerShape(12.dp)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HudButton(
+                                    text = if (showPairingToken) "HIDE TOKEN" else "SHOW TOKEN",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { showPairingToken = !showPairingToken }
+                                )
+                                HudButton(
+                                    text = "COPY TOKEN",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        copyCredential(
+                                            "Jarvis Pairing Token",
+                                            pairingToken,
+                                            "Pairing token copied. Keep it private."
+                                        )
+                                    }
+                                )
+                            }
+                            Text(
+                                "Token sirf apne device par dikhayein/copy karein. Chat, screenshot ya public form me share na karein.",
+                                fontSize = 11.sp,
+                                color = HudColors.AmberWarning
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("ANDROID TEXT-TO-SPEECH", fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp, color = HudColors.IceWhite)
