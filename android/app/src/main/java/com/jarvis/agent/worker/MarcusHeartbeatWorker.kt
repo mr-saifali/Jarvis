@@ -11,6 +11,7 @@ import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.OperatorProfileStore
 import com.jarvis.agent.service.DeviceActionExecutor
 import com.jarvis.agent.service.PhoneStateMonitor
+import com.jarvis.agent.service.androidReceiptMessage
 import java.util.concurrent.TimeUnit
 
 class MarcusHeartbeatWorker(
@@ -31,8 +32,8 @@ class MarcusHeartbeatWorker(
             )
             for (cmd in commands) {
                 val (status, resultActions) = executor.executeActions(cmd.actions)
-                val detail = if (status == "completed") cmd.ackMessage else "Android status: $status"
-                client.ackCommand(cmd.id, status, detail, resultActions)
+                val receipt = androidReceiptMessage(status, resultActions)
+                client.ackCommand(cmd.id, status, receipt, resultActions)
             }
             Result.success()
         } catch (_: com.jarvis.agent.data.PairingRequired) {

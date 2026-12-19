@@ -5,9 +5,9 @@ import org.json.JSONObject
 
 /** Display-only operator identity. It is never treated as an authentication credential. */
 data class OperatorProfile(
-    val name: String = "Sir",
-    val callSign: String = "ALPHA",
-    val title: String = "PERSONAL OPERATOR",
+    val name: String = "Operator",
+    val callSign: String = "",
+    val title: String = "Personal assistant",
     val language: String = "en-IN"
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -27,9 +27,9 @@ data class OperatorProfile(
                 .trim()
                 .take(max)
             return OperatorProfile(
-                name = clean(value.name, 40).ifBlank { "Sir" },
-                callSign = clean(value.callSign, 24).ifBlank { "ALPHA" }.uppercase(),
-                title = clean(value.title, 60).ifBlank { "PERSONAL OPERATOR" },
+                name = clean(value.name, 40).ifBlank { "Operator" },
+                callSign = clean(value.callSign, 24).uppercase(),
+                title = clean(value.title, 60).ifBlank { "Personal assistant" },
                 language = if (value.language in languages) value.language else "en-IN"
             )
         }
@@ -42,9 +42,9 @@ class OperatorProfileStore(context: Context) {
     var profile: OperatorProfile
         get() = OperatorProfile.sanitized(
             OperatorProfile(
-                name = prefs.getString("name", "Sir") ?: "Sir",
-                callSign = prefs.getString("call_sign", "ALPHA") ?: "ALPHA",
-                title = prefs.getString("title", "PERSONAL OPERATOR") ?: "PERSONAL OPERATOR",
+                name = prefs.getString("name", "Operator") ?: "Operator",
+                callSign = prefs.getString("call_sign", "") ?: "",
+                title = prefs.getString("title", "Personal assistant") ?: "Personal assistant",
                 language = prefs.getString("language", "en-IN") ?: "en-IN"
             )
         )

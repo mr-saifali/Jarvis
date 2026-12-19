@@ -1,4 +1,5 @@
 package com.jarvis.agent.browser
+import com.jarvis.agent.MarcusFonts
 
 import android.content.Intent
 import android.net.Uri
@@ -30,14 +31,14 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-private val VoidBlack = Color(0xFF030508)
-private val GlassSurface = Color(0xB00B111A)
-private val GlassBorder = Color(0x2900E5FF)
-private val ArcCyan = Color(0xFF00E5FF)
-private val TitaniumGold = Color(0xFFF5C451)
-private val IceWhite = Color(0xFFF2F8FF)
-private val MutedSlate = Color(0xFF6C8198)
-private val SuccessNeon = Color(0xFF00FF88)
+private val Carbon = Color(0xFF09090B)
+private val Graphite = Color(0xFF101115)
+private val Hairline = Color(0x33C9A86A)
+private val Champagne = Color(0xFFC9A86A)
+private val SoftBrass = Color(0xFFE5D3B3)
+private val Ivory = Color(0xFFF3EFE6)
+private val Ash = Color(0xFF948F86)
+private val Sage = Color(0xFF5B9A7E)
 
 data class BrowserAction(
     val name: String,
@@ -79,8 +80,8 @@ fun BrowserScreen(config: MarcusConfig) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("🌐", fontSize = 24.sp)
                 Column {
-                    Text("BROWSER CONTROL", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp, color = ArcCyan, fontWeight = FontWeight.Bold)
-                    Text("Full web automation suite", fontSize = 13.sp, color = MutedSlate)
+                    Text("BROWSER CONTROL", fontFamily = MarcusFonts.Mono, fontSize = 12.sp, letterSpacing = 2.sp, color = Champagne, fontWeight = FontWeight.Bold)
+                    Text("Full web automation suite", fontSize = 13.sp, color = Ash)
                 }
             }
         }
@@ -90,14 +91,14 @@ fun BrowserScreen(config: MarcusConfig) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(8.dp, RoundedCornerShape(18.dp))
+
                     .clip(RoundedCornerShape(18.dp))
-                    .background(GlassSurface)
-                    .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                    .background(Graphite)
+                    .border(1.dp, Hairline, RoundedCornerShape(18.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("QUICK OPEN", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = ArcCyan)
+                Text("QUICK OPEN", fontFamily = MarcusFonts.Mono, fontSize = 10.sp, letterSpacing = 1.5.sp, color = Champagne)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -106,13 +107,13 @@ fun BrowserScreen(config: MarcusConfig) {
                     OutlinedTextField(
                         value = inputText,
                         onValueChange = { inputText = it },
-                        placeholder = { Text("https://example.com", color = MutedSlate, fontSize = 13.sp, fontFamily = FontFamily.Monospace) },
+                        placeholder = { Text("https://example.com", color = Ash, fontSize = 13.sp, fontFamily = MarcusFonts.Mono) },
                         modifier = Modifier.weight(1f),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ArcCyan, unfocusedBorderColor = GlassBorder,
-                            focusedTextColor = IceWhite, unfocusedTextColor = IceWhite, cursorColor = ArcCyan
+                            focusedBorderColor = Champagne, unfocusedBorderColor = Hairline,
+                            focusedTextColor = Ivory, unfocusedTextColor = Ivory, cursorColor = Champagne
                         ),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(16.dp),
                         singleLine = true
                     )
                     Button(
@@ -125,9 +126,9 @@ fun BrowserScreen(config: MarcusConfig) {
                                 result = "Cannot open: ${e.message}"
                             }
                         },
-                        modifier = Modifier.clip(RoundedCornerShape(24.dp)),
-                        colors = ButtonDefaults.buttonColors(containerColor = ArcCyan, contentColor = VoidBlack),
-                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(16.dp)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Champagne, contentColor = Carbon),
+                        shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
                     ) {
                         Text("OPEN", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
@@ -138,7 +139,7 @@ fun BrowserScreen(config: MarcusConfig) {
 
         // ACTION GRID
         item {
-            Text("BROWSER ACTIONS // ${browserActions.size} TOOLS", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = MutedSlate)
+            Text("BROWSER ACTIONS // ${browserActions.size} TOOLS", fontFamily = MarcusFonts.Mono, fontSize = 10.sp, letterSpacing = 1.5.sp, color = Ash)
         }
 
         items(browserActions.chunked(2)) { rowItems ->
@@ -165,29 +166,29 @@ fun BrowserScreen(config: MarcusConfig) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .shadow(8.dp, RoundedCornerShape(18.dp))
+
                         .clip(RoundedCornerShape(18.dp))
-                        .background(GlassSurface)
-                        .border(1.dp, TitaniumGold.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                        .background(Graphite)
+                        .border(1.dp, SoftBrass.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(action.icon, fontSize = 20.sp)
                         Column {
-                            Text(action.name.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.5.sp, color = TitaniumGold, fontWeight = FontWeight.Bold)
-                            Text(action.desc, fontSize = 12.sp, color = MutedSlate)
+                            Text(action.name.uppercase(), fontFamily = MarcusFonts.Mono, fontSize = 11.sp, letterSpacing = 1.5.sp, color = SoftBrass, fontWeight = FontWeight.Bold)
+                            Text(action.desc, fontSize = 12.sp, color = Ash)
                         }
                     }
                     if (action.inputLabel.isNotEmpty()) {
                         OutlinedTextField(
                             value = inputText,
                             onValueChange = { inputText = it },
-                            label = { Text(action.inputLabel, color = MutedSlate, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            label = { Text(action.inputLabel, color = Ash, fontSize = 11.sp, fontFamily = MarcusFonts.Mono) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = TitaniumGold, unfocusedBorderColor = GlassBorder,
-                                focusedTextColor = IceWhite, unfocusedTextColor = IceWhite, cursorColor = TitaniumGold
+                                focusedBorderColor = SoftBrass, unfocusedBorderColor = Hairline,
+                                focusedTextColor = Ivory, unfocusedTextColor = Ivory, cursorColor = SoftBrass
                             ),
                             shape = RoundedCornerShape(12.dp),
                             singleLine = true
@@ -209,17 +210,17 @@ fun BrowserScreen(config: MarcusConfig) {
                             }
                         },
                         enabled = !isLoading,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
-                        colors = ButtonDefaults.buttonColors(containerColor = TitaniumGold, contentColor = VoidBlack),
-                        shape = RoundedCornerShape(24.dp)
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)),
+                        colors = ButtonDefaults.buttonColors(containerColor = SoftBrass, contentColor = Carbon),
+                        shape = RoundedCornerShape(16.dp)
                     ) {
                         Text(if (isLoading) "EXECUTING..." else "RUN ${action.name.uppercase()}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                     if (result.isNotEmpty()) {
                         Box(
-                            modifier = Modifier.fillMaxWidth().background(VoidBlack.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(12.dp)
+                            modifier = Modifier.fillMaxWidth().background(Carbon.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(12.dp)
                         ) {
-                            Text(result, fontSize = 12.sp, color = SuccessNeon, fontFamily = FontFamily.Monospace, lineHeight = 18.sp, maxLines = 20)
+                            Text(result, fontSize = 12.sp, color = Sage, fontFamily = MarcusFonts.Mono, lineHeight = 18.sp, maxLines = 20)
                         }
                     }
                 }
@@ -232,10 +233,10 @@ fun BrowserScreen(config: MarcusConfig) {
 fun BrowserActionCard(action: BrowserAction, isSelected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
         modifier = modifier
-            .shadow(4.dp, RoundedCornerShape(14.dp))
+
             .clip(RoundedCornerShape(14.dp))
-            .background(if (isSelected) TitaniumGold.copy(alpha = 0.15f) else GlassSurface)
-            .border(1.dp, if (isSelected) TitaniumGold else GlassBorder, RoundedCornerShape(14.dp))
+            .background(if (isSelected) SoftBrass.copy(alpha = 0.15f) else Graphite)
+            .border(1.dp, if (isSelected) SoftBrass else Hairline, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -243,12 +244,12 @@ fun BrowserActionCard(action: BrowserAction, isSelected: Boolean, modifier: Modi
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(action.icon, fontSize = 20.sp)
             if (action.inputLabel.isNotEmpty()) {
-                Text("INPUT", fontFamily = FontFamily.Monospace, fontSize = 7.sp, letterSpacing = 1.sp, color = MutedSlate,
-                    modifier = Modifier.background(GlassSurface, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+                Text("INPUT", fontFamily = MarcusFonts.Mono, fontSize = 7.sp, letterSpacing = 1.sp, color = Ash,
+                    modifier = Modifier.background(Graphite, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
             }
         }
-        Text(action.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isSelected) TitaniumGold else IceWhite)
-        Text(action.desc, fontSize = 9.sp, color = MutedSlate, maxLines = 2, lineHeight = 12.sp)
+        Text(action.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isSelected) SoftBrass else Ivory)
+        Text(action.desc, fontSize = 9.sp, color = Ash, maxLines = 2, lineHeight = 12.sp)
     }
 }
 

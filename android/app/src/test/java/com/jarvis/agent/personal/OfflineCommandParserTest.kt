@@ -27,7 +27,7 @@ class OfflineCommandParserTest {
     }
 
     @Test
-    fun parsesCompoundHudProtocolInOrderWithStopOnFailure() {
+    fun parsesCompoundRoutineInOrderWithStopOnFailure() {
         val actions = OfflineCommandParser.parse(
             "Turn on Do Not Disturb, then set brightness to 30%, then set volume to 20%"
         )!!

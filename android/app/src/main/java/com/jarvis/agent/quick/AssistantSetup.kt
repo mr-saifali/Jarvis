@@ -1,4 +1,5 @@
 package com.jarvis.agent.quick
+import com.jarvis.agent.MarcusFonts
 
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
@@ -23,12 +24,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val VoidBlack = Color(0xFF030508)
-private val GlassSurface = Color(0xB00B111A)
-private val GlassBorder = Color(0x2900E5FF)
-private val ArcCyan = Color(0xFF00E5FF)
-private val IceWhite = Color(0xFFF2F8FF)
-private val MutedSlate = Color(0xFF6C8198)
+private val Carbon = Color(0xFF09090B)
+private val Graphite = Color(0xFF101115)
+private val Hairline = Color(0x33C9A86A)
+private val Champagne = Color(0xFFC9A86A)
+private val Ivory = Color(0xFFF3EFE6)
+private val Ash = Color(0xFF948F86)
 
 @Composable
 internal fun AssistantSetup() {
@@ -46,24 +47,24 @@ internal fun AssistantSetup() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(8.dp, RoundedCornerShape(18.dp))
+
             .clip(RoundedCornerShape(18.dp))
-            .background(GlassSurface)
-            .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+            .background(Graphite)
+            .border(1.dp, Hairline, RoundedCornerShape(18.dp))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            "SYSTEM OVERRIDE",
-            fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp,
-            color = ArcCyan,
-            modifier = Modifier.background(ArcCyan.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
+            "ASSISTANT ACCESS",
+            fontFamily = MarcusFonts.Mono, fontSize = 10.sp, letterSpacing = 1.5.sp,
+            color = Champagne,
+            modifier = Modifier.background(Champagne.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         )
-        Text("Assistant shortcut", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = IceWhite)
+        Text("Assistant shortcut", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ivory)
         Text(
             "Use your phone's assistant gesture to bring up Marcus over the app you're using. No floating-window or accessibility permission needed.",
-            fontSize = 13.sp, color = MutedSlate
+            fontSize = 13.sp, color = Ash
         )
         Button(
             onClick = {
@@ -76,9 +77,9 @@ internal fun AssistantSetup() {
                 } catch (_: ActivityNotFoundException) { hint = fallback }
                 catch (_: SecurityException) { hint = fallback }
             },
-            modifier = Modifier.shadow(8.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)),
-            colors = ButtonDefaults.buttonColors(containerColor = if (held) ArcCyan else Color(0x2200E5FF), contentColor = if (held) VoidBlack else ArcCyan),
-            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier.clip(RoundedCornerShape(16.dp)),
+            colors = ButtonDefaults.buttonColors(containerColor = if (held) Champagne else Color(0x22C9A86A), contentColor = if (held) Carbon else Champagne),
+            shape = RoundedCornerShape(16.dp),
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
         ) {
             Text(
@@ -86,6 +87,6 @@ internal fun AssistantSetup() {
                 fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.5.sp
             )
         }
-        if (hint.isNotEmpty()) Text(hint, fontSize = 12.sp, color = MutedSlate, fontFamily = FontFamily.Monospace)
+        if (hint.isNotEmpty()) Text(hint, fontSize = 12.sp, color = Ash, fontFamily = MarcusFonts.Mono)
     }
 }

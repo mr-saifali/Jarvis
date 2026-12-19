@@ -86,7 +86,8 @@ export class ProviderRouter {
     if (cfg.gemini?.apiKey) {
       this.providers.set('gemini', new GeminiProvider({
         apiKey: cfg.gemini.apiKey,
-        model: cfg.gemini.model || 'gemini-2.5-flash'
+        model: cfg.gemini.model || 'gemini-2.5-flash',
+        baseUrl: cfg.gemini.baseUrl
       }));
     }
 
@@ -400,8 +401,9 @@ export class ProviderRouter {
         model: env.OPENROUTER_MODEL || 'anthropic/claude-sonnet-4'
       },
       gemini: {
-        apiKey: env.GEMINI_API_KEY,
-        model: env.GEMINI_FLASH_MODEL || env.GEMINI_MODEL || 'gemini-2.5-flash'
+        apiKey: env.GEMINI_API_KEY || env.GOOGLE_API_KEY,
+        model: env.GEMINI_FLASH_MODEL || env.GEMINI_MODEL || 'gemini-2.5-flash',
+        baseUrl: env.GOOGLE_BASE_URL
       },
       fable: {
         apiKey: env.FABLE_API_KEY,

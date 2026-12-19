@@ -393,16 +393,16 @@
   },
   {
     "id": "mission-decks",
-    "name": "Local mission decks",
+    "name": "Local routine presets",
     "category": "Automation",
     "description": "Run displayed Focus sprint, Reading light, and Music break steps directly on the handset.",
-    "details": "Works without pairing for supported local steps. The deck shows exactly what will run and stops after a failed step.",
-    "examples": ["Open Mission Deck and run Focus sprint"],
+    "details": "Works without pairing for supported local steps. The routine shows exactly what will run and stops after a failed step. Android acceptance is not independent verification of another app's final state.",
+    "examples": ["Open Headquarters → Routines → Focus sprint"],
     "status": "ready",
     "execution": "On-phone",
     "voice": false,
     "sensitive": false,
-    "requirements": ["Permissions shown by each mission"],
+    "requirements": ["Permissions shown by each routine"],
     "requirementKeys": []
   },
   {
@@ -522,13 +522,13 @@
     "name": "Multi-provider model router",
     "category": "AI and knowledge",
     "description": "Route tasks across configured Anthropic, OpenAI-compatible, Gemini, OpenRouter, and Meta providers with budget guards.",
-    "details": "Keys remain server-side. Provider availability, model names, pricing, tracing, and daily or monthly budget state are reported through the models API.",
+    "details": "Keys remain server-side. Route names, masked provider configuration, local pricing estimates, tracing, and budget state are reported through the models API. Credential presence is not a live availability or reachability probe.",
     "examples": ["Open Dashboard → Models"],
     "status": "limited",
     "execution": "Brain + provider",
     "voice": false,
     "sensitive": false,
-    "requirements": ["Paired Brain", "At least one server-side provider credential"],
+    "requirements": ["Paired Brain", "Matching server-side credential for the selected route"],
     "requirementKeys": ["brain", "llm"]
   },
   {
@@ -543,7 +543,7 @@
     "voice": true,
     "sensitive": false,
     "requirements": ["Paired Brain", "LLM provider for novel planning", "Action-specific permissions"],
-    "requirementKeys": ["brain"]
+    "requirementKeys": ["brain", "llm"]
   },
   {
     "id": "screen-perception",
@@ -575,10 +575,10 @@
   },
   {
     "id": "cloud-vault",
-    "name": "MARCUS cloud vault",
+    "name": "Brain vault",
     "category": "AI and knowledge",
-    "description": "Save notes and notification digests to the MARCUS vault.",
-    "details": "Destination labels such as Notion or Drive identify vault entries only; they do not mean the content was uploaded to those services.",
+    "description": "Save notes and notification digests to the Brain's logical vault after approval.",
+    "details": "Existing logical Brain-vault destination labels remain supported. New Notion, Google Drive, and Gmail destination requests are blocked because those connectors are not implemented. No external delivery is claimed, and existing historical rows are not migrated or deleted.",
     "examples": ["Summarize notifications and save to vault"],
     "status": "ready",
     "execution": "Brain + approval",
@@ -802,7 +802,7 @@
     "name": "Notion connector",
     "category": "Connectors",
     "description": "Manifest for reading and writing Notion pages.",
-    "details": "Not connected yet. Saving to a vault entry labeled Notion does not synchronize with a Notion workspace.",
+    "details": "Not connected yet. New vault requests labeled Notion are blocked. Existing historical rows, if any, do not prove synchronization with a Notion workspace.",
     "examples": ["Open Dashboard → Skills → Notion"],
     "status": "setup",
     "execution": "Connector not implemented",
@@ -816,7 +816,7 @@
     "name": "Google Drive connector",
     "category": "Connectors",
     "description": "Manifest for listing and uploading Google Drive files.",
-    "details": "Not connected yet. DOCX export uses the Android file picker and does not upload to Drive.",
+    "details": "Not connected yet. New vault requests labeled Google Drive are blocked. DOCX export uses the Android file picker and does not upload to Drive.",
     "examples": ["Open Dashboard → Skills → Google Drive"],
     "status": "setup",
     "execution": "Connector not implemented",

@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -133,10 +134,15 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- Floating Chat Head (overlay bubble) -->
+        <!-- User-initiated floating Marcus pill; system background limits still apply. -->
         <service
             android:name=".service.FloatingChatHeadService"
-            android:exported="false" />
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-initiated floating Marcus controls" />
+        </service>
 
         <!-- Auto-Start after Device Reboot -->
         <receiver android:name=".worker.ReminderActions" android:exported="false" />

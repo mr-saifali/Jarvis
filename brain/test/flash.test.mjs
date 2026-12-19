@@ -19,6 +19,25 @@ test('Flash assists unknown commands only, pins endpoint and reports provider er
   await assert.rejects(planCommand(prompt),/quota or rate limit/);
 });
 
+test('GOOGLE_API_KEY uses the same managed Flash planner', async t=>{
+  const originalGemini=process.env.GEMINI_API_KEY;
+  const originalGoogle=process.env.GOOGLE_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  process.env.GOOGLE_API_KEY='google-test-only';
+  t.after(()=>{
+    if(originalGemini===undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY=originalGemini;
+    if(originalGoogle===undefined) delete process.env.GOOGLE_API_KEY; else process.env.GOOGLE_API_KEY=originalGoogle;
+  });
+  const fetcher=t.mock.method(globalThis,'fetch',async(_url,options)=>{
+    assert.equal(options.headers['x-goog-api-key'],'google-test-only');
+    return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:'{"steps":[{"tool":"open_app","value":"Spotify"}]}'}]}}]})};
+  });
+  const result=await planCommand('Gaane waala hara app chala do');
+  assert.match(result.summary,/Gemini Flash/);
+  assert.equal(result.actions[0].app,'Spotify');
+  assert.equal(fetcher.mock.callCount(),1);
+});
+
 test('Compound request becomes ordered phone work, invalid plans never partially dispatch', async t=>{
   const {dispatchCommand}=await import('../src/engine.mjs');
   const old=process.env.GEMINI_API_KEY;process.env.GEMINI_API_KEY='test-only';

@@ -10,6 +10,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 data class BrainCommand(
     val id: String,
@@ -25,7 +26,7 @@ data class BrainCommand(
             if (summary.isNotBlank()) parts.add(summary.trim())
             if (verification.isNotBlank()) parts.add(verification.trim())
             if (resultMessage.isNotBlank() && resultMessage.trim() !in parts) parts.add(resultMessage.trim())
-            return parts.joinToString(" · ").ifEmpty { "Executed on Android device" }
+            return parts.joinToString(" · ").ifEmpty { "No result detail supplied" }
         }
 }
 
@@ -122,25 +123,25 @@ class MarcusApiClient(private val config: MarcusConfig) {
             put("telemetry", telemetry)
             operator?.let { put("operator", it.toJson()) }
         }
-            flushAcks()
-            val res = postJson("/api/devices/heartbeat", body)
-            val arr = res.optJSONArray("commands") ?: JSONArray()
-            val list = mutableListOf<BrainCommand>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                list.add(
-                    BrainCommand(
-                        id = obj.getString("id"),
-                        prompt = obj.optString("prompt", ""),
-                        actions = obj.optJSONArray("actions") ?: JSONArray(),
-                        summary = obj.optString("summary", ""),
-                        resultMessage = obj.optString("result_message", ""),
-                        verification = verificationSummary(obj.optJSONObject("verification"))
-                    )
+        flushAcks()
+        val res = postJson("/api/devices/heartbeat", body)
+        val arr = res.optJSONArray("commands") ?: JSONArray()
+        val list = mutableListOf<BrainCommand>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            list.add(
+                BrainCommand(
+                    id = obj.getString("id"),
+                    prompt = obj.optString("prompt", ""),
+                    actions = obj.optJSONArray("actions") ?: JSONArray(),
+                    summary = obj.optString("summary", ""),
+                    resultMessage = obj.optString("result_message", ""),
+                    verification = verificationSummary(obj.optJSONObject("verification"))
                 )
-            }
-            list
+            )
         }
+        list
+    }
 
     suspend fun ackCommand(
         commandId: String,
@@ -163,6 +164,42 @@ class MarcusApiClient(private val config: MarcusConfig) {
             postJson("/api/commands/ack", JSONObject(json as String))
             config.clearAck(key)
         }
+    }
+
+    suspend fun modelStatus(): JSONObject = withContext(Dispatchers.IO) {
+        if (config.pairingPaused) throw PairingRequired()
+        val base = config.brainUrl.trimEnd('/')
+        val conn = (URL("$base/api/models/status").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            setRequestProperty("X-Jarvis-Token", config.pairingToken)
+        }
+        try {
+            val code = conn.responseCode
+            if (code == 401) {
+                config.pairingResult(config.pairingGeneration, false)
+                throw PairingRequired()
+            }
+            if (code !in 200..299) throw RuntimeException("HTTP $code")
+            val text = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            if (text.isBlank()) JSONObject() else JSONObject(text)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun approveCommand(commandId: String): JSONObject = withContext(Dispatchers.IO) {
+        postJson("/api/commands/${commandPathId(commandId)}/approve", JSONObject())
+    }
+
+    suspend fun cancelCommand(commandId: String): JSONObject = withContext(Dispatchers.IO) {
+        postJson("/api/commands/${commandPathId(commandId)}/cancel", JSONObject())
+    }
+
+    private fun commandPathId(commandId: String): String {
+        require(commandId.isNotBlank() && commandId.length <= 160) { "A valid command ID is required" }
+        return URLEncoder.encode(commandId, "UTF-8").replace("+", "%20")
     }
 
     suspend fun postNotification(app: String, sender: String, text: String) =

@@ -634,11 +634,12 @@ export function planDeterministic(prompt, now = new Date()) {
 
 export async function planCommand(prompt, llmConfig = null, now = new Date(), forceWorkflow = false) {
   const deterministic = planDeterministic(prompt, now);
-  if (forceWorkflow && !process.env.GEMINI_API_KEY) throw Object.assign(new Error("Workflow planner is not configured. Nothing was queued."),{status:400});
+  const geminiApiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (forceWorkflow && !geminiApiKey) throw Object.assign(new Error("Workflow planner is not configured. Nothing was queued."),{status:400});
 
   // Only send unresolved immediate commands to the managed Flash endpoint. Known
   // routines, schedules and deterministic actions need no round trip or quota.
-  if (process.env.GEMINI_API_KEY) {
+  if (geminiApiKey) {
     if (!forceWorkflow && deterministic.kind !== "command") return deterministic;
     const multi = forceWorkflow || compoundRequest(prompt);
     if (!multi && !deterministic.actions.some(a => a.label?.startsWith("Execute intent:"))) return deterministic;
@@ -650,7 +651,7 @@ export async function planCommand(prompt, llmConfig = null, now = new Date(), fo
       if (!/^gemini-[a-z0-9.-]*flash[a-z0-9.-]*$/.test(model)) return unavailable();
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
-        headers: {"Content-Type":"application/json", "x-goog-api-key":process.env.GEMINI_API_KEY},
+        headers: {"Content-Type":"application/json", "x-goog-api-key":geminiApiKey},
         body: JSON.stringify({
           systemInstruction: {parts:[{text:multi ? workflowInstruction : workflowInstruction.replace("Use 2–8 steps.", "Use 1–8 steps. Do not add steps to a single-action request.")}]},
           contents: [{role:"user",parts:[{text:prompt}]}],

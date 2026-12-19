@@ -8,6 +8,7 @@ import { planDeterministic } from "../src/planner.mjs";
 import { matchesCron, isTaskDue, matchesRuleCondition } from "../src/scheduler.mjs";
 import { LocalJsonStore, SupabaseRestStore } from "../src/store.mjs";
 import { createApiHandler } from "../api/index.mjs";
+import { executeActionsForDevice } from "../src/engine.mjs";
 
 process.env.JARVIS_OPERATOR_TOKEN = "test-operator";
 process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({"pixel-real":"test-device"});
@@ -280,7 +281,12 @@ test("Operator and device boundaries; concurrent polls and retried acknowledgeme
   const state = await call("/api/state", {authorization:"Bearer test-operator"});
   assert.equal("pairing_token" in state.data.settings, false);
   await store.createCommand({id:"foreign", device_id:"other", status:"executing"});
-  const ack = commandId => call("/api/commands/ack", device, {commandId, status:"completed"});
+  const ack = commandId => call("/api/commands/ack", device, {
+    commandId,
+    status:"completed",
+    resultMessage:"Android test acknowledgement; no external effect was independently verified.",
+    actions:[]
+  });
   assert.equal((await ack("foreign")).status, 401);
   await store.createCommand({id:"owned", device_id:"pixel-real", status:"queued"});
   assert.equal((await ack("owned")).status, 409);
@@ -290,6 +296,42 @@ test("Operator and device boundaries; concurrent polls and retried acknowledgeme
   assert.equal((await ack("owned")).status, 200);
   assert.equal((await ack("owned")).status, 200);
   assert.deepEqual((await poll()).data.commands, []);
+});
+
+test("Completed acknowledgements cannot contradict Android action receipts", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "marcus-ack-receipt-"));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const store = new LocalJsonStore(path.join(dir, "db"));
+  const handler = createApiHandler(() => store);
+  await store.createCommand({id:"receipt-command", device_id:"pixel-real", status:"executing", actions:[]});
+  const call = (status, receiptSource = "android") => invokeHandler(handler, {
+    method:"POST",
+    url:"/api/commands/ack",
+    headers:{"x-jarvis-token":"test-device"},
+    body:{
+      commandId:"receipt-command",
+      status,
+      resultMessage:"Android accepted 0/1 steps; one was blocked. External effects were not verified.",
+      actions:[{type:"set_dnd", status:"blocked", receiptSource}]
+    }
+  });
+  for (const source of ["android", "brain"]) {
+    const contradictory = await call("completed", source);
+    assert.equal(contradictory.status, 400);
+    assert.equal((await store.getCommand("receipt-command")).status, "executing");
+  }
+  const honestFailure = await call("failed");
+  assert.equal(honestFailure.status, 200);
+  assert.equal(honestFailure.data.command.status, "failed");
+  assert.equal(honestFailure.data.command.actions[0].status, "blocked");
+
+  await store.createCommand({id:"empty-receipt", device_id:"pixel-real", status:"executing", actions:[]});
+  const missingDetail = await invokeHandler(handler, {
+    method:"POST", url:"/api/commands/ack", headers:{"x-jarvis-token":"test-device"},
+    body:{commandId:"empty-receipt", status:"completed", actions:[]}
+  });
+  assert.equal(missingDetail.status, 400);
+  assert.equal((await store.getCommand("empty-receipt")).status, "executing");
 });
 
 test("Concurrent ticks claim one overdue occurrence and sensitive automations await approval", async t => {
@@ -303,6 +345,60 @@ test("Concurrent ticks claim one overdue occurrence and sensitive automations aw
   await store.createRule({...automation, id:"rule", enabled:true, event_type:"notification", condition:{}});
   await evaluateRules(store, "notification", {}, "sim-pixel-9");
   assert.deepEqual((await store.listCommands()).map(c => c.status), ["awaiting_approval", "awaiting_approval"]);
+});
+
+test("Vault receipts never claim an unimplemented external connector delivered a note", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "marcus-vault-"));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const store = new LocalJsonStore(path.join(dir, "db"));
+  const device = {id:"sim-pixel-9", name:"Simulator", type:"simulator", telemetry:{}};
+
+  const external = await executeActionsForDevice(store, device, [
+    {type:"save_to_vault", title:"Private note", content:"secret", destination:"Notion"}
+  ]);
+  assert.equal(external.status, "failed");
+  assert.equal(external.actions[0].status, "blocked");
+  assert.match(external.actions[0].detail, /not implemented or connected/i);
+  assert.deepEqual(await store.listVault(), []);
+
+  const local = await executeActionsForDevice(store, device, [
+    {type:"save_to_vault", title:"Private note", content:"secret", destination:"Marcus"}
+  ]);
+  assert.equal(local.status, "completed");
+  assert.match(local.actions[0].detail, /Brain vault \(Marcus\)/);
+  assert.match(local.actions[0].detail, /No external delivery/);
+  assert.equal((await store.listVault()).length, 1);
+  assert.equal((await store.listVault())[0].destination, "Marcus");
+});
+
+test("Execution receipts distinguish blocked, queued and unsupported work", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "marcus-receipts-"));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const store = new LocalJsonStore(path.join(dir, "db"));
+  const simulator = {id:"sim-pixel-9", name:"Simulator", type:"simulator", telemetry:{}};
+  const missingDevice = await executeActionsForDevice(store, null, [{type:"set_dnd", enabled:true}]);
+  assert.equal(missingDevice.status, "failed");
+  assert.equal(missingDevice.actions[0].status, "blocked");
+  assert.match(missingDevice.result_message, /Nothing was queued or executed/);
+  const empty = await executeActionsForDevice(store, simulator, []);
+  assert.equal(empty.status, "failed");
+  assert.match(empty.result_message, /No executable actions/);
+
+  const unknown = await executeActionsForDevice(store, simulator, [{type:"not_a_real_action", label:"Invented"}]);
+  assert.equal(unknown.status, "failed");
+  assert.equal(unknown.actions[0].status, "blocked");
+  assert.match(unknown.result_message, /0.*success|Failed: 1 of 1/i);
+
+  const android = {id:"pixel-real", name:"Pixel", type:"android", telemetry:{}};
+  const mixed = await executeActionsForDevice(store, android, [
+    {type:"set_dnd", enabled:true},
+    {type:"save_to_vault", title:"Note", destination:"Google Drive"}
+  ]);
+  assert.equal(mixed.status, "queued");
+  assert.deepEqual(mixed.actions.map(a => a.status), ["queued", "blocked"]);
+  assert.match(mixed.result_message, /Queued 1 step/);
+  assert.match(mixed.result_message, /1 step\(s\) blocked/);
+  assert.match(mixed.result_message, /not completion/);
 });
 
 test("Malformed local database is preserved", async t => {

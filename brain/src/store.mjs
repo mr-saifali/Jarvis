@@ -78,7 +78,7 @@ function defaultLocalState() {
       pairing_token: "",
       confirm_sensitive_actions: true,
       timezone: "Asia/Kolkata",
-      operator_profile: { name: "Sir", callSign: "ALPHA", title: "PERSONAL OPERATOR", language: "en-IN" },
+      operator_profile: { name: "Operator", callSign: "", title: "Personal assistant", language: "en-IN" },
       llm_config: {
         provider: "openai-compatible",
         baseUrl: "https://api.openai.com/v1/chat/completions",
@@ -93,15 +93,8 @@ function defaultLocalState() {
     scheduled_tasks: [],
     event_rules: [],
     notifications: [],
-    cloud_vault: [
-      {
-        id: "vault_seed_1",
-        destination: "Notion",
-        title: "Marcus Core Ready",
-        content: "Connected to Marcus Brain local persistence & Android simulator.",
-        created_at: now
-      }
-    ],
+    // A fresh store has no saved notes or implied external deliveries.
+    cloud_vault: [],
     memories: [],
     profiles: [],
     goals: [],
@@ -649,7 +642,7 @@ export class SupabaseRestStore {
       pairing_token: "",
       confirm_sensitive_actions: true,
       timezone: "Asia/Kolkata",
-      operator_profile: { name: "Sir", callSign: "ALPHA", title: "PERSONAL OPERATOR", language: "en-IN" },
+      operator_profile: { name: "Operator", callSign: "", title: "Personal assistant", language: "en-IN" },
       llm_config: {
         provider: "openai-compatible",
         baseUrl: "https://api.openai.com/v1/chat/completions",

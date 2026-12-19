@@ -1,4 +1,5 @@
 package com.jarvis.agent.memory
+import com.jarvis.agent.MarcusFonts
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,14 +28,14 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private val VoidBlack = Color(0xFF030508)
-private val GlassSurface = Color(0xB00B111A)
-private val GlassBorder = Color(0x2900E5FF)
-private val ArcCyan = Color(0xFF00E5FF)
-private val TitaniumGold = Color(0xFFF5C451)
-private val IceWhite = Color(0xFFF2F8FF)
-private val MutedSlate = Color(0xFF6C8198)
-private val SuccessNeon = Color(0xFF00FF88)
+private val Carbon = Color(0xFF09090B)
+private val Graphite = Color(0xFF101115)
+private val Hairline = Color(0x33C9A86A)
+private val Champagne = Color(0xFFC9A86A)
+private val SoftBrass = Color(0xFFE5D3B3)
+private val Ivory = Color(0xFFF3EFE6)
+private val Ash = Color(0xFF948F86)
+private val Sage = Color(0xFF5B9A7E)
 
 data class Memory(
     val id: String,
@@ -87,12 +88,12 @@ fun MemoryScreen(config: MarcusConfig) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("🧠", fontSize = 24.sp)
                     Column {
-                        Text("MEMORY VAULT", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp, color = TitaniumGold, fontWeight = FontWeight.Bold)
-                        Text("${memories.size} memories stored", fontSize = 13.sp, color = MutedSlate)
+                        Text("MEMORY VAULT", fontFamily = MarcusFonts.Mono, fontSize = 12.sp, letterSpacing = 2.sp, color = SoftBrass, fontWeight = FontWeight.Bold)
+                        Text("${memories.size} memories stored", fontSize = 13.sp, color = Ash)
                     }
                 }
                 if (isLoading) {
-                    CircularProgressIndicator(color = ArcCyan, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(color = Champagne, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 }
             }
         }
@@ -102,22 +103,22 @@ fun MemoryScreen(config: MarcusConfig) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(8.dp, RoundedCornerShape(18.dp))
+
                     .clip(RoundedCornerShape(18.dp))
-                    .background(GlassSurface)
-                    .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                    .background(Graphite)
+                    .border(1.dp, Hairline, RoundedCornerShape(18.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("ADD MEMORY", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = ArcCyan)
+                Text("ADD MEMORY", fontFamily = MarcusFonts.Mono, fontSize = 10.sp, letterSpacing = 1.5.sp, color = Champagne)
                 OutlinedTextField(
                     value = newMemory,
                     onValueChange = { newMemory = it },
-                    placeholder = { Text("What should Marcus remember?", color = MutedSlate, fontSize = 13.sp) },
+                    placeholder = { Text("What should Marcus remember?", color = Ash, fontSize = 13.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ArcCyan, unfocusedBorderColor = GlassBorder,
-                        focusedTextColor = IceWhite, unfocusedTextColor = IceWhite, cursorColor = ArcCyan
+                        focusedBorderColor = Champagne, unfocusedBorderColor = Hairline,
+                        focusedTextColor = Ivory, unfocusedTextColor = Ivory, cursorColor = Champagne
                     ),
                     shape = RoundedCornerShape(12.dp),
                     minLines = 2,
@@ -152,9 +153,9 @@ fun MemoryScreen(config: MarcusConfig) {
                         }
                     },
                     enabled = newMemory.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
-                    colors = ButtonDefaults.buttonColors(containerColor = ArcCyan, contentColor = VoidBlack),
-                    shape = RoundedCornerShape(24.dp)
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)),
+                    colors = ButtonDefaults.buttonColors(containerColor = Champagne, contentColor = Carbon),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Text("SAVE TO VAULT", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.5.sp)
                 }
@@ -162,8 +163,8 @@ fun MemoryScreen(config: MarcusConfig) {
                     Text(
                         status,
                         fontSize = 11.sp,
-                        color = if (statusIsError) Color(0xFFFF8FA0) else SuccessNeon,
-                        fontFamily = FontFamily.Monospace
+                        color = if (statusIsError) Color(0xFFB85448) else Sage,
+                        fontFamily = MarcusFonts.Mono
                     )
                 }
             }
@@ -174,13 +175,13 @@ fun MemoryScreen(config: MarcusConfig) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search memories...", color = MutedSlate, fontSize = 13.sp, fontFamily = FontFamily.Monospace) },
+                placeholder = { Text("Search memories...", color = Ash, fontSize = 13.sp, fontFamily = MarcusFonts.Mono) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TitaniumGold, unfocusedBorderColor = GlassBorder,
-                    focusedTextColor = IceWhite, unfocusedTextColor = IceWhite, cursorColor = TitaniumGold
+                    focusedBorderColor = SoftBrass, unfocusedBorderColor = Hairline,
+                    focusedTextColor = Ivory, unfocusedTextColor = Ivory, cursorColor = SoftBrass
                 ),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(16.dp),
                 singleLine = true
             )
         }
@@ -219,10 +220,10 @@ fun MemoryScreen(config: MarcusConfig) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text("🧠", fontSize = 48.sp)
-                    Text(if (searchQuery.isBlank()) "No memories yet" else "No matches", fontSize = 16.sp, color = IceWhite, fontWeight = FontWeight.Medium)
+                    Text(if (searchQuery.isBlank()) "No memories yet" else "No matches", fontSize = 16.sp, color = Ivory, fontWeight = FontWeight.Medium)
                     Text(
                         if (searchQuery.isBlank()) "Add your first memory above" else "Try a different search",
-                        fontSize = 13.sp, color = MutedSlate, textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        fontSize = 13.sp, color = Ash, textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                 }
             }
@@ -237,10 +238,10 @@ fun MemoryCard(memory: Memory, onDelete: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(4.dp, RoundedCornerShape(14.dp))
+
             .clip(RoundedCornerShape(14.dp))
-            .background(GlassSurface)
-            .border(1.dp, GlassBorder, RoundedCornerShape(14.dp))
+            .background(Graphite)
+            .border(1.dp, Hairline, RoundedCornerShape(14.dp))
             .clickable { showDelete = !showDelete }
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -252,22 +253,22 @@ fun MemoryCard(memory: Memory, onDelete: () -> Unit) {
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("📌", fontSize = 12.sp)
-                Text(memory.source.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.5.sp, color = TitaniumGold)
+                Text(memory.source.uppercase(), fontFamily = MarcusFonts.Mono, fontSize = 8.sp, letterSpacing = 1.5.sp, color = SoftBrass)
             }
             if (memory.createdAt.isNotEmpty()) {
-                Text(memory.createdAt.take(10), fontFamily = FontFamily.Monospace, fontSize = 8.sp, color = MutedSlate)
+                Text(memory.createdAt.take(10), fontFamily = MarcusFonts.Mono, fontSize = 8.sp, color = Ash)
             }
         }
-        Text(memory.text, fontSize = 13.sp, color = IceWhite, lineHeight = 18.sp)
+        Text(memory.text, fontSize = 13.sp, color = Ivory, lineHeight = 18.sp)
         if (showDelete) {
             Button(
                 onClick = { confirmDelete = true },
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0x33FF4D6A), contentColor = Color(0xFFFF8FA0)),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0x33B85448), contentColor = Color(0xFFB85448)),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(vertical = 8.dp)
             ) {
-                Text("DELETE MEMORY", fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Text("DELETE MEMORY", fontFamily = MarcusFonts.Mono, fontSize = 11.sp, letterSpacing = 1.5.sp)
             }
         }
     }

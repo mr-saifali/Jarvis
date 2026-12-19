@@ -26,6 +26,36 @@ export const DEFAULT_MODELS = {
   vision: { provider: "openai", model: "gpt-6-astra" }
 };
 
+const PROVIDER_ALIASES = { gemini: "google", google: "google" };
+
+function normalizeProvider(value) {
+  const provider = String(value || "").trim().toLowerCase();
+  return PROVIDER_ALIASES[provider] || provider;
+}
+
+function googleFallbacks(env) {
+  const flash = env.GEMINI_FLASH_MODEL || env.GEMINI_MODEL || "gemini-2.5-flash";
+  return {
+    fast: { provider: "google", model: flash },
+    smart: { provider: "google", model: flash },
+    frontier: { provider: "google", model: env.GEMINI_PRO_MODEL || env.GEMINI_MODEL || "gemini-2.5-pro" },
+    vision: { provider: "google", model: env.GEMINI_VISION_MODEL || flash }
+  };
+}
+
+function applyGoogleFallbacks(cfg, env, explicitTiers) {
+  // A Gemini-only installation must not inherit unavailable Anthropic/OpenAI defaults.
+  const google = cfg.providers.google?.apiKey ? googleFallbacks(env) : null;
+  for (const tier of Object.keys(DEFAULT_MODELS)) {
+    // An explicit route is intentional: never hide a bad key/model behind a fallback.
+    if (explicitTiers.has(tier)) continue;
+    const selected = cfg.models[tier];
+    if (cfg.providers[selected?.provider]?.apiKey) continue;
+    const fallback = google?.[tier];
+    if (fallback) cfg.models[tier] = { ...fallback };
+  }
+}
+
 // USD per million tokens. Prices change — apni latest values yahan update karo.
 export const PRICES = {
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01 },
@@ -62,7 +92,10 @@ function parseModelRef(ref) {
   const text = String(ref || "").trim();
   const idx = text.indexOf(":");
   if (idx > 0) {
-    return { provider: text.slice(0, idx).trim(), model: text.slice(idx + 1).trim() };
+    return {
+      provider: normalizeProvider(text.slice(0, idx)),
+      model: text.slice(idx + 1).trim()
+    };
   }
   // Bare model id: infer provider from the prefix.
   if (/^claude/i.test(text)) return { provider: "anthropic", model: text };
@@ -116,8 +149,11 @@ export function llmConfig(env = process.env) {
     frontier: env.JARVIS_LLM_FRONTIER_MODEL,
     vision: env.JARVIS_LLM_VISION_MODEL
   };
+  const explicitTiers = new Set();
   for (const [tier, ref] of Object.entries(tierEnv)) {
-    if (ref) cfg.models[tier] = parseModelRef(ref);
+    if (!ref) continue;
+    cfg.models[tier] = parseModelRef(ref);
+    explicitTiers.add(tier);
   }
 
   // Full JSON override (advanced): {"providers":{...},"models":{...},"budget":{...}}
@@ -130,7 +166,10 @@ export function llmConfig(env = process.env) {
             if (p && p.apiKey) cfg.providers[name] = { apiKey: p.apiKey, baseUrl: p.baseUrl };
           }
         }
-        if (override.models) Object.assign(cfg.models, override.models);
+        if (override.models) {
+          Object.assign(cfg.models, override.models);
+          for (const tier of Object.keys(override.models)) explicitTiers.add(tier);
+        }
         if (override.budget) Object.assign(cfg.budget, override.budget);
         if (typeof override.timeoutMs === "number") cfg.timeoutMs = override.timeoutMs;
       }
@@ -139,6 +178,7 @@ export function llmConfig(env = process.env) {
     }
   }
 
+  applyGoogleFallbacks(cfg, env, explicitTiers);
   cfg.enabled = Object.keys(cfg.providers).length > 0;
   return cfg;
 }

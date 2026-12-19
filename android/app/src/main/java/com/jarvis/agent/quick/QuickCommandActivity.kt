@@ -1,4 +1,5 @@
 package com.jarvis.agent.quick
+import com.jarvis.agent.MarcusFonts
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -40,25 +41,25 @@ class QuickCommandActivity : ComponentActivity() {
             }
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = HudColors.ArcCyan,
-                    background = HudColors.VoidBlack,
-                    surface = HudColors.GlassSurface,
-                    onPrimary = HudColors.VoidBlack,
-                    onBackground = HudColors.IceWhite,
-                    onSurface = HudColors.IceWhite
+                    primary = HudColors.Champagne,
+                    background = HudColors.Carbon,
+                    surface = HudColors.Graphite,
+                    onPrimary = HudColors.Carbon,
+                    onBackground = HudColors.Ivory,
+                    onSurface = HudColors.Ivory
                 )
             ) {
-                Surface(color = HudColors.VoidBlack) {
+                Surface(color = HudColors.Carbon) {
                     Column(
                         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("MARCUS // QUICK COMMAND", style = MaterialTheme.typography.titleLarge, color = HudColors.ArcCyan)
+                        Text("MARCUS // QUICK COMMAND", style = MaterialTheme.typography.titleLarge, color = HudColors.Champagne)
                         Text(
                             "LOCAL FIRST  •  SENSITIVE ACTIONS NEED APPROVAL",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MarcusFonts.Mono,
                             fontSize = 9.sp,
-                            color = HudColors.MutedSlate
+                            color = HudColors.Ash
                         )
                         OutlinedTextField(
                             value = text,
@@ -67,9 +68,9 @@ class QuickCommandActivity : ComponentActivity() {
                             label = { Text("Command for this phone") },
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = HudColors.ArcCyan,
-                                unfocusedBorderColor = HudColors.GlassBorder,
-                                cursorColor = HudColors.ArcCyan
+                                focusedBorderColor = HudColors.Champagne,
+                                unfocusedBorderColor = HudColors.Hairline,
+                                cursorColor = HudColors.Champagne
                             )
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -81,7 +82,7 @@ class QuickCommandActivity : ComponentActivity() {
                                 } catch (_: ActivityNotFoundException) {
                                     result = "Voice input unavailable. Type your command instead."
                                 }
-                            }) { Text("Dictate", color = HudColors.ArcCyan) }
+                            }) { Text("Dictate", color = HudColors.Champagne) }
                             Button(enabled = !busy && text.isNotBlank(), onClick = {
                                 val prompt = text.trim()
                                 busy = true
@@ -98,12 +99,12 @@ class QuickCommandActivity : ComponentActivity() {
                                     }
                                 }
                             }) { Text(if (busy) "Working…" else "Send") }
-                            TextButton(onClick = { finish() }) { Text("Close", color = HudColors.MutedSlate) }
+                            TextButton(onClick = { finish() }) { Text("Close", color = HudColors.Ash) }
                         }
                         if (result.isNotEmpty()) {
                             Text(
                                 result,
-                                color = if (result.startsWith("NOT CONFIRMED")) HudColors.ErrorRed else HudColors.IceWhite,
+                                color = if (result.startsWith("NOT CONFIRMED")) HudColors.Oxide else HudColors.Ivory,
                                 fontSize = 13.sp
                             )
                         }

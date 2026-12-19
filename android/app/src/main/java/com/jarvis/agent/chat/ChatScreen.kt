@@ -2,39 +2,56 @@ package com.jarvis.agent.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jarvis.agent.MarcusFonts
+import com.jarvis.agent.MarcusMonogram
+import com.jarvis.agent.tactileClickable
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.OperatorProfileStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-// HUD colors
-private val VoidBlack = Color(0xFF030508)
-private val GlassSurface = Color(0xB00B111A)
-private val GlassBorder = Color(0x2900E5FF)
-private val ArcCyan = Color(0xFF00E5FF)
-private val ArcCyanDim = Color(0xFF0088AA)
-private val TitaniumGold = Color(0xFFF5C451)
-private val IceWhite = Color(0xFFF2F8FF)
-private val MutedSlate = Color(0xFF6C8198)
-private val SuccessNeon = Color(0xFF00FF88)
+private val Carbon = Color(0xFF09090B)
+private val Graphite = Color(0xFF101115)
+private val Recessed = Color(0xFF0B0C0F)
+private val Hairline = Color(0xFF29262A)
+private val Champagne = Color(0xFFC9A86A)
+private val ChampagneDim = Color(0xFF8A7147)
+private val SoftBrass = Color(0xFFE5D3B3)
+private val Ivory = Color(0xFFF3EFE6)
+private val Ash = Color(0xFF948F86)
+private val Muted = Color(0xFF5C5852)
+private val Amber = Color(0xFFD4884A)
+private val Oxide = Color(0xFFB85448)
 
 data class ChatMessage(
     val role: String, // "user" | "marcus" | "system"
@@ -50,82 +67,42 @@ fun ChatScreen(config: MarcusConfig) {
     val api = remember(config) { MarcusApiClient(config) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var inputText by remember { mutableStateOf("") }
-    var isTyping by remember { mutableStateOf(false) }
+    var awaitingResponse by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
-    // Auto-scroll to bottom on new message
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Chat header
+    Column(modifier = Modifier.fillMaxSize().background(Carbon)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(ArcCyan)
-                        .shadow(4.dp, RoundedCornerShape(4.dp))
-                )
-                Text(
-                    "MARCUS AI // AGENT CHAT",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.5.sp,
-                    color = ArcCyan,
-                    fontWeight = FontWeight.Bold
-                )
+            Column {
+                Text("Brain conversation", fontFamily = MarcusFonts.Editorial, fontSize = 28.sp, color = Ivory)
+                Text("MULTI-TURN SESSION · FULL STATUS", fontFamily = MarcusFonts.Mono, fontSize = 8.sp, letterSpacing = 0.8.sp, color = Muted)
             }
-            if (isTyping) {
-                Text(
-                    "THINKING...",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.5.sp,
-                    color = TitaniumGold
-                )
-            }
+            if (awaitingResponse) Text("WAITING", fontFamily = MarcusFonts.Mono, fontSize = 9.sp, color = Amber)
         }
+        HorizontalDivider(color = Hairline)
 
-        // Messages list
         if (messages.isEmpty()) {
-            // Welcome state
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(32.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Text("⚡", fontSize = 48.sp)
-                Spacer(modifier = Modifier.height(16.dp))
+                MarcusMonogram(size = 54)
+                Text("Ask, then inspect the receipt.", fontFamily = MarcusFonts.Editorial, fontSize = 27.sp, color = Ivory, modifier = Modifier.padding(top = 16.dp))
                 Text(
-                    "MARCUS CHAT",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 14.sp,
-                    letterSpacing = 3.sp,
-                    color = ArcCyan,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "Ask questions or submit phone commands.\nAbility limits and approval states stay visible with each response.",
+                    "Questions and phone commands use the existing authenticated Brain session. Queued, approval and failure states remain distinct.",
                     fontSize = 13.sp,
-                    color = MutedSlate,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    lineHeight = 20.sp
+                    color = Ash,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 20.dp)
                 )
-                Spacer(modifier = Modifier.height(24.dp))
-                // Quick suggestion chips
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChatSuggestionChip("Turn on flashlight") { inputText = it }
                     ChatSuggestionChip("What's the weather?") { inputText = it }
@@ -135,41 +112,42 @@ fun ChatScreen(config: MarcusConfig) {
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(vertical = 8.dp)
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
             ) {
-                items(messages) { msg ->
-                    ChatBubble(msg)
-                }
-                if (isTyping) {
-                    item { TypingIndicator() }
+                items(messages) { message -> ChatLedgerRow(message) }
+                if (awaitingResponse) {
+                    item {
+                        Text(
+                            "Waiting for the Brain response; no outcome is assumed.",
+                            fontFamily = MarcusFonts.Mono,
+                            fontSize = 10.sp,
+                            color = Ash,
+                            modifier = Modifier.padding(vertical = 14.dp)
+                        )
+                    }
                 }
             }
         }
 
-        // Input area
+        HorizontalDivider(color = Hairline)
         ChatInputBar(
             value = inputText,
-            onValueChange = { inputText = it },
-            enabled = !isTyping,
+            onValueChange = { if (it.length <= 1000) inputText = it },
+            enabled = !awaitingResponse,
             onSend = {
                 val text = inputText.trim()
-                if (text.isEmpty() || isTyping) return@ChatInputBar
+                if (text.isEmpty() || awaitingResponse) return@ChatInputBar
                 inputText = ""
                 messages.add(ChatMessage("user", text))
-                isTyping = true
-
+                awaitingResponse = true
                 scope.launch {
                     try {
                         val result = api.sendChatMessage(text, OperatorProfileStore(context).profile)
-                        val reply = result.optString("reply", result.optString("response", "I received your message."))
-                        val intent = result.optJSONObject("intent")?.optString("type", "").orEmpty()
                         val action = result.optJSONObject("actionResult")
                         val command = action?.optJSONObject("command")
+                        val intent = result.optJSONObject("intent")?.optString("type", "").orEmpty()
                         val status = result.optString("dispatchStatus", "").ifBlank {
                             command?.optString("status", "").orEmpty()
                         }.ifBlank {
@@ -177,11 +155,21 @@ fun ChatScreen(config: MarcusConfig) {
                         }.ifBlank {
                             if (action?.has("error") == true) "failed" else ""
                         }
-                        messages.add(ChatMessage("marcus", reply, intent, status))
+                        val commandReply = command?.let { cmd ->
+                            cmd.optString("result_message", "").ifBlank { cmd.optString("summary", "") }
+                        }.orEmpty()
+                        val reply = result.optString("reply", result.optString("response", "")).ifBlank { commandReply }
+                        if (reply.isNotBlank()) {
+                            messages.add(ChatMessage("marcus", reply, intent, status))
+                        } else {
+                            messages.add(ChatMessage("system", "The Brain returned no text reply. No answer or action outcome is assumed.", intent, status.ifBlank { "not reported" }))
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        messages.add(ChatMessage("system", "Error: ${e.message ?: "Connection failed"}"))
+                        messages.add(ChatMessage("system", "Not confirmed: ${e.message ?: "Connection failed"}. Check command history before retrying.", actionResult = "not confirmed"))
                     } finally {
-                        isTyping = false
+                        awaitingResponse = false
                     }
                 }
             }
@@ -190,219 +178,117 @@ fun ChatScreen(config: MarcusConfig) {
 }
 
 @Composable
-fun ChatBubble(msg: ChatMessage) {
-    val isUser = msg.role == "user"
-    val isSystem = msg.role == "system"
-    val actionColor = when (msg.actionResult.lowercase()) {
-        "completed" -> SuccessNeon
-        "failed", "error", "blocked", "cancelled" -> Color(0xFFFF4D6A)
-        else -> TitaniumGold
+private fun ChatLedgerRow(message: ChatMessage) {
+    val isUser = message.role == "user"
+    val isSystem = message.role == "system"
+    val roleColor = when {
+        isSystem -> Oxide
+        isUser -> Champagne
+        else -> SoftBrass
     }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
-    ) {
-        // Role label
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             when {
                 isUser -> "YOU"
-                isSystem -> "SYSTEM"
+                isSystem -> "NOT CONFIRMED / SYSTEM"
                 else -> "MARCUS"
             },
-            fontFamily = FontFamily.Monospace,
+            fontFamily = MarcusFonts.Mono,
             fontSize = 8.sp,
-            letterSpacing = 2.sp,
-            color = when {
-                isUser -> ArcCyan
-                isSystem -> MutedSlate
-                else -> TitaniumGold
-            },
-            modifier = Modifier.padding(bottom = 4.dp, start = 4.dp, end = 4.dp)
-        )
-
-        // Message bubble
-        Box(
-            modifier = Modifier
-                .shadow(4.dp, RoundedCornerShape(16.dp))
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 16.dp,
-                        topEnd = 16.dp,
-                        bottomStart = if (isUser) 16.dp else 4.dp,
-                        bottomEnd = if (isUser) 4.dp else 16.dp
-                    )
-                )
-                .background(
-                    when {
-                        isUser -> ArcCyan.copy(alpha = 0.15f)
-                        isSystem -> Color(0x33FF4D6A)
-                        else -> GlassSurface
-                    }
-                )
-                .border(
-                    1.dp,
-                    when {
-                        isUser -> ArcCyan.copy(alpha = 0.3f)
-                        isSystem -> Color(0x55FF4D6A)
-                        else -> GlassBorder
-                    },
-                    RoundedCornerShape(
-                        topStart = 16.dp,
-                        topEnd = 16.dp,
-                        bottomStart = if (isUser) 16.dp else 4.dp,
-                        bottomEnd = if (isUser) 4.dp else 16.dp
-                    )
-                )
-                .padding(14.dp)
-        ) {
-            Text(
-                text = msg.text,
-                fontSize = 14.sp,
-                color = if (isSystem) Color(0xFFFF8FA0) else IceWhite,
-                lineHeight = 20.sp
-            )
-        }
-
-        // Action result / metadata
-        if (msg.actionResult.isNotBlank()) {
-            Row(
-                modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (msg.actionResult == "completed") "✓ STATUS" else "◆ STATUS",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 8.sp,
-                    letterSpacing = 1.5.sp,
-                    color = actionColor
-                )
-                Text(
-                    msg.actionResult.take(60),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.sp,
-                    color = actionColor,
-                    maxLines = 1
-                )
-            }
-        }
-        if (msg.intent.isNotBlank()) {
-            Text(
-                "INTENT: ${msg.intent.uppercase()}",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 8.sp,
-                letterSpacing = 1.5.sp,
-                color = ArcCyanDim,
-                modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp)
-            )
-        }
-    }
-}
-
-@Composable
-fun TypingIndicator() {
-    Row(
-        modifier = Modifier.padding(start = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        repeat(3) { i ->
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(ArcCyan.copy(alpha = 0.5f + i * 0.15f))
-            )
-        }
-        Text(
-            "Marcus is thinking...",
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
             letterSpacing = 1.sp,
-            color = MutedSlate
+            color = roleColor
         )
+        Text(message.text, fontSize = 14.sp, color = if (isSystem) Oxide else Ivory, lineHeight = 21.sp, softWrap = true)
+        if (message.actionResult.isNotBlank()) {
+            Text(
+                "STATUS · ${chatStatusLabel(message.actionResult)}",
+                fontFamily = MarcusFonts.Mono,
+                fontSize = 9.sp,
+                lineHeight = 14.sp,
+                color = chatStatusColor(message.actionResult),
+                softWrap = true
+            )
+        }
+        if (message.intent.isNotBlank()) {
+            Text("INTENT · ${message.intent}", fontFamily = MarcusFonts.Mono, fontSize = 9.sp, color = ChampagneDim, softWrap = true)
+        }
     }
+    HorizontalDivider(color = Hairline)
+}
+
+private fun chatStatusLabel(raw: String): String = when (raw.trim().lowercase()) {
+    "completed", "done" -> "BRAIN REPORTED COMPLETED · EFFECTS NOT INDEPENDENTLY VERIFIED"
+    "queued" -> "QUEUED · ANDROID EXECUTION NOT CONFIRMED"
+    "awaiting_approval" -> "AWAITING APPROVAL · NOTHING EXECUTED"
+    "approving" -> "APPROVAL IN PROGRESS · EXECUTION NOT CONFIRMED"
+    "executing" -> "EXECUTING REPORTED · EFFECTS NOT VERIFIED"
+    "failed", "error" -> "FAILURE REPORTED · INSPECT COMMAND HISTORY"
+    "blocked" -> "BLOCKED · NOT EXECUTED"
+    "cancelled" -> "CANCELLED · NOT EXECUTED"
+    "not confirmed" -> "NOT CONFIRMED · CHECK COMMAND HISTORY BEFORE RETRYING"
+    "not reported", "" -> "STATUS NOT REPORTED"
+    else -> "${raw.trim().uppercase()} · DETAILS NOT REPORTED"
+}
+
+private fun chatStatusColor(raw: String): Color = when (raw.trim().lowercase()) {
+    "completed", "done" -> Champagne
+    "failed", "error", "blocked", "not confirmed" -> Oxide
+    "cancelled" -> Ash
+    "queued", "awaiting_approval", "approving", "executing" -> Amber
+    else -> Ash
 }
 
 @Composable
-fun ChatInputBar(
-    value: String,
-    onValueChange: (String) -> Unit,
-    enabled: Boolean,
-    onSend: () -> Unit
-) {
+private fun ChatInputBar(value: String, onValueChange: (String) -> Unit, enabled: Boolean, onSend: () -> Unit) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = Modifier.fillMaxWidth().background(Graphite).padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.Bottom
     ) {
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            placeholder = {
-                Text(
-                    "Ask Marcus anything...",
-                    color = MutedSlate,
-                    fontSize = 14.sp
-                )
-            },
+            placeholder = { Text("Message Marcus…", color = Muted, fontSize = 13.sp) },
             modifier = Modifier.weight(1f),
             enabled = enabled,
+            minLines = 1,
+            maxLines = 4,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = ArcCyan,
-                unfocusedBorderColor = GlassBorder,
-                focusedTextColor = IceWhite,
-                unfocusedTextColor = IceWhite,
-                cursorColor = ArcCyan,
-                disabledTextColor = MutedSlate
+                focusedBorderColor = Champagne,
+                unfocusedBorderColor = Hairline,
+                focusedTextColor = Ivory,
+                unfocusedTextColor = Ivory,
+                cursorColor = Champagne,
+                disabledTextColor = Ash,
+                focusedContainerColor = Recessed,
+                unfocusedContainerColor = Recessed
             ),
-            shape = RoundedCornerShape(24.dp),
-            singleLine = true
+            shape = RoundedCornerShape(14.dp)
         )
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .shadow(8.dp, RoundedCornerShape(24.dp))
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    if (enabled && value.isNotBlank()) ArcCyan else GlassSurface
-                )
-                .border(
-                    1.dp,
-                    if (enabled && value.isNotBlank()) ArcCyan else GlassBorder,
-                    RoundedCornerShape(24.dp)
-                )
-                .clickable(enabled = enabled && value.isNotBlank(), onClick = onSend),
-            contentAlignment = Alignment.Center
+        Button(
+            onClick = onSend,
+            enabled = enabled && value.isNotBlank(),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Champagne, contentColor = Carbon, disabledContainerColor = Recessed, disabledContentColor = Muted),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
         ) {
-            Text(
-                "➤",
-                fontSize = 18.sp,
-                color = if (enabled && value.isNotBlank()) VoidBlack else MutedSlate
-            )
+            Text("Send", fontFamily = MarcusFonts.Sans, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         }
     }
 }
 
 @Composable
-fun ChatSuggestionChip(text: String, onClick: (String) -> Unit) {
+private fun ChatSuggestionChip(text: String, onClick: (String) -> Unit) {
     Box(
         modifier = Modifier
-            .shadow(4.dp, RoundedCornerShape(20.dp))
-            .clip(RoundedCornerShape(20.dp))
-            .background(GlassSurface)
-            .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
-            .clickable { onClick(text) }
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .fillMaxWidth()
+            .background(Recessed, RoundedCornerShape(12.dp))
+            .border(1.dp, Hairline, RoundedCornerShape(12.dp))
+            .tactileClickable { onClick(text) }
+            .padding(horizontal = 14.dp, vertical = 11.dp)
     ) {
-        Text(
-            text,
-            fontSize = 13.sp,
-            color = ArcCyan,
-            fontFamily = FontFamily.Monospace
-        )
+        Text(text, fontSize = 12.sp, color = Champagne, fontFamily = MarcusFonts.Mono)
     }
 }
