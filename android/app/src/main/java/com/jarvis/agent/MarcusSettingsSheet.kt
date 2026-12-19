@@ -1,7 +1,6 @@
 package com.jarvis.agent
 
 import android.Manifest
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -53,7 +52,8 @@ fun MarcusSettingsSheet(
     statusMessage: String,
     onDismiss: () -> Unit,
     onSaveConnection: (String, String) -> Unit,
-    onScanPairingQr: () -> Unit,
+    onDownloadPairingJson: () -> Unit,
+    onPairNow: () -> Unit,
     onProfileChange: (OperatorProfile) -> Unit,
     onVoiceFeedbackChange: (Boolean) -> Unit,
     onLocalFirstChange: (Boolean) -> Unit,
@@ -70,9 +70,11 @@ fun MarcusSettingsSheet(
     var localFirst by remember { mutableStateOf(config.localFirst) }
     var profileExpanded by rememberSaveable { mutableStateOf(false) }
     var assistantExpanded by rememberSaveable { mutableStateOf(false) }
+    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
+    var moreExpanded by rememberSaveable { mutableStateOf(false) }
     var profileDraft by remember(operatorProfile) { mutableStateOf(operatorProfile) }
 
-    // QR/manual saves update the drafts without overwriting unrelated edits during recomposition.
+    // Saved connection changes update the advanced drafts without overwriting unrelated edits.
     LaunchedEffect(config.brainUrl, config.pairingToken) {
         brainUrl = config.brainUrl
         pairingToken = config.pairingToken
@@ -96,7 +98,7 @@ fun MarcusSettingsSheet(
                 ) {
                     Column {
                         Text("Settings", color = HudColors.Ivory, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Pairing, preferences and device access", color = HudColors.Ash, fontSize = 12.sp)
+                        Text("Pairing and device access", color = HudColors.Ash, fontSize = 12.sp)
                     }
                     TextButton(onClick = onDismiss) { Text("Done", color = HudColors.Champagne) }
                 }
@@ -115,89 +117,108 @@ fun MarcusSettingsSheet(
             item {
                 SettingsSection(
                     title = "Brain pairing",
-                    detail = "Needed for authenticated cloud commands. Recognized on-device requests can work without it."
+                    detail = "Needed for cloud commands. Recognized on-device requests can work without it."
                 ) {
                     Text(
-                        if (pairingPaused) "Not paired or pairing is paused" else "Credentials saved; reachability is not guaranteed",
+                        if (pairingPaused) "Not paired or pairing needs attention" else "Paired with Brain; reachability is not guaranteed",
                         color = if (pairingPaused) HudColors.Amber else HudColors.Ash,
                         fontSize = 12.sp
                     )
+                    Text("Device ID", color = HudColors.Ash, fontSize = 11.sp)
+                    Text(
+                        config.deviceId,
+                        color = HudColors.SoftBrass,
+                        fontFamily = MarcusFonts.Mono,
+                        fontSize = 11.sp
+                    )
                     HudButton(
-                        "Scan pairing QR",
-                        onScanPairingQr,
+                        "Download JSON",
+                        onDownloadPairingJson,
                         modifier = Modifier.fillMaxWidth(),
-                        primary = pairingToken.isBlank(),
-                        enabled = !busy
+                        enabled = !busy && config.pairingToken.isNotBlank()
                     )
                     Text(
-                        "Easiest setup: open tools/pairing/index.html on a trusted computer, authorize its JSON in Vercel and redeploy, then scan. Camera access is requested only for the scanner.",
+                        "Save the private JSON, set its full content as Vercel JARVIS_DEVICE_TOKENS, then redeploy.",
                         color = HudColors.Muted,
                         fontSize = 10.sp,
                         lineHeight = 15.sp
                     )
-                    Text(
-                        "Manual / self-hosted fallback",
-                        color = HudColors.Ash,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    OutlinedTextField(
-                        value = brainUrl,
-                        onValueChange = { brainUrl = it },
-                        enabled = !busy,
-                        label = { Text("Brain URL") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = MarcusFieldColors()
-                    )
-                    Text(
-                        "Marcus Cloud URL prefilled; change it only for a self-hosted Brain.",
-                        color = HudColors.Muted,
-                        fontSize = 10.sp,
-                        lineHeight = 15.sp
-                    )
-                    OutlinedTextField(
-                        value = pairingToken,
-                        onValueChange = { pairingToken = it },
-                        enabled = !busy,
-                        label = { Text("Pairing token") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
-                        colors = MarcusFieldColors()
-                    )
-                    TextButton(onClick = { showToken = !showToken }) {
-                        Text(if (showToken) "Hide token" else "Show token", color = HudColors.Ash)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Device ID", color = HudColors.Ash, fontSize = 11.sp)
-                            Text(config.deviceId, color = HudColors.SoftBrass, fontFamily = MarcusFonts.Mono, fontSize = 11.sp)
-                        }
-                        TextButton(onClick = {
-                            copySettingText(context, "Marcus Device ID", config.deviceId)
-                            onStatus("Device ID copied for Brain device mapping.")
-                        }) { Text("Copy ID", color = HudColors.Champagne) }
-                    }
                     HudButton(
-                        if (brainUrl.isBlank() && pairingToken.isBlank()) "Remove pairing" else "Save & connect",
-                        {
-                            val removingPairing = brainUrl.isBlank() && pairingToken.isBlank()
-                            onSaveConnection(brainUrl, pairingToken)
-                            if (removingPairing) brainUrl = MarcusConfig.DEFAULT_BRAIN_URL
-                        },
+                        "Pair now",
+                        onPairNow,
                         modifier = Modifier.fillMaxWidth(),
                         primary = true,
-                        enabled = !busy
+                        enabled = !busy && config.pairingToken.isNotBlank()
                     )
                     Text(
-                        "Registration acceptance, background start and heartbeat acknowledgement are separate states.",
+                        "Pair now checks the exact Device ID/token with Brain. Device actions still need their permissions.",
                         color = HudColors.Muted,
                         fontSize = 10.sp,
                         lineHeight = 15.sp
+                    )
+                    TextButton(onClick = { advancedExpanded = !advancedExpanded }) {
+                        Text(
+                            if (advancedExpanded) "Hide advanced" else "Advanced / self-hosted",
+                            color = HudColors.Champagne
+                        )
+                    }
+                    if (advancedExpanded) {
+                        OutlinedTextField(
+                            value = brainUrl,
+                            onValueChange = { brainUrl = it },
+                            enabled = !busy,
+                            label = { Text("Brain URL") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = MarcusFieldColors()
+                        )
+                        Text(
+                            "Default is Marcus Cloud. A saved custom URL still wins; tap Save & connect to use edits.",
+                            color = HudColors.Muted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                        OutlinedTextField(
+                            value = pairingToken,
+                            onValueChange = { pairingToken = it },
+                            enabled = !busy,
+                            label = { Text("Pairing token") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                            colors = MarcusFieldColors()
+                        )
+                        TextButton(onClick = { showToken = !showToken }) {
+                            Text(if (showToken) "Hide token" else "Show token", color = HudColors.Ash)
+                        }
+                        HudButton(
+                            if (brainUrl.isBlank() && pairingToken.isBlank()) "Remove pairing" else "Save & connect",
+                            {
+                                val removingPairing = brainUrl.isBlank() && pairingToken.isBlank()
+                                onSaveConnection(brainUrl, pairingToken)
+                                if (removingPairing) brainUrl = MarcusConfig.DEFAULT_BRAIN_URL
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !busy
+                        )
+                        Text(
+                            "Clear both fields and tap Remove pairing to clear the token and restore the default URL.",
+                            color = HudColors.Muted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+            }
+            item {
+                TextButton(onClick = { moreExpanded = !moreExpanded }) {
+                    Text(
+                        if (moreExpanded) "Hide more settings" else "More settings",
+                        color = HudColors.Champagne
                     )
                 }
             }
+            if (moreExpanded) {
             item {
                 SettingsSection("Preferences") {
                     MarcusPreferenceSwitch(
@@ -243,7 +264,9 @@ fun MarcusSettingsSheet(
                     }
                 }
             }
+            }
             item { DeviceAccessSection(phoneState, onRequestPermissions, onStatus, context) }
+            if (moreExpanded) {
             item {
                 SettingsSection("Personal profile", "Display data only; never a password or biometric credential") {
                     TextButton(onClick = { profileExpanded = !profileExpanded }) {
@@ -261,6 +284,7 @@ fun MarcusSettingsSheet(
                     }
                     if (assistantExpanded) AssistantSetup()
                 }
+            }
             }
         }
     }
@@ -363,9 +387,4 @@ private fun DeviceAccessSection(
             context.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")))
         }
     }
-}
-
-private fun copySettingText(context: Context, label: String, value: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
 }

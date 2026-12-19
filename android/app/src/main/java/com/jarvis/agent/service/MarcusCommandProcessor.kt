@@ -236,7 +236,7 @@ class MarcusCommandProcessor(context: Context) {
             finish(receipted, speakResponse && !prompt.startsWith("say ", ignoreCase = true) && !prompt.startsWith("speak ", ignoreCase = true))
         } catch (_: PairingRequired) {
             finish(CommandOutcome(
-                "The Brain link needs attention, ${profile.name}. Open Settings and check the URL and device token. No cloud action was submitted; recognized on-device commands still work.",
+                "The Brain link needs attention, ${profile.name}. Open Settings → Brain pairing, check the downloaded JSON and Vercel mapping, then tap Pair now. No cloud action was submitted; recognized on-device commands still work.",
                 CommandState.ERROR,
                 profile
             ), speakResponse)

@@ -47,26 +47,24 @@ Open `http://localhost:3000` for the password-protected APK download. The web ro
    - `SUPABASE_SERVICE_ROLE_KEY`
    - `JARVIS_OPERATOR_TOKEN`
    - `JARVIS_DOWNLOAD_PASSWORD` (required by the private download form)
-   - `JARVIS_DEVICE_TOKENS` for paired phones
+   - `JARVIS_DEVICE_TOKENS` with the exact JSON object downloaded from each phone
    - Optional `JARVIS_APK_URL` when the default GitHub release URL is not suitable
 3. Verify `GET /api/health` returns `{"ok":true,"service":"jarvis-brain","marcusX":true,"supabase":true,...}` and test both a wrong and the correct download password. The password is verified on the server and is never embedded in the page.
 
 The download cookie does not grant GitHub permissions. If the repository or release is private, recipients also need access to that GitHub release, or the APK URL must point to an artifact they are authorized to access.
 
-### One-phone QR pairing (recommended)
+### Per-device JSON pairing (no QR)
 
-QR enrollment is for **one Android phone now**; additional-device management is intentionally not included. A trusted computer or second screen is needed only to display the QR. Install the APK build that contains the scanner first.
+On first launch, each Android install creates its own full-UUID Device ID and a 32-byte `SecureRandom` token once, then stores them in the existing private `SharedPreferences`. Existing installs keep their saved Device ID, token and custom Brain URL; only missing credentials are generated. Clearing app data/uninstalling creates a new identity on the next launch.
 
-1. On the phone, open **Marcus → Settings → Brain pairing** and tap **Copy ID**.
-2. On the trusted computer, open **`tools/pairing/index.html`** directly in a current browser. The single HTML file works offline—no server, install, account, external script, browser storage, or network request. Paste the Device ID and confirm the HTTPS Brain URL (`https://marcuss.vercel.app` by default), then tap **Generate private QR & Vercel JSON**. See `tools/pairing/README.md` for the detailed guide.
-3. Copy the generated JSON into **Vercel → your project → Settings → Environment Variables → `JARVIS_DEVICE_TOKENS`**, select the appropriate environment(s), save, and **redeploy**. For an existing multi-device object, merge only this phone's entry rather than replacing the other mappings. The generator cannot update Vercel for you.
-4. After deployment finishes, tap **Scan pairing QR** in the phone's **Brain pairing** section. Allow camera access, scan the computer screen, verify the full Brain URL and Device ID, then tap **Save & connect**. The scanner rejects a QR for a different Device ID and asks before replacing saved credentials.
-5. Check the reported result. Device registration acceptance, background-bridge start, and heartbeat acknowledgement are separate states. If registration fails, verify the Vercel JSON and deployment before retrying; do not assume the phone is paired.
-6. Tap **Clear private output** on the computer. The QR and JSON contain a password-like token—never screenshot, share, commit, print, or send them in chat.
+1. Open **Marcus → Settings → Brain pairing → Download JSON**. Android's system file picker saves a file named `marcus-<device-id>-pairing.json`; no storage permission or external server is used.
+2. Open the downloaded file and copy its full JSON object, for example `{"android-…":"64-hex-token"}`. Set that content as **Vercel → Project → Settings → Environment Variables → `JARVIS_DEVICE_TOKENS`**, select the appropriate environment(s), save and **redeploy**. For another phone, repeat Download JSON on that phone and merge its own entry into the same map; do not reuse one phone's token on another phone.
+3. Return to **Brain pairing** and tap **Pair now**. This calls the existing authenticated device registration endpoint with the phone's Device ID and `X-Jarvis-Token`. The Brain accepts it only when `JARVIS_DEVICE_TOKENS` contains that exact ID/token pair. A missing/wrong mapping receives 401 and pairing remains paused.
+4. Read the result. Successful registration activates pairing and requests the background bridge; heartbeat acknowledgement is separate. Cloud features still need a reachable Brain, and device actions still need their normal Android permissions and approvals.
 
-The generator only creates a random credential locally; it becomes valid only when you authorize that exact Device ID/token mapping in Vercel and redeploy. There is **no public token-minting endpoint**, no shared token embedded in the APK, and no change to authenticated register/heartbeat/poll/ack. Existing private `SharedPreferences` persistence and manual/custom HTTPS self-hosted configuration remain available. QR enrollment requires HTTPS; other manual local setups must follow Android's cleartext-network restrictions.
+The JSON contains a password-like bearer token—never screenshot, share, commit, print or send it in chat. There is no QR scanner, public token-minting endpoint, shared APK token or new enrollment endpoint. The default visible Settings flow is only Device ID, Download JSON and Pair now; manual URL/token controls are under **Advanced / self-hosted**, and optional preferences are under **More settings**.
 
-To revoke cloud access, remove or replace the phone's `JARVIS_DEVICE_TOKENS` mapping and redeploy. To remove local pairing, clear both **Brain URL** and **Pairing token**, then tap **Remove pairing**; this clears the token and restores the default URL. Uninstalling/clearing app data can change the Device ID, so generate a fresh QR afterward. Local-only mode still avoids Brain pairing but loses cloud-dependent chat, schedules, and control.
+To revoke cloud access, remove or replace the phone's `JARVIS_DEVICE_TOKENS` mapping and redeploy. To remove local pairing, open **Advanced / self-hosted**, clear both **Brain URL** and **Pairing token**, then tap **Remove pairing**; this clears the token and restores `https://marcuss.vercel.app` without silently generating another token on restart. Local-only mode still avoids Brain pairing but loses cloud-dependent chat, schedules and control.
 
 ---
 
@@ -104,7 +102,7 @@ Open **Marcus → Settings → Device access** for the permission shortcuts.
 
 ### Deployment and migration checklist
 - Set `JARVIS_OPERATOR_TOKEN` to a unique random secret for authenticated API clients and `JARVIS_DOWNLOAD_PASSWORD` separately for the web download. Serve over HTTPS. Local JSON storage is for one Node process only; use Supabase service-role access for serverless deployments.
-- The app defaults to `https://marcuss.vercel.app`; a saved custom Brain URL still overrides that default. Use the one-phone QR flow above for the easiest setup. Manual alternative: read the phone's ID in **Marcus → Settings**, generate a separate token (`openssl rand -hex 32`), configure `JARVIS_DEVICE_TOKENS` as a JSON object mapping IDs to tokens, redeploy, and enter the matching URL/token locally. Never put a token in chat or hardcode it in the APK. Remove a mapping to revoke it. Old shared tokens are no longer accepted.
+- The app defaults to `https://marcuss.vercel.app`; a saved custom Brain URL still overrides that default. Use **Settings → Brain pairing → Download JSON**, paste that phone's exact object into `JARVIS_DEVICE_TOKENS`, redeploy, then tap **Pair now**. Manual URL/token editing remains under **Advanced / self-hosted**. Never put a token in chat or hardcode it in the APK. Remove a mapping to revoke it. Old shared tokens are no longer accepted.
 - Configure `CRON_SECRET` and install the durable minute trigger in `supabase/schedule.sql` (Vault + Cron + pg_net), or use an external scheduler to call `/api/cron/tick` with `Authorization: Bearer <CRON_SECRET>`. Missed cron minutes expire; overdue one-shot/interval tasks run once on recovery. Occurrences and phone commands are claimed before side effects: after a crash during execution, inspect the result before manually retrying. Sensitive automation runs require individual approval.
 - Android: JDK 17 and Android SDK 35; `cd android && ./gradlew testDebugUnitTest assembleDebug`. CI builds debug on PRs. Main publishes the verified release only after tests pass. Configure required reviewers on the `android-release` environment and supply **new** PKCS12 signing material via `JARVIS_KEYSTORE_BASE64`, `JARVIS_STORE_PASSWORD`, `JARVIS_KEY_ALIAS`, `JARVIS_KEY_PASSWORD`. The historical key is compromised: withdraw APKs signed by it and distribute the new certificate fingerprint independently. Without a trusted signing lineage users must uninstall the old app, reinstall, and re-pair; uninstall clears app data.
 

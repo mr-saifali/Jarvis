@@ -58,7 +58,7 @@ internal fun verificationSummary(verification: JSONObject?): String {
     return head + tail
 }
 
-class PairingRequired : Exception("Check the Brain URL and this phone’s device token in Marcus Settings, then tap Save & connect.")
+class PairingRequired : Exception("Pairing was not accepted. In Marcus Settings, download JSON, update Vercel JARVIS_DEVICE_TOKENS, redeploy, then tap Pair now.")
 
 class MarcusApiClient(private val config: MarcusConfig) {
 

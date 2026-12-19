@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.StateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 
 object MarcusLogStore {
     private val _logs = MutableStateFlow<List<String>>(emptyList())
@@ -26,8 +25,32 @@ class MarcusConfig(context: Context) {
     companion object {
         /** Non-secret cloud default; each phone still needs its own private device token. */
         const val DEFAULT_BRAIN_URL = "https://marcuss.vercel.app"
+        private const val IDENTITY_INITIALIZED = "pairing_identity_initialized"
         private val pairingLock = Any()
+        private val identityLock = Any()
     }
+
+    init {
+        ensurePairingIdentity()
+    }
+
+    /** Creates missing credentials once per install without replacing an existing phone's saved identity. */
+    fun ensurePairingIdentity() {
+        if (prefs.getBoolean(IDENTITY_INITIALIZED, false)) return
+        synchronized(identityLock) {
+            if (prefs.getBoolean(IDENTITY_INITIALIZED, false)) return@synchronized
+            val existingId = prefs.getString("device_id", null)
+            val existingToken = prefs.getString("pairing_token", null)
+            val identity = PairingIdentity.resolveIdentity(existingId, existingToken)
+            val editor = prefs.edit()
+            editor.putString("device_id", identity.deviceId)
+            editor.putString("pairing_token", identity.token)
+            editor.putBoolean(IDENTITY_INITIALIZED, true)
+            if (identity.generated) editor.putBoolean("pairing_paused", true)
+            check(editor.commit()) { "Could not save this phone's pairing identity" }
+        }
+    }
+
     val pairingPaused: Boolean get() = prefs.getBoolean("pairing_paused", false) || brainUrl.isBlank() || pairingToken.isBlank()
     val pairingGeneration: Long get() = prefs.getLong("pairing_generation", 0L)
     fun beginPairing(): Long = synchronized(pairingLock) {
@@ -57,8 +80,10 @@ class MarcusConfig(context: Context) {
         set(value) = prefs.edit().putString("brain_url", value.trim().trimEnd('/')).apply()
 
     var pairingToken: String
-        get() = prefs.getString("pairing_token", "") ?: ""
+        get() = prefs.getString("pairing_token", "")?.trim().orEmpty()
         set(value) = prefs.edit().putString("pairing_token", value.trim()).apply()
+
+    fun pairingJson(): String = PairingIdentity.deviceTokensJson(deviceId, pairingToken)
 
     var voiceFeedback: Boolean
         get() = prefs.getBoolean("voice_feedback", true)
@@ -70,14 +95,16 @@ class MarcusConfig(context: Context) {
         set(value) = prefs.edit().putBoolean("local_first", value).apply()
 
     var deviceId: String
-        get() {
-            val existing = prefs.getString("device_id", null)
-            if (!existing.isNullOrBlank()) return existing
-            val generated = "android-${UUID.randomUUID().toString().take(8)}"
+        get() = synchronized(identityLock) {
+            val existing = prefs.getString("device_id", null)?.trim()
+            if (!existing.isNullOrBlank()) return@synchronized existing
+            val generated = PairingIdentity.newDeviceId()
             prefs.edit().putString("device_id", generated).apply()
-            return generated
+            generated
         }
-        set(value) = prefs.edit().putString("device_id", value.trim()).apply()
+        set(value) = synchronized(identityLock) {
+            prefs.edit().putString("device_id", value.trim()).apply()
+        }
 
     var deviceName: String
         get() = prefs.getString("device_name", "${Build.MANUFACTURER} ${Build.MODEL}") ?: "Android Phone"
