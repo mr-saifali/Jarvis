@@ -12,8 +12,8 @@ android {
         applicationId = "com.saifali.jarvis"
         minSdk = 24
         targetSdk = 34
-        versionCode = 9
-        versionName = "2.6.0"
+        versionCode = 10
+        versionName = "2.7.0"
     }
 
     signingConfigs {
@@ -72,4 +72,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // QR-only pairing scanner; CaptureActivity requests camera access at runtime.
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }

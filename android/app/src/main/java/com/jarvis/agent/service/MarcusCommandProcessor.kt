@@ -87,12 +87,12 @@ data class CommandOutcome(
 enum class AutonomyMode(val label: String, val description: String, val requiresReview: Boolean) {
     AUTO("Auto", "Local-first when safe; existing cloud approvals stay unchanged.", false),
     ASK("Ask", "Nothing is submitted or changed until you review and confirm.", true),
-    CODE("Code", "Opens the existing explicit skill runner; no code runs on submit.", true),
+    CODE("Code", "Not available from chat; no code runs on submit.", true),
     COMMS("Comms", "Review the request; sensitive steps still need explicit approval.", true),
     DEVICE("Device", "Recognized on-phone commands only; no cloud submission.", false)
 }
 
-/** Shared by the console, Quick Settings, floating pill and notification command bar. */
+/** Shared by Marcus chat, Quick Settings, floating pill and notification command bar. */
 class MarcusCommandProcessor(context: Context) {
     private val appContext = context.applicationContext
     private val config = MarcusConfig(appContext)
@@ -169,7 +169,7 @@ class MarcusCommandProcessor(context: Context) {
         }
         if (mode == AutonomyMode.CODE) {
             return finish(CommandOutcome(
-                "Code mode uses the explicit skill runner in Headquarters. No code was submitted by the console.",
+                "Code mode is not available from chat. No code was submitted.",
                 CommandState.LOCAL_ANSWER,
                 profile
             ), speakResponse)
@@ -236,7 +236,7 @@ class MarcusCommandProcessor(context: Context) {
             finish(receipted, speakResponse && !prompt.startsWith("say ", ignoreCase = true) && !prompt.startsWith("speak ", ignoreCase = true))
         } catch (_: PairingRequired) {
             finish(CommandOutcome(
-                "The Brain link needs attention, ${profile.name}. Open Setup and check the URL and device token. No cloud action was submitted; local diagnostics and the ability guide still work.",
+                "The Brain link needs attention, ${profile.name}. Open Settings and check the URL and device token. No cloud action was submitted; recognized on-device commands still work.",
                 CommandState.ERROR,
                 profile
             ), speakResponse)
@@ -282,7 +282,7 @@ class MarcusCommandProcessor(context: Context) {
         val message = if (status == "completed" && failed.isEmpty()) {
             "Local sequence complete, ${profile.name}. Android accepted $accepted/${actions.size} step(s): ${actions.joinToString(" → ") { it.label }}. Effects that depend on another app still need visual confirmation."
         } else {
-            "Local execution needs attention, ${profile.name}. Android accepted $accepted/${actions.size} step(s). ${failed.joinToString("; ").ifBlank { "One or more steps did not complete" }}. Check Setup permissions; remaining workflow steps may have been skipped."
+            "Local execution needs attention, ${profile.name}. Android accepted $accepted/${actions.size} step(s). ${failed.joinToString("; ").ifBlank { "One or more steps did not complete" }}. Check Settings → Device access; remaining workflow steps may have been skipped."
         }
         val receipts = (0 until results.length()).mapNotNull { index ->
             val action = results.optJSONObject(index) ?: return@mapNotNull null

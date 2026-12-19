@@ -1,710 +1,104 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <meta name="description" content="MARCUS — AI assistant with phone control, web browsing, and intelligent automation"/>
-  <meta name="theme-color" content="#fafafa"/>
-  <title>MARCUS</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css"/>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'">
+  <title>Marcus — Private Android download</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0b0b0d; color: #f3efe6; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; min-height: 100svh; margin: 0; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 50% 0%, #211c15 0, #0b0b0d 42%); }
+    main { width: min(100%, 420px); }
+    .mark { width: 48px; height: 48px; display: grid; place-items: center; margin-bottom: 28px; border: 1px solid #8a7147; border-radius: 14px; color: #e5d3b3; background: #101115; font: 28px Georgia, serif; }
+    .eyebrow { margin: 0 0 10px; color: #c9a86a; font-size: 11px; font-weight: 650; letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(30px, 8vw, 40px); line-height: 1.08; letter-spacing: -.035em; }
+    .intro { margin: 14px 0 30px; color: #a39d93; font-size: 15px; line-height: 1.6; }
+    .card { padding: 22px; border: 1px solid #29262a; border-radius: 18px; background: rgb(16 17 21 / 92%); box-shadow: 0 20px 70px rgb(0 0 0 / 28%); }
+    label { display: block; margin-bottom: 9px; color: #d8d1c5; font-size: 13px; font-weight: 600; }
+    input { width: 100%; padding: 13px 14px; border: 1px solid #3a352f; border-radius: 11px; outline: none; background: #0b0c0f; color: #f3efe6; font: inherit; font-size: 16px; }
+    input:focus { border-color: #c9a86a; box-shadow: 0 0 0 3px rgb(201 168 106 / 12%); }
+    button, .download { width: 100%; display: inline-flex; align-items: center; justify-content: center; min-height: 48px; margin-top: 12px; padding: 12px 16px; border: 0; border-radius: 11px; background: #c9a86a; color: #11100e; font: inherit; font-size: 14px; font-weight: 750; text-decoration: none; cursor: pointer; }
+    button:hover, .download:hover { background: #e5d3b3; }
+    button:focus-visible, .download:focus-visible { outline: 3px solid #e5d3b3; outline-offset: 3px; }
+    button:disabled { cursor: wait; opacity: .6; }
+    .message { min-height: 20px; margin: 12px 0 0; color: #d4884a; font-size: 13px; line-height: 1.5; }
+    .note { margin: 18px 0 0; color: #77716a; font-size: 12px; line-height: 1.55; text-align: center; }
+    [hidden] { display: none !important; }
+    @media (prefers-reduced-motion: no-preference) { .card { animation: enter .35s ease-out; } @keyframes enter { from { opacity: 0; transform: translateY(8px); } } }
+  </style>
 </head>
 <body>
+  <main>
+    <div class="mark" aria-hidden="true">M</div>
+    <p class="eyebrow">Marcus for Android</p>
+    <h1>Private download</h1>
+    <p class="intro">Enter the download password to continue. No account or dashboard is needed.</p>
 
-<!-- Skip Link (Accessibility) -->
-<a href="#main-content" class="skip-link">Skip to main content</a>
-
-<!-- ═══════════════════════════════════════════════════════
-     BOOT SEQUENCE — Cinematic startup
-═══════════════════════════════════════════════════════ -->
-<div id="boot-overlay" class="boot-overlay hidden">
-  <div class="boot-center">
-    <div class="boot-reactor">
-      <div class="reactor-ring r1"></div>
-      <div class="reactor-ring r2"></div>
-      <div class="reactor-ring r3"></div>
-      <div class="reactor-core">M</div>
-    </div>
-    <div class="boot-title">MARCUS</div>
-    <div class="boot-status" id="boot-status">Initializing neural core...</div>
-    <div class="boot-bar"><div class="boot-fill" id="boot-fill"></div></div>
-    <div class="boot-log" id="boot-log"></div>
-  </div>
-</div>
-
-<!-- ═══════════════════════════════════════════════════════
-     COMMAND PALETTE — Ctrl+K
-═══════════════════════════════════════════════════════ -->
-<div id="cmd-palette" class="cmd-palette hidden">
-  <div class="cmd-backdrop" id="cmd-backdrop"></div>
-  <div class="cmd-panel">
-    <div class="cmd-input-wrap">
-      <svg class="cmd-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      <input type="text" id="cmd-input" placeholder="Type a command or search..." autocomplete="off" aria-label="Command palette"/>
-      <kbd>ESC</kbd>
-    </div>
-    <div class="cmd-results" id="cmd-results"></div>
-  </div>
-</div>
-
-<!-- ═══════════════════════════════════════════════════════
-     PARTICLE CANVAS — Ambient background
-═══════════════════════════════════════════════════════ -->
-<canvas id="particle-canvas"></canvas>
-
-<!-- ═══════════════════════════════════════════════════════
-     AUTH — Login & Sign Up
-═══════════════════════════════════════════════════════ -->
-<div id="auth-container" class="auth-container">
-  <!-- Login Card -->
-  <div id="auth-login" class="auth-card">
-    <div class="auth-reactor">
-      <div class="reactor-ring r1"></div>
-      <div class="reactor-ring r2"></div>
-      <div class="reactor-core">M</div>
-    </div>
-    <h1 class="auth-title">MARCUS</h1>
-    <p class="auth-sub">Personal AI assistant for your Android phone</p>
-
-    <form id="login-form" class="auth-form">
-      <div class="auth-field">
-        <label for="login-email">Email</label>
-        <input type="email" id="login-email" placeholder="you@example.com" aria-label="Email" required autocomplete="email"/>
-      </div>
-      <div class="auth-field">
-        <label for="login-password">Password</label>
-        <input type="password" id="login-password" placeholder="••••••••" aria-label="Password" required autocomplete="current-password"/>
-      </div>
-      <div class="auth-error hidden" id="login-error"></div>
-      <button type="submit" class="btn btn-primary btn-full btn-lg" id="btn-login">Log In</button>
-    </form>
-
-    <div class="auth-switch">
-      Don't have an account? <button type="button" class="auth-link" id="btn-show-signup">Sign up</button>
-    </div>
-
-    <div class="auth-divider"><span>or</span></div>
-    <button type="button" class="btn btn-outline btn-full" id="btn-operator-login">Operator Token Login</button>
-  </div>
-
-  <!-- Sign Up Card -->
-  <div id="auth-signup" class="auth-card hidden">
-    <div class="auth-reactor">
-      <div class="reactor-ring r1"></div>
-      <div class="reactor-ring r2"></div>
-      <div class="reactor-core">M</div>
-    </div>
-    <h1 class="auth-title">Create Account</h1>
-    <p class="auth-sub">Set up your MARCUS operator profile</p>
-
-    <form id="signup-form" class="auth-form">
-      <div class="auth-field">
-        <label for="signup-name">Name</label>
-        <input type="text" id="signup-name" placeholder="Your name" aria-label="Name" required autocomplete="name"/>
-      </div>
-      <div class="auth-field">
-        <label for="signup-email">Email</label>
-        <input type="email" id="signup-email" placeholder="you@example.com" aria-label="Email" required autocomplete="email"/>
-      </div>
-      <div class="auth-field">
-        <label for="signup-password">Password</label>
-        <input type="password" id="signup-password" placeholder="Min 6 characters" aria-label="Password" required minlength="6" autocomplete="new-password"/>
-      </div>
-      <div class="auth-field">
-        <label for="signup-confirm">Confirm Password</label>
-        <input type="password" id="signup-confirm" placeholder="Repeat password" aria-label="Confirm password" required autocomplete="new-password"/>
-      </div>
-      <div class="auth-error hidden" id="signup-error"></div>
-      <button type="submit" class="btn btn-primary btn-full btn-lg" id="btn-signup">Create Account</button>
-    </form>
-
-    <div class="auth-switch">
-      Already have an account? <button type="button" class="auth-link" id="btn-show-login">Log in</button>
-    </div>
-  </div>
-
-  <!-- Operator Token Card (hidden by default) -->
-  <div id="auth-operator" class="auth-card hidden">
-    <div class="auth-reactor">
-      <div class="reactor-ring r1"></div>
-      <div class="reactor-ring r2"></div>
-      <div class="reactor-core">M</div>
-    </div>
-    <h1 class="auth-title">Operator Access</h1>
-    <p class="auth-sub">Enter your operator token to initialize</p>
-
-    <form id="operator-login" class="auth-form">
-      <div class="auth-field">
-        <label for="operator-token">Operator Token</label>
-        <input type="password" id="operator-token" name="secret" placeholder="Enter token" aria-label="Operator token" required autocomplete="off"/>
-      </div>
-      <div class="auth-error hidden" id="operator-error"></div>
-      <button type="submit" class="btn btn-primary btn-full btn-lg">Initialize</button>
-    </form>
-
-    <div class="auth-switch">
-      <button type="button" class="auth-link" id="btn-back-login">Back to login</button>
-    </div>
-  </div>
-</div>
-
-<!-- ═══════════════════════════════════════════════════════
-     MAIN APP
-═══════════════════════════════════════════════════════ -->
-<div id="app" class="app hidden">
-
-  <!-- TOP HUD BAR -->
-  <header class="hud-bar">
-    <div class="hud-left">
-      <div class="hud-brand" data-page="home">
-        <div class="hud-reactor-mini"></div>
-        <span class="hud-brand-text">MARCUS</span>
-      </div>
-      <nav class="hud-nav" aria-label="Primary">
-        <button class="hud-nav-btn" data-page="home" title="Dashboard" aria-label="Dashboard"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
-        <button class="hud-nav-btn active" data-page="chat" title="Chat (C)" aria-label="Chat"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
-        <button class="hud-nav-btn" data-page="control" title="Control (P)" aria-label="Control"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></button>
-        <button class="hud-nav-btn" data-page="memory" title="Memory (M)" aria-label="Memory"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2a7 7 0 0 1 7 7c0 2.38-1.19 4.47-3 5.74V17a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-2.26C6.19 13.47 5 11.38 5 9a7 7 0 0 1 7-7z"/><line x1="9" y1="21" x2="15" y2="21"/></svg></button>
-        <button class="hud-nav-btn" data-page="agent" title="Agent (A)" aria-label="Agent"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></button>
-        <button class="hud-nav-btn" data-page="models" title="Models" aria-label="Models"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg></button>
-        <div class="hud-nav-divider"></div>
-        <button class="hud-nav-btn" id="btn-more" title="More (S)" aria-label="More menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
-      </nav>
-    </div>
-    <div class="hud-center">
-      <div class="hud-cmd-trigger" id="btn-cmd-trigger">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <span>Search or command...</span>
-        <kbd>Ctrl K</kbd>
-      </div>
-    </div>
-    <div class="hud-right">
-      <div class="hud-clock" id="hud-clock">--:--</div>
-      <div class="hud-status">
-        <span class="hud-dot" id="hud-dot"></span>
-        <span id="hud-conn">Offline</span>
-      </div>
-      <div class="hud-device" id="hud-device">--</div>
-      <button class="hud-icon-btn" id="btn-settings" title="Settings" aria-label="Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-    </div>
-  </header>
-
-  <!-- MORE MENU (dropdown) -->
-  <div id="more-menu" class="more-menu hidden">
-    <div class="more-section-label">System</div>
-    <button class="more-item" data-page="schedules"><span class="more-icon">⏰</span>Schedules<span class="more-count" id="count-tasks">0</span></button>
-    <button class="more-item" data-page="rules"><span class="more-icon">⚡</span>Automations<span class="more-count" id="count-rules">0</span></button>
-    <button class="more-item" data-page="vault"><span class="more-icon">📝</span>Vault<span class="more-count" id="count-vault">0</span></button>
-    <button class="more-item" data-page="connect"><span class="more-icon">🔗</span>Connect</button>
-    <button class="more-item" data-page="settings"><span class="more-icon">⚙️</span>Settings</button>
-    <div class="more-divider"></div>
-    <div class="more-section-label">Quick Actions</div>
-    <button class="more-item" id="more-apk"><span class="more-icon">📦</span>Download APK</button>
-  </div>
-
-  <!-- MAIN CONTENT -->
-  <main class="main" id="main-content">
-
-    <!-- ═══ HOME DASHBOARD ═══ -->
-    <section class="page" id="page-home">
-      <div class="home-header">
-        <div class="home-greeting">
-          <div class="home-hello" id="home-greeting">Good morning</div>
-          <div class="home-sub" id="home-sub">All systems operational</div>
-        </div>
-        <div class="home-time" id="home-time">00:00</div>
-      </div>
-
-      <div class="home-grid">
-        <!-- Device Widget -->
-        <div class="widget widget-device" id="widget-device">
-          <div class="widget-header"><span class="widget-title">Device</span><span class="widget-badge" id="w-device-status">--</span></div>
-          <div class="device-radar">
-            <div class="radar-ring"></div>
-            <div class="radar-ring delay"></div>
-            <div class="radar-sweep"></div>
-            <div class="radar-dot" id="radar-dot"></div>
-          </div>
-          <div class="device-stats" id="device-stats">
-            <div class="dstat"><span class="dstat-label">Battery</span><span class="dstat-val" id="w-battery">--%</span></div>
-            <div class="dstat"><span class="dstat-label">Volume</span><span class="dstat-val" id="w-volume">--%</span></div>
-            <div class="dstat"><span class="dstat-label">Brightness</span><span class="dstat-val" id="w-brightness">--%</span></div>
-            <div class="dstat"><span class="dstat-label">DND</span><span class="dstat-val" id="w-dnd">Off</span></div>
-          </div>
-        </div>
-
-        <!-- System Widget -->
-        <div class="widget widget-system">
-          <div class="widget-header"><span class="widget-title">System</span></div>
-          <div class="sys-metrics">
-            <div class="sys-metric">
-              <div class="sys-label">Memory Facts</div>
-              <div class="sys-value" id="w-memory">0</div>
-              <div class="sys-bar"><div class="sys-fill" id="w-memory-bar" style="width:0%"></div></div>
-            </div>
-            <div class="sys-metric">
-              <div class="sys-label">Commands</div>
-              <div class="sys-value" id="w-commands">0</div>
-              <div class="sys-bar"><div class="sys-fill accent" id="w-commands-bar" style="width:0%"></div></div>
-            </div>
-            <div class="sys-metric">
-              <div class="sys-label">Models</div>
-              <div class="sys-value" id="w-models">--</div>
-              <div class="sys-bar"><div class="sys-fill green" id="w-models-bar" style="width:0%"></div></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Quick Command Widget -->
-        <div class="widget widget-command">
-          <div class="widget-header"><span class="widget-title">Quick Command</span></div>
-          <form id="home-command-form" class="home-cmd-form">
-            <input type="text" id="home-command-input" placeholder="Ask Marcus anything..." autocomplete="off" aria-label="Quick command"/>
-            <button type="submit" class="btn btn-primary">Send</button>
-          </form>
-          <div class="home-quick-actions">
-            <button class="qa-btn" data-cmd="Aaj ki briefing">📋 Briefing</button>
-            <button class="qa-btn" data-cmd="Turn on flashlight">🔦 Torch</button>
-            <button class="qa-btn" data-cmd="Ring my phone">📱 Find</button>
-            <button class="qa-btn" data-cmd="Take a screenshot">📷 Snap</button>
-            <button class="qa-btn" data-cmd="Turn on Do Not Disturb">🔇 DND</button>
-            <button class="qa-btn" data-cmd="Say At your service sir">🗣 Speak</button>
-          </div>
-        </div>
-
-        <!-- Recent Activity -->
-        <div class="widget widget-activity">
-          <div class="widget-header"><span class="widget-title">Recent Activity</span><button class="widget-link" data-page="control">View All</button></div>
-          <div id="home-activity" class="activity-list">
-            <div class="activity-empty">No activity yet</div>
-          </div>
-        </div>
-
-        <!-- Model Status -->
-        <div class="widget widget-models">
-          <div class="widget-header"><span class="widget-title">Model Router</span><button class="widget-link" data-page="models">Details</button></div>
-          <div id="home-models" class="model-mini-list">
-            <div class="activity-empty">Loading...</div>
-          </div>
-        </div>
+    <section class="card" aria-label="APK download access">
+      <form id="access-form" method="post" action="/api/download-access">
+        <label for="password">Download password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" autofocus>
+        <button id="unlock" type="submit">Unlock download</button>
+        <p id="message" class="message" role="alert" aria-live="polite"></p>
+      </form>
+      <div id="download-panel" hidden>
+        <p class="eyebrow">Access verified</p>
+        <a class="download" href="/api/download-apk" id="download">Download Android APK</a>
+        <p class="note">Open the downloaded APK only if you trust this source. Review the requested permissions before installing.</p>
       </div>
     </section>
-
-    <!-- ═══ CHAT (DEFAULT — AI Agent) ═══ -->
-    <section class="page active" id="page-chat">
-      <div class="chat-full">
-        <div class="chat-header">
-          <div class="chat-title">
-            <div class="chat-reactor"></div>
-            <div><div class="chat-name">MARCUS</div><div class="chat-status" id="chat-model-status">Auto Router</div></div>
-          </div>
-          <div class="chat-actions">
-            <select id="chat-model" class="hud-select" aria-label="Model">
-              <option value="">Auto</option>
-              <option value="anthropic">Claude</option>
-              <option value="openai">GPT-4o</option>
-              <option value="gemini">Gemini</option>
-            </select>
-            <button class="hud-icon-btn" id="btn-clear-chat" title="Clear" aria-label="Clear chat"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
-          </div>
-        </div>
-        <div class="chat-body" id="chat-messages">
-          <div class="chat-empty" id="chat-empty">
-            <div class="chat-empty-reactor">
-              <div class="reactor-ring r1"></div>
-              <div class="reactor-ring r2"></div>
-              <div class="reactor-core">M</div>
-            </div>
-            <div class="chat-empty-title">How can I help?</div>
-            <div class="chat-empty-hints">
-              <button class="hint-chip" data-hint="What's on my schedule today?">What's on my schedule?</button>
-              <button class="hint-chip" data-hint="Summarize my notifications">Summarize notifications</button>
-              <button class="hint-chip" data-hint="Turn on DND for 1 hour">DND for 1 hour</button>
-            </div>
-          </div>
-        </div>
-        <form class="chat-input-area" id="chat-form">
-          <div class="chat-input-wrap">
-            <input type="text" id="chat-input" placeholder="Message Marcus..." autocomplete="off" aria-label="Chat message"/>
-            <button type="submit" class="chat-send-btn" aria-label="Send">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-            </button>
-          </div>
-        </form>
-      </div>
-    </section>
-
-    <!-- ═══ CONTROL ═══ -->
-    <section class="page" id="page-control">
-      <div class="page-head">
-        <h1>Phone Control</h1>
-        <div class="page-head-actions">
-          <span class="status-pill" id="ctrl-status">Checking...</span>
-          <a class="btn btn-primary btn-sm apk-download-link" href="#" download>📦 APK</a>
-        </div>
-      </div>
-
-      <!-- Setup banner -->
-      <div class="banner banner-info" id="setup-banner">
-        <div class="banner-body">
-          <strong>Pair your Android phone</strong>
-          <span>Download APK → enter Brain URL + token → grant permissions</span>
-          <code id="inline-origin">--</code>
-        </div>
-        <div class="banner-actions">
-          <a class="btn btn-primary btn-sm apk-download-link" href="#" download>Download APK</a>
-          <button class="btn btn-outline btn-sm" data-page="connect">Setup Guide</button>
-        </div>
-      </div>
-
-      <!-- Command bar -->
-      <div class="control-command">
-        <form id="command-form" class="cmd-bar">
-          <button type="button" id="btn-mic" class="mic-btn" title="Voice" aria-label="Voice input">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-          </button>
-          <input type="text" id="command-input" placeholder="Command Marcus... (Hindi/English/Hinglish)" autocomplete="off" aria-label="Command"/>
-          <button type="submit" class="btn btn-primary">Run</button>
-        </form>
-        <div id="command-response" class="cmd-response" role="status" aria-live="polite"></div>
-      </div>
-
-      <!-- Hardware controls -->
-      <div class="control-grid">
-        <div class="ctrl-card">
-          <div class="ctrl-card-title">Hardware</div>
-          <div class="ctrl-btn-grid">
-            <button class="ctrl-btn" data-quick-cmd="Turn on flashlight"><span class="ctrl-btn-icon">🔦</span><span>Torch On</span></button>
-            <button class="ctrl-btn" data-quick-cmd="Turn off flashlight"><span class="ctrl-btn-icon">💡</span><span>Torch Off</span></button>
-            <button class="ctrl-btn" data-quick-cmd="Take a screenshot"><span class="ctrl-btn-icon">📷</span><span>Screenshot</span></button>
-            <button class="ctrl-btn" data-quick-cmd="Lock the screen"><span class="ctrl-btn-icon">🔒</span><span>Lock</span></button>
-            <button class="ctrl-btn" data-quick-cmd="Ring my phone"><span class="ctrl-btn-icon">🔔</span><span>Ring</span></button>
-            <button class="ctrl-btn" data-quick-cmd="Turn on Do Not Disturb"><span class="ctrl-btn-icon">🔇</span><span>DND On</span></button>
-          </div>
-        </div>
-
-        <div class="ctrl-card">
-          <div class="ctrl-card-title">Open App</div>
-          <div class="app-grid">
-            <button class="app-tile" data-quick-cmd="Open WhatsApp"><span class="app-icon" style="background:#25D366">W</span>WhatsApp</button>
-            <button class="app-tile" data-quick-cmd="Open YouTube"><span class="app-icon" style="background:#FF0000">▶</span>YouTube</button>
-            <button class="app-tile" data-quick-cmd="Open Spotify"><span class="app-icon" style="background:#1DB954">♫</span>Spotify</button>
-            <button class="app-tile" data-quick-cmd="Open Gmail"><span class="app-icon" style="background:#EA4335">M</span>Gmail</button>
-            <button class="app-tile" data-quick-cmd="Open Maps"><span class="app-icon" style="background:#34A853">📍</span>Maps</button>
-            <button class="app-tile" data-quick-cmd="Open Settings"><span class="app-icon" style="background:#5F6368">⚙</span>Settings</button>
-          </div>
-          <form id="quick-open-form" class="mini-form">
-            <input type="text" id="quick-app-name" placeholder="Any app..." aria-label="App name"/>
-            <button type="submit" class="btn btn-outline btn-sm">Open</button>
-          </form>
-        </div>
-
-        <div class="ctrl-card">
-          <div class="ctrl-card-title">Message / Call / Speak</div>
-          <form id="quick-msg-form" class="stack-form">
-            <div class="seg-control" role="tablist">
-              <button type="button" class="seg-btn active" data-msg-type="whatsapp">WhatsApp</button>
-              <button type="button" class="seg-btn" data-msg-type="sms">SMS</button>
-              <button type="button" class="seg-btn" data-msg-type="call">Call</button>
-              <button type="button" class="seg-btn" data-msg-type="speak">Speak</button>
-            </div>
-            <input type="hidden" id="quick-msg-type" value="whatsapp"/>
-            <input type="text" id="quick-msg-to" placeholder="To (name/number)" aria-label="Recipient"/>
-            <input type="text" id="quick-msg-text" placeholder="Message..." aria-label="Message"/>
-            <button type="submit" class="btn btn-primary btn-sm">Send</button>
-          </form>
-        </div>
-
-        <div class="ctrl-card">
-          <div class="ctrl-card-title">Sliders</div>
-          <div class="slider-block">
-            <div class="slider-label"><span>Brightness</span><strong id="quick-bright-val">65%</strong></div>
-            <input type="range" id="quick-brightness" min="10" max="100" value="65" aria-label="Brightness"/>
-          </div>
-          <div class="slider-block">
-            <div class="slider-label"><span>Volume</span><strong id="quick-vol-val">60%</strong></div>
-            <input type="range" id="quick-volume" min="0" max="100" value="60" aria-label="Volume"/>
-          </div>
-          <div class="btn-row" style="margin-top:12px">
-            <button class="btn btn-outline btn-xs" data-quick-cmd="Previous song">⏮</button>
-            <button class="btn btn-outline btn-xs" data-quick-cmd="Play music">▶</button>
-            <button class="btn btn-outline btn-xs" data-quick-cmd="Pause music">⏸</button>
-            <button class="btn btn-outline btn-xs" data-quick-cmd="Next song">⏭</button>
-          </div>
-        </div>
-
-        <div class="ctrl-card">
-          <div class="ctrl-card-title">Alarm / Timer / Nav</div>
-          <form id="quick-alarm-form" class="mini-form">
-            <input type="time" id="quick-alarm-time" value="06:30" aria-label="Alarm time"/>
-            <button type="submit" class="btn btn-outline btn-sm">⏰ Alarm</button>
-            <button type="button" class="btn btn-outline btn-sm" data-quick-cmd="Set a timer for 5 minutes">5m</button>
-          </form>
-          <form id="quick-nav-form" class="mini-form">
-            <input type="text" id="quick-nav-query" placeholder="Place or search..." aria-label="Navigation"/>
-            <button type="submit" class="btn btn-outline btn-sm">📍 Maps</button>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-quick-yt">▶ YT</button>
-          </form>
-        </div>
-      </div>
-
-      <!-- Recent commands -->
-      <div class="section-bar"><h2>Recent Commands</h2><span class="section-count" id="count-cmds">0</span></div>
-      <div id="commands-list" class="cmd-history"></div>
-    </section>
-
-    <!-- ═══ MEMORY ═══ -->
-    <section class="page" id="page-memory">
-      <div class="page-head">
-        <h1>Memory</h1>
-        <button class="btn btn-outline btn-sm" id="btn-refresh-memory">↻ Refresh</button>
-      </div>
-      <div class="mem-stats" id="memory-stats">
-        <div class="mem-stat"><div class="mem-stat-val" id="mem-total">0</div><div class="mem-stat-label">Total</div></div>
-        <div class="mem-stat"><div class="mem-stat-val" id="mem-facts">0</div><div class="mem-stat-label">Facts</div></div>
-        <div class="mem-stat"><div class="mem-stat-val" id="mem-prefs">0</div><div class="mem-stat-label">Prefs</div></div>
-        <div class="mem-stat"><div class="mem-stat-val" id="mem-avg-imp">0</div><div class="mem-stat-label">Avg Imp</div></div>
-      </div>
-      <div class="mem-add-bar">
-        <form id="memory-add-form" class="cmd-bar">
-          <select id="mem-type-select" class="hud-select" aria-label="Type">
-            <option value="fact">Fact</option><option value="preference">Preference</option>
-            <option value="habit">Habit</option><option value="procedure">Procedure</option>
-          </select>
-          <input type="text" id="mem-content-input" placeholder="What should Marcus remember?" aria-label="Content"/>
-          <button type="submit" class="btn btn-primary btn-sm">Remember</button>
-        </form>
-      </div>
-      <div class="mem-timeline" id="memory-grid">
-        <div class="activity-empty">Loading memories...</div>
-      </div>
-    </section>
-
-    <!-- ═══ AGENT ═══ -->
-    <section class="page" id="page-agent">
-      <div class="page-head"><h1>Agent Console</h1></div>
-      <div class="agent-stats">
-        <div class="astat"><div class="astat-icon">🤖</div><div class="astat-val" id="agent-tools-count">--</div><div class="astat-label">Tools</div></div>
-        <div class="astat"><div class="astat-icon">🛡️</div><div class="astat-val" id="agent-safety-level">--</div><div class="astat-label">Safety</div></div>
-        <div class="astat"><div class="astat-icon">📊</div><div class="astat-val" id="agent-audit-count">0</div><div class="astat-label">Audited</div></div>
-        <div class="astat"><div class="astat-icon">🚫</div><div class="astat-val" id="agent-blocked-count">0</div><div class="astat-label">Blocked</div></div>
-      </div>
-      <div class="terminal-card">
-        <div class="terminal-bar"><span class="terminal-dot red"></span><span class="terminal-dot yellow"></span><span class="terminal-dot green"></span><span class="terminal-title">marcus-agent — autonomous execution</span></div>
-        <div class="terminal-body" id="terminal-output">
-          <div class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">agent --status</span></div>
-          <div class="term-line term-output">Ready. Enter a goal below to start autonomous execution.</div>
-        </div>
-        <form id="agent-run-form" class="terminal-input-bar">
-          <span class="term-prompt">$</span>
-          <input type="text" id="agent-goal-input" placeholder="Enter goal..." autocomplete="off" aria-label="Agent goal"/>
-          <button type="submit" class="btn btn-primary btn-sm">Execute</button>
-        </form>
-      </div>
-      <div class="tool-section">
-        <div class="section-bar"><h2>Tools</h2><span class="section-count" id="tool-count">0</span></div>
-        <div class="tool-chips" id="tool-grid"></div>
-      </div>
-      <details class="panel">
-        <summary class="panel-summary">Audit Log</summary>
-        <div class="panel-body" id="agent-audit-log"><div class="activity-empty">No entries.</div></div>
-      </details>
-      <div class="panel">
-        <div class="panel-title">Goals</div>
-        <form id="goal-form" class="mini-form">
-          <input type="text" id="goal-input" placeholder="Goal: UPSC prep..." aria-label="Goal"/>
-          <button type="submit" class="btn btn-outline btn-sm">Add</button>
-        </form>
-        <div id="goals-list" class="list-plain" style="margin-top:8px"></div>
-      </div>
-      <details class="panel">
-        <summary class="panel-summary">Skills</summary>
-        <div class="panel-body" id="skills-list"></div>
-      </details>
-      <details class="panel">
-        <summary class="panel-summary">Model Traces</summary>
-        <div class="panel-body" id="traces-list"></div>
-      </details>
-    </section>
-
-    <!-- ═══ MODELS ═══ -->
-    <section class="page" id="page-models">
-      <div class="page-head"><h1>Model Router</h1><button class="btn btn-outline btn-sm" id="btn-refresh-models">↻</button></div>
-      <div class="model-grid" id="model-provider-grid"><div class="activity-empty">Loading...</div></div>
-      <div class="panel">
-        <div class="panel-title">Daily Token Budget</div>
-        <div class="budget-display">
-          <div class="budget-numbers"><span id="budget-used">-- / --</span></div>
-          <div class="budget-bar"><div class="budget-fill" id="budget-fill" style="width:0%"></div></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ═══ SCHEDULES ═══ -->
-    <section class="page" id="page-schedules">
-      <div class="page-head"><h1>Schedules</h1></div>
-      <div class="panel">
-        <div class="panel-title">New Schedule</div>
-        <form id="schedule-form" class="stack-form">
-          <div class="seg-control">
-            <button type="button" class="seg-btn active" data-sched="daily">Daily</button>
-            <button type="button" class="seg-btn" data-sched="weekday">Weekday</button>
-            <button type="button" class="seg-btn" data-sched="delay">Once</button>
-          </div>
-          <input type="hidden" id="sched-type" value="daily"/>
-          <div class="inline-row">
-            <input type="time" id="sched-time" value="08:30" aria-label="Time"/>
-            <input type="number" id="sched-minutes" min="1" max="1440" value="5" class="hidden" placeholder="Minutes" aria-label="Minutes"/>
-          </div>
-          <div class="inline-form">
-            <input type="text" id="sched-prompt" placeholder="What should Marcus do?" aria-label="Action"/>
-            <button type="submit" class="btn btn-primary btn-sm">Add</button>
-          </div>
-        </form>
-      </div>
-      <div id="tasks-list" class="list-cards"></div>
-    </section>
-
-    <!-- ═══ AUTOMATIONS ═══ -->
-    <section class="page" id="page-rules">
-      <div class="page-head"><h1>Automations</h1></div>
-      <div class="panel">
-        <div class="panel-title">Automation Library</div>
-        <select id="recipe-select" class="hud-select full" aria-label="Recipe"></select>
-        <p id="recipe-preview" class="helper-text" style="margin-top:8px"></p>
-        <div class="btn-row" style="margin-top:10px">
-          <button id="recipe-enable" class="btn btn-primary btn-sm">Enable</button>
-          <button id="recipe-disable" class="btn btn-outline btn-sm">Disable</button>
-        </div>
-      </div>
-      <div class="panel">
-        <div class="panel-title">New Rule</div>
-        <form id="rule-form" class="stack-form">
-          <div class="seg-control">
-            <button type="button" class="seg-btn active" data-rule="whatsapp">WhatsApp</button>
-            <button type="button" class="seg-btn" data-rule="battery">Battery</button>
-            <button type="button" class="seg-btn" data-rule="wifi">Wi-Fi</button>
-          </div>
-          <input type="hidden" id="rule-trigger" value="whatsapp"/>
-          <input type="text" id="rule-cond-val" placeholder="Sender name (e.g. Mom)" aria-label="Condition"/>
-          <div class="inline-form">
-            <input type="text" id="rule-action" placeholder="Then do... e.g. auto-reply In a meeting" aria-label="Action"/>
-            <button type="submit" class="btn btn-primary btn-sm">Add</button>
-          </div>
-        </form>
-      </div>
-      <div id="rules-list" class="list-cards"></div>
-    </section>
-
-    <!-- ═══ VAULT ═══ -->
-    <section class="page" id="page-vault">
-      <div class="page-head"><h1>Vault</h1><button class="btn btn-outline btn-sm" data-quick-cmd="Summarize unread notifications and save to Notion">Summarize</button></div>
-      <div id="vault-list" class="list-cards"><div class="activity-empty">No notes yet.</div></div>
-    </section>
-
-    <!-- ═══ CONNECT ═══ -->
-    <section class="page" id="page-connect">
-      <div class="page-head"><h1>Connect Phone</h1></div>
-      <div class="connect-steps">
-        <div class="connect-step">
-          <div class="step-num">1</div>
-          <div class="step-content">
-            <div class="step-title">Download &amp; Install APK</div>
-            <div class="btn-row">
-              <a class="btn btn-primary apk-download-link" href="#" download>📦 Download Marcus APK</a>
-              <a class="btn btn-outline" href="https://github.com/mr-saifali/Jarvis/releases" target="_blank">GitHub Releases</a>
-            </div>
-          </div>
-        </div>
-        <div class="connect-step">
-          <div class="step-num">2</div>
-          <div class="step-content">
-            <div class="step-title">Pair with Brain</div>
-            <div class="kv-list">
-              <div class="kv-item"><span class="kv-key">Brain URL</span><code id="connect-origin"></code><button class="btn btn-ghost btn-xs" id="btn-copy-origin">Copy</button></div>
-              <div class="kv-item"><span class="kv-key">Pairing Token</span><code id="connect-token"></code><button class="btn btn-ghost btn-xs" id="btn-copy-token">Copy</button></div>
-            </div>
-          </div>
-        </div>
-        <div class="connect-step">
-          <div class="step-num">3</div>
-          <div class="step-content">
-            <div class="step-title">Grant Permissions</div>
-            <ul class="perm-list">
-              <li>Accessibility Service (UI automation)</li>
-              <li>Notification Access</li>
-              <li>Do Not Disturb access</li>
-              <li>Modify System Settings</li>
-              <li>Unrestricted Battery</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ═══ SETTINGS ═══ -->
-    <section class="page" id="page-settings">
-      <div class="page-head"><h1>Settings</h1></div>
-      <div class="panel">
-        <div class="panel-title">General</div>
-        <form id="settings-form" class="stack-form">
-          <label class="field-label">Timezone</label>
-          <input type="text" id="set-timezone" class="hud-input" placeholder="Asia/Kolkata" aria-label="Timezone"/>
-          <div class="divider"></div>
-          <div class="panel-title" style="font-size:0.85rem">External LLM Planner</div>
-          <label class="toggle-row"><input type="checkbox" id="set-llm-enabled"/><span class="toggle-track"></span><span>Enable External LLM</span></label>
-          <label class="field-label">Chat Completions URL</label>
-          <input type="text" id="set-llm-url" class="hud-input" placeholder="https://api.openai.com/v1/chat/completions" aria-label="LLM URL"/>
-          <label class="field-label">Model</label>
-          <input type="text" id="set-llm-model" class="hud-input" placeholder="gpt-4o-mini" aria-label="LLM model"/>
-          <label class="field-label">API Key</label>
-          <input type="password" />
-          <button type="submit" class="btn btn-primary btn-sm">Save</button>
-        </form>
-      </div>
-      <details class="panel">
-        <summary class="panel-summary">Virtual Test Phone</summary>
-        <div class="panel-body">
-          <div class="btn-row">
-            <button class="btn btn-outline btn-sm" id="btn-sim-whatsapp">📱 Sim WhatsApp</button>
-            <button class="btn btn-outline btn-sm" id="btn-sim-low-bat">🔋 15%</button>
-            <button class="btn btn-outline btn-sm" id="btn-sim-wifi">📶 Wi-Fi</button>
-            <button class="btn btn-outline btn-sm" id="btn-sim-toggle-lock">🔒 Lock</button>
-          </div>
-        </div>
-      </details>
-      <div class="panel">
-        <div class="panel-title">Activity Logs</div>
-        <div id="logs-list" class="log-stream"><div class="activity-empty">No logs.</div></div>
-      </div>
-    </section>
-
+    <p class="note">Access is verified by the server. This link is intended for the recipient only.</p>
   </main>
 
-  <!-- Toast -->
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-</div>
+  <script>
+    (() => {
+      const form = document.getElementById("access-form");
+      const input = document.getElementById("password");
+      const button = document.getElementById("unlock");
+      const message = document.getElementById("message");
+      const panel = document.getElementById("download-panel");
+      const showDownload = (focus = false) => {
+        form.hidden = true;
+        panel.hidden = false;
+        input.value = "";
+        if (focus) document.getElementById("download").focus();
+      };
 
-<!-- APK Download Popup -->
-<div id="apk-popup" class="apk-popup hidden">
-  <div class="apk-popup-backdrop" id="apk-popup-backdrop"></div>
-  <div class="apk-popup-card">
-    <button class="apk-popup-close" id="apk-popup-close" aria-label="Close">&times;</button>
-    <div class="apk-popup-icon">📦</div>
-    <h2 class="apk-popup-title">Get Marcus on Your Phone</h2>
-    <p class="apk-popup-desc">Download the Android app for full phone control, floating chat head, and native notifications.</p>
-    <div class="apk-popup-features">
-      <div class="apk-popup-feature"><span class="apk-f-icon">📱</span> Phone Control</div>
-      <div class="apk-popup-feature"><span class="apk-f-icon">💬</span> Floating Chat Head</div>
-      <div class="apk-popup-feature"><span class="apk-f-icon">🔔</span> Smart Notifications</div>
-      <div class="apk-popup-feature"><span class="apk-f-icon">🎙️</span> Voice Commands</div>
-    </div>
-    <a class="btn btn-primary btn-full btn-lg apk-download-link" href="#" download id="apk-popup-download">📦 Download APK (v2.2.0)</a>
-    <button class="btn btn-ghost btn-full" id="apk-popup-dismiss">Maybe later</button>
-  </div>
-</div>
+      fetch("/api/download-apk/session", { credentials: "same-origin", cache: "no-store" })
+        .then((response) => { if (response.ok) showDownload(); })
+        .catch(() => {});
 
-<script src="/app.js"></script>
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        button.disabled = true;
+        button.textContent = "Verifying…";
+        message.textContent = "";
+        try {
+          const response = await fetch("/api/download-access", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            cache: "no-store",
+            body: JSON.stringify({ password: input.value })
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            message.textContent = result.error || "Unable to verify access. Please try again.";
+            input.select();
+            return;
+          }
+          showDownload(true);
+        } catch (_) {
+          message.textContent = "Network error. Check your connection and try again.";
+        } finally {
+          button.disabled = false;
+          button.textContent = "Unlock download";
+        }
+      });
+    })();
+  </script>
 </body>
 </html>

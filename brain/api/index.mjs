@@ -39,6 +39,7 @@ import { productivitySkills, createEmailDraft, planDay, trackHealth, planWorkout
 import { maskedConfig, budgetStatus, llmConfig } from "../src/llm/index.mjs";
 import { listAbilities, abilitySummary, getAbility, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
 import { sanitizeOperatorProfile } from "../src/persona/marcus-persona.mjs";
+import { createDownloadGate } from "../src/download-gate.mjs";
 
 // Deploy verification ke liye — /api/health (public) ye version dikhata hai.
 const BRAIN_VERSION = "1.2.0";
@@ -199,52 +200,75 @@ async function patchUser(store, id, patch) {
   return users[idx];
 }
 
-export function createApiHandler(storeFactory = () => createStoreFromEnv(process.env)) {
+export function createApiHandler(
+  storeFactory = () => createStoreFromEnv(process.env),
+  { downloadGate = createDownloadGate() } = {}
+) {
   return async function handler(req, res) {
-    if (req.method === "OPTIONS") {
+    const urlObj = new URL(req.url || "/", "http://localhost");
+    const pathname = urlObj.pathname.replace(/\/+$/, "") || "/";
+    const method = (req.method || "GET").toUpperCase();
+    if (method === "OPTIONS") {
+      const downloadRoute = pathname === "/api/download-access" || pathname === "/api/download-apk" || pathname === "/api/download-apk/session";
       res.statusCode = 204;
-      res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Jarvis-Token");
+      if (!downloadRoute) res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Access-Control-Allow-Methods", downloadRoute ? "GET,HEAD,POST,OPTIONS" : "GET,POST,PATCH,DELETE,OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", downloadRoute ? "Content-Type" : "Content-Type,Authorization,X-Jarvis-Token");
       res.end();
       return;
     }
 
     const store = storeFactory();
-    const urlObj = new URL(req.url || "/", "http://localhost");
-    const pathname = urlObj.pathname.replace(/\/+$/, "") || "/";
-    const method = (req.method || "GET").toUpperCase();
 
     try {
-      // Direct Android APK download redirect
+      // Server-verified password for the only public APK download route.
+      if (method === "POST" && pathname === "/api/download-access") {
+        const body = await readBody(req);
+        const candidate = typeof body.password === "string" ? body.password.slice(0, 256) : "";
+        const result = downloadGate.verify(req, candidate);
+        if (result.token) res.setHeader("Set-Cookie", downloadGate.cookie(req, result.token));
+        return sendJson(res, result.status, result.body);
+      }
+
+      if (method === "GET" && pathname === "/api/download-apk/session") {
+        const authorized = downloadGate.authorize(req);
+        return sendJson(res, authorized ? 200 : 401, { ok: authorized });
+      }
+
       if ((method === "GET" || method === "HEAD") && pathname === "/api/download-apk") {
+        if (!downloadGate.authorize(req)) {
+          return sendJson(res, 401, { ok: false, error: "Download access required." });
+        }
         let targetUrl = APK_DIRECT_URL;
         try {
           const ctrl = new AbortController();
           const timer = setTimeout(() => ctrl.abort(), 3000);
-          const ghRes = await fetch(
-            "https://api.github.com/repos/mr-saifali/Jarvis/releases/tags/latest",
-            {
-              headers: { Accept: "application/vnd.github+json", "User-Agent": "jarvis-brain" },
-              signal: ctrl.signal
+          try {
+            const ghRes = await fetch(
+              "https://api.github.com/repos/mr-saifali/Jarvis/releases/tags/latest",
+              {
+                headers: { Accept: "application/vnd.github+json", "User-Agent": "jarvis-brain" },
+                signal: ctrl.signal
+              }
+            );
+            if (ghRes.ok) {
+              const rel = await ghRes.json();
+              const apkAsset = (rel.assets || []).find((a) => a.name?.endsWith(".apk"));
+              if (apkAsset?.browser_download_url) {
+                targetUrl = apkAsset.browser_download_url;
+              }
+            } else {
+              targetUrl = APK_FALLBACK_URL;
             }
-          );
-          clearTimeout(timer);
-          if (ghRes.ok) {
-            const rel = await ghRes.json();
-            const apkAsset = (rel.assets || []).find((a) => a.name?.endsWith(".apk"));
-            if (apkAsset?.browser_download_url) {
-              targetUrl = apkAsset.browser_download_url;
-            }
-          } else {
-            targetUrl = APK_FALLBACK_URL;
+          } finally {
+            clearTimeout(timer);
           }
         } catch {
           targetUrl = APK_DIRECT_URL;
         }
         res.statusCode = 302;
         res.setHeader("Location", targetUrl);
-        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("Cache-Control", "private, no-store");
         res.end();
         return;
       }
@@ -264,7 +288,6 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
           supabase: hasSupabase,
           storage: store.mode,
           chat: "/api/chat/session",
-          apkUrl: APK_DIRECT_URL,
           timestamp: new Date().toISOString()
         });
       }
@@ -374,7 +397,6 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         const safeSettings = publicSettings(settings);
         return sendJson(res, 200, {
           ok: true,
-          apkUrl: APK_DIRECT_URL,
           settings: safeSettings,
           automationCatalog: catalog,
           devices,

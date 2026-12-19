@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -127,24 +126,6 @@ fun HudGlassCard(
 }
 
 @Composable
-fun HudBadge(text: String, color: Color = HudColors.Champagne) {
-    Text(
-        text = text.uppercase(),
-        fontFamily = MarcusFonts.Mono,
-        fontSize = 9.sp,
-        letterSpacing = 0.8.sp,
-        color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.08f))
-            .border(1.dp, color.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 7.dp, vertical = 3.dp)
-    )
-}
-
-@Composable
 fun HudButton(
     text: String,
     onClick: () -> Unit,
@@ -207,38 +188,6 @@ fun MarcusMonogram(size: Int = 42, onTap: (() -> Unit)? = null) {
             fontSize = (size * 0.58f).sp,
             color = HudColors.SoftBrass
         )
-    }
-}
-
-@Composable
-fun QuickTile(label: String, icon: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(HudColors.Recessed)
-            .border(1.dp, HudColors.Hairline, RoundedCornerShape(14.dp))
-            .tactileClickable(onClick = onClick)
-            .padding(vertical = 13.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Text(icon, fontSize = 19.sp, color = HudColors.Champagne)
-        Text(label, fontFamily = MarcusFonts.Mono, fontSize = 9.sp, letterSpacing = 0.7.sp, color = HudColors.Ash)
-    }
-}
-
-@Composable
-fun DiagChip(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(HudColors.Recessed)
-            .border(1.dp, HudColors.Hairline, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Text(label, fontFamily = MarcusFonts.Mono, fontSize = 8.sp, letterSpacing = 0.8.sp, color = HudColors.Muted)
-        Text(value, fontFamily = MarcusFonts.Mono, fontSize = 11.sp, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

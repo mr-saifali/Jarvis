@@ -317,7 +317,7 @@ class FloatingChatHeadService : Service() {
         nudgeView.addView(inputText, matchWidth().apply { bottomMargin = dp(8) })
         val send = actionButton("Send", primary = true)
         send.setOnClickListener { submitInput("Text") }
-        val console = actionButton("Open Console")
+        val console = actionButton("Open Marcus")
         console.setOnClickListener { openConsole() }
         nudgeView.addView(buttonRow(send, console), matchWidth().apply { bottomMargin = dp(8) })
 
@@ -538,7 +538,7 @@ class FloatingChatHeadService : Service() {
     private fun startListening() {
         if (busy) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            statusText.text = "Microphone permission is missing. Open Console → Headquarters → Setup."
+            statusText.text = "Microphone permission is missing. Open Marcus → Settings → Device access."
             statusText.setTextColor(AMBER)
             return
         }
@@ -707,7 +707,7 @@ class FloatingChatHeadService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_ask_marcus)
             .setContentTitle("Marcus floating pill")
-            .setContentText("Active while Android allows this foreground service. Open Console for full receipts.")
+            .setContentText("Active while Android allows this foreground service. Open Marcus for session receipts.")
             .setStyle(NotificationCompat.BigTextStyle().bigText("User-initiated overlay. Android may restrict or stop background work; voice and actions still require their normal permissions and approvals."))
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setOnlyAlertOnce(true)
@@ -715,7 +715,7 @@ class FloatingChatHeadService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(console)
-            .addAction(0, "Open Console", console)
+            .addAction(0, "Open Marcus", console)
             .addAction(0, "Stop", stop)
             .build()
     }
