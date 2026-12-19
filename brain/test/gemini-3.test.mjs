@@ -15,6 +15,7 @@ import { enableRemoteRequestsForTests } from "./remote-test-helper.mjs";
 import {
   MemorySpendingLedger,
   SpendingGuard,
+  estimatedCostUsd,
   normalizeUsage
 } from "../src/llm/spending-guard.mjs";
 
@@ -51,7 +52,7 @@ const volumeTool = {
   }
 };
 
-test("Gemini 3.8 request config removes legacy sampling and validates thinking level", () => {
+test("Gemini 3.8 request config defaults to low thinking and uses conservative local estimates", () => {
   const modern = geminiGenerationConfig({
     model: MODEL,
     temperature: 0.1,
@@ -74,6 +75,13 @@ test("Gemini 3.8 request config removes legacy sampling and validates thinking l
     () => geminiGenerationConfig({ model: MODEL, thinkingLevel: "minimal" }),
     /low, medium, or high/
   );
+  assert.deepEqual(
+    geminiGenerationConfig({ model: MODEL }).thinkingConfig,
+    { thinkingLevel: "low" }
+  );
+  const worstCaseEstimate = estimatedCostUsd(MODEL, { input: 16_384, output: 1_024 });
+  assert.ok(Math.abs(worstCaseEstimate - 0.032256) < 1e-12);
+  assert.ok(worstCaseEstimate < 0.05);
 
   const legacy = geminiGenerationConfig({
     model: "gemini-2.5-flash",
@@ -137,6 +145,7 @@ test("legacy Gemini toolUse fetches once and preserves parallel calls, signature
   });
   assert.equal(fetcher.mock.callCount(), 1);
   assert.equal(requests[0].body.generationConfig.temperature, undefined);
+  assert.deepEqual(requests[0].body.generationConfig.thinkingConfig, { thinkingLevel: "low" });
   assert.equal(requests[0].body.generationConfig.maxOutputTokens, 128);
   assert.equal(requests[0].body.tools[0].functionDeclarations[0].parameters.type, "OBJECT");
   assert.deepEqual(first.toolCalls.map((call) => call.id), ["call-1", "call-2"]);

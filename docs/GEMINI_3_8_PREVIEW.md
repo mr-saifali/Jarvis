@@ -7,7 +7,7 @@ Authorized scope: compatibility code, local/mocked verification, and Vercel **pr
 ## What changed
 
 - Added shared Gemini compatibility helpers in `brain/src/llm/providers/gemini-compat.mjs` and used them from both the normalized provider facade and the legacy provider router.
-- For Gemini 3 model IDs, request generation omits legacy `temperature` sampling and accepts only `low`, `medium`, or `high` thinking levels. If the caller does not choose a level, the provider's default applies. The managed Flash planner explicitly chooses `low`. Final prefilled model turns are rejected locally.
+- For Gemini 3 model IDs, request generation omits legacy `temperature` sampling and accepts only `low`, `medium`, or `high` thinking levels. Chat, agent, planner, and facade calls default to `low` for free-tier-friendly usage; callers can explicitly override `medium` or `high`. Final prefilled model turns are rejected locally.
 - Legacy Gemini models retain their previous temperature behavior.
 - Gemini tool calling now makes one generateContent request instead of the former duplicate-request flow.
 - Original model `parts` are retained as server-side, in-memory `geminiContent`, including part order and `thoughtSignature` fields. Thought-summary text is not exposed as the visible answer.
@@ -31,8 +31,8 @@ The separate `JARVIS_LLM_MODEL` / `JARVIS_LLM_*_MODEL` facade routes are not rew
 
 ## Verification receipt
 
-- Focused Gemini/planner/agent/LLM/spending run: **68/68 passing**, log `/tmp/jarvis-gemini3-related-final.tap`.
-- Full Brain run via `cd brain && npm test`: **213/213 passing**, log `/tmp/jarvis-gemini3-full-final.tap`.
+- Focused Gemini/planner/agent/LLM/spending run: **68/68 passing**, log `/tmp/jarvis-gemini3-related-production-final.tap`.
+- Full Brain run via `cd brain && npm test`: **213/213 passing**, log `/tmp/jarvis-gemini3-full-production-final.tap`.
 - `brain/test/gemini-3.test.mjs` contains nine mocked regression tests covering request parameters, invalid thinking levels, single-fetch tool calls, parallel signature/order preservation, matching function-response IDs/names, missing-history fail-closed behavior, normalized facade calls, thought-summary filtering, streaming, thinking-token accounting, planner JSON, and agent history.
 
 These are local/mocked results only. They do **not** prove that the deployed Google key can access this model, that Vercel preview inference works, that Android compiled locally, or that a physical device was tested. No real Gemini/Arena paid call or live smoke test was made for this checkpoint.

@@ -35,16 +35,18 @@ export function geminiGenerationConfig({
   if (maxTokens !== null && maxTokens !== undefined) config.maxOutputTokens = maxTokens;
 
   if (isGemini3Model(model)) {
-    if (thinkingLevel !== null && thinkingLevel !== undefined && thinkingLevel !== "") {
-      const level = String(thinkingLevel).trim().toLowerCase();
-      if (!GEMINI3_THINKING_LEVELS.has(level)) {
-        throw compatError(
-          "GEMINI_THINKING_LEVEL_INVALID",
-          "Gemini 3.8 thinkingLevel must be low, medium, or high; minimal is not supported. No request was sent."
-        );
-      }
-      config.thinkingConfig = { thinkingLevel: level };
+    // Free-tier-friendly default for chat, agent and facade calls. Callers can
+    // explicitly choose medium/high; invalid values still fail before fetch.
+    const level = thinkingLevel === null || thinkingLevel === undefined || thinkingLevel === ""
+      ? "low"
+      : String(thinkingLevel).trim().toLowerCase();
+    if (!GEMINI3_THINKING_LEVELS.has(level)) {
+      throw compatError(
+        "GEMINI_THINKING_LEVEL_INVALID",
+        "Gemini 3.8 thinkingLevel must be low, medium, or high; minimal is not supported. No request was sent."
+      );
     }
+    config.thinkingConfig = { thinkingLevel: level };
   } else if (typeof temperature === "number") {
     config.temperature = temperature;
   }
