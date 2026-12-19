@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Briefing 2.0: deterministic facts + model polish.
+ * MARCUS X — Briefing 2.0: deterministic facts + model polish.
  * Model na ho to bhi briefing milti hai (facts humesha sahi rehte hain).
  */
 import { dailyBriefing } from "../assistant.mjs";
@@ -19,7 +19,7 @@ export async function dailyBriefing2(store, device, settings, { useModel = true 
         {
           role: "system",
           content:
-            "You are J.A.R.V.I.S. Turn the raw briefing into a short, warm, actionable morning brief in the user's language (Hindi/Hinglish/English). Max 5 lines. Never invent facts that are not in the briefing."
+            "You are MARCUS Turn the raw briefing into a short, warm, actionable morning brief in the user's language (Hindi/Hinglish/English). Max 5 lines. Never invent facts that are not in the briefing."
         },
         { role: "user", content: base }
       ],

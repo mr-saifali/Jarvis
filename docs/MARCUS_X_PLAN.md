@@ -1,8 +1,8 @@
-# JARVIS X — From Voice Remote to Personal Agent
+# MARCUS X — From Voice Remote to Personal Agent
 **Master plan · v1 · 18 Dec 2026 · branch `arena/b52022d0-jarvis`**
 
-> **Thesis:** Aaj ka Jarvis ek *smart remote control* hai — tum bolte ho, ek deterministic
-> parser + ek Flash call action queue karta hai. Jarvis X ek *persistent personal agent*
+> **Thesis:** Aaj ka Marcus ek *smart remote control* hai — tum bolte ho, ek deterministic
+> parser + ek Flash call action queue karta hai. Marcus X ek *persistent personal agent*
 > hoga — wo phone ko perceive karega, tumhe yaad rakhega, Opus/Fable/Astra se reason karega,
 > multi-step kaam khud plan karke karega, aur zarurat pade bina cheezon ko proactive rok
 > dega. Muse jaisa, lekin tumhare phone ke andar, tumhare data ke saath, kisi bhi model ke saath.
@@ -12,19 +12,19 @@
 ## 1. Executive summary (pitch)
 
 - **Aaj:** ~25 hardcoded actions, zero memory, zero reasoning depth, reactive only.
-- **Jarvis X:** perception + memory + orchestration + skills + proactivity + voice, jisme
+- **Marcus X:** perception + memory + orchestration + skills + proactivity + voice, jisme
   har kaam ke liye sahi model route hota hai (Haiku → Opus → Fable → Astra).
 - **Moat (Muse ke against):** on-device execution (accessibility/UI automation), tumhari
   memory tumhare control me, open connectors, per-task best-model routing — koi locked
   model nahi, koi ad-incentive nahi.
 - **Cost:** heavy personal use par ~**$50–120/month**; aggressive cheap-model routing se
   ~**$25/month** tak. Simple commands par model call bhi nahi (deterministic raasta).
-- **MVP:** Phase 0+1+2 = "Jarvis X Core" — memory + Opus/Fable orchestrator + validated
+- **MVP:** Phase 0+1+2 = "Marcus X Core" — memory + Opus/Fable orchestrator + validated
   execution. ~4–5 hafte. Yehi asli jump hai.
 
 ---
 
-## 2. Reality check — Jarvis aaj kya hai (honest audit)
+## 2. Reality check — Marcus aaj kya hai (honest audit)
 
 | Layer | Kya hai | Verdict |
 |---|---|---|
@@ -47,7 +47,7 @@ cheezein jo "assistant" ko "agent" banati hain: **memory, reasoning, perception,
 
 ---
 
-## 3. Target — Jarvis X ke 6 properties
+## 3. Target — Marcus X ke 6 properties
 
 1. **Perceive** — screen samjhe (vision/OCR), notifications classify kare, phone-state model banaye.
 2. **Remember** — profile + episodic memory (pgvector), "remember/forget" commands, conflict resolution.
@@ -178,7 +178,7 @@ add honge (`idempotency_key`, `trace_id`, `verified`).
 - **Success:** 50-query suite par recall@5 ≥ 0.85; retrieval <150ms.
 - **Files:** `brain/src/memory/*`, schema, `brain/test/memory.test.mjs`, dashboard memory tab.
 
-### Phase 2 — Reasoning core (Jarvis X ka dil) · ~2 hafte
+### Phase 2 — Reasoning core (Marcus X ka dil) · ~2 hafte
 **Goal:** Opus/Fable orchestrator — plan → act → observe → verify → reflect.
 - `brain/src/agent/loop.mjs` — max N steps; har step: tool call → deterministic validator →
   execute → verify (screen/notif/telemetry se confirm) → fail ho to replan.
@@ -206,7 +206,7 @@ add honge (`idempotency_key`, `trace_id`, `verified`).
   `brain/src/perception/*`, schema `jarvis_traces` me vision usage.
 
 ### Phase 4 — Proactive agent · ~2 hafte
-**Goal:** Tum command karo, Jarvis sochte rehta hai.
+**Goal:** Tum command karo, Marcus sochte rehta hai.
 - `brain/src/proactive/{goals,nudges,briefing2,habits}.mjs`.
 - Goals → milestones → tasks → nudges; nudge score = relevance × urgency × habit-signal.
 - Anti-spam: max N nudges/day; dismissal se penalty (learning); "snooze/never" feedback.
@@ -226,7 +226,7 @@ add honge (`idempotency_key`, `trace_id`, `verified`).
 **Goal:** Muse jaisa conversational voice + chat experience.
 - Wake word (on-device, low-power), streaming STT, streaming TTS, barge-in, interruptions.
 - `VoiceConversationService.kt`; chat UI (`brain/public/chat`) with memory + artifacts.
-- Persona config (name, voice, style) — tum ho, Jarvis nahi.
+- Persona config (name, voice, style) — tum ho, Marcus nahi.
 - **Success:** first-token TTS <800ms; multi-turn me context lose nahi hota.
 - **Files:** `android/.../service/VoiceConversationService.kt`, `brain/public/*`, `brain/src/voice/*`.
 
@@ -253,7 +253,7 @@ add honge (`idempotency_key`, `trace_id`, `verified`).
 | `brain/public/` | Chat UI, voice button, memory tab, nudge cards |
 | `brain/test/` | `llm`, `memory`, `agent`, `perception` test suites |
 | `android/.../service/` | `ScreenVision.kt`, `PerceptionService.kt`, `VoiceConversationService.kt` |
-| `android/.../data/` | `JarvisLlmClient.kt` (on-device optional calls), secure token store |
+| `android/.../data/` | `MarcusLlmClient.kt` (on-device optional calls), secure token store |
 | `android/.../personal/` | Memory view, goals view, proactive cards |
 | `supabase/schema.sql` | 9 naye tables + indexes + pgvector |
 | `README.md` | Naye capabilities + model config docs |
@@ -317,14 +317,14 @@ Power-user (saare turns Opus/Fable par, 500 turns/day): **~$100–150/month**.
 
 ---
 
-## 11. MVP — "Jarvis X Core" (pehla build, ~4–5 hafte)
+## 11. MVP — "Marcus X Core" (pehla build, ~4–5 hafte)
 
 **Scope:** Phase 0 + 1 + 2. Yaani:
 - Model layer (Haiku/Opus/Fable/Astra routing) + tracing + cost guard.
 - Memory: profile + episodic + recall/forget + retrieval injection.
 - Orchestrator: plan-act-verify-reflect + tool schemas + confirmation + deterministic fallback.
 
-**Acceptance demo (yeh 5 cheezein chalun, toh Jarvis X Core real hai):**
+**Acceptance demo (yeh 5 cheezein chalun, toh Marcus X Core real hai):**
 1. `yaad rakho: meri meeting kal 3 baje hai` → memory me store; baad me `yaad hai kya?` → sahi recall.
 2. `DND chalu karo, phir brightness 30% karo, phir Mom ko message bhejo ki late hun` →
    Opus plan → validator → execute → verify → ack.
@@ -338,9 +338,9 @@ Power-user (saare turns Opus/Fable par, 500 turns/day): **~$100–150/month**.
 
 ## 12. Demo script (jab poora ho jaye)
 
-1. **Morning:** "Good morning Jarvis" → reasoning brief: aaj ki calendar, unread WhatsApp,
+1. **Morning:** "Good morning Marcus" → reasoning brief: aaj ki calendar, unread WhatsApp,
    dawa reminder, habit streak, 2 suggestions.
-2. **Sick day:** "Jarvis, I have a fever" → doctor appointment draft, Mom ko message,
+2. **Sick day:** "Marcus, I have a fever" → doctor appointment draft, Mom ko message,
    DND on, reminder, lafz "aaj rest karne ka plan" memory me.
 3. **Memory:** "remember meri sister ka birthday 12 Jan hai" → 9 Jan ko proactive nudge.
 4. **Vision:** "screen padh ke summary do" → screenshot + vision → structured summary.
@@ -352,7 +352,7 @@ Power-user (saare turns Opus/Fable par, 500 turns/day): **~$100–150/month**.
 
 ## 13. Worth-it pitch (final)
 
-Aaj Jarvis tumhari *command* sunta hai. Jarvis X tumhari *zindagi* samjhega.
+Aaj Marcus tumhari *command* sunta hai. Marcus X tumhari *zindagi* samjhega.
 - **Remote → Resident:** wo tumhare phone me rehta hai, tumhe yaad rehta hai, tumhara kaam aage le jaata hai.
 - **25 hardcoded actions → skills + connectors + UI automation** = practically unlimited tasks.
 - **Ek locked model → per-task best model** (Opus/Fable/Astra/Haiku) = hamesha best intelligence, best price.
@@ -385,15 +385,15 @@ tumhari memory** — wahi moat hai jo Meta ki cloud-VM agent nahi de sakta.
 - **PR #13 merge:** `ProviderRouter` + 5 providers, `MemoryEngine` (pgvector), `ContextBuilder`,
   `AgentLoop`, `ToolRegistry`, `SafetyGuard` — sab coexist karte hain, route collision
   `/api/chat` → `/api/chat/session` se solve.
-- **Dashboard:** nav → **Jarvis X** page (chat, memory, model/budget, traces, goals, skills).
+- **Dashboard:** nav → **Marcus X** page (chat, memory, model/budget, traces, goals, skills).
 - **Schema:** `supabase/schema.sql` me 7 naye tables + settings columns.
-- **Tests:** `brain/test/{llm,memory,agent,verify,jarvisx}.test.mjs` — 54/54 pass
+- **Tests:** `brain/test/{llm,memory,agent,verify,marcusx}.test.mjs` — 54/54 pass
   (verify: plan → validate → execute → verify → ack + provider-outage fallback).
 - **APK:** `android/` v2.1.0 (versionCode 4) — Brain ka plan + verification ab phone
-  par dikhta hai (ack message + Ask Jarvis notification). Release `latest` par signed APK,
+  par dikhta hai (ack message + Ask Marcus notification). Release `latest` par signed APK,
   versioned asset `jarvis-agent-2.1.0.apk` aur `jarvis-agent.apk.sha256`.
 - **Live:** `https://marcuss.vercel.app` — `/api/health` se `version: 1.1.0`,
-  `jarvisX: true` confirm hota hai.
+  `marcusX: true` confirm hota hai.
 
 **Agla qadam (jab keys confirm hon):** asli model calls + Supabase pgvector embeddings,
 Android screenshot/voice hooks, aur OAuth connectors (§6 ke Phase 3/5/6).

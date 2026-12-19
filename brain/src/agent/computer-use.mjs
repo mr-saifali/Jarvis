@@ -1,5 +1,5 @@
 /**
- * J.A.R.V.I.S. — Computer Use Agent
+ * MARCUS — Computer Use Agent
  * Screenshot → Understand (Vision) → Decide → Act → Repeat
  *
  * Ye agent screen pe kaam karta hai jaise ek insaan:

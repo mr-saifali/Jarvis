@@ -43,7 +43,7 @@ internal fun WriterCard() {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
         if (result.resultCode == android.app.Activity.RESULT_OK && uri != null) {
-            val heading = title.trim().ifEmpty { "Jarvis note" }; val text = body; val docx = word
+            val heading = title.trim().ifEmpty { "Marcus note" }; val text = body; val docx = word
             scope.launch {
                 status = try {
                     withContext(Dispatchers.IO) {
@@ -58,7 +58,7 @@ internal fun WriterCard() {
 
     fun export(docx: Boolean) {
         word = docx
-        val name = title.trim().replace(Regex("[^\\p{L}\\p{N} _-]"), "_").ifEmpty { "Jarvis note" }
+        val name = title.trim().replace(Regex("[^\\p{L}\\p{N} _-]"), "_").ifEmpty { "Marcus note" }
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType(if (docx) "application/vnd.openxmlformats-officedocument.wordprocessingml.document" else "text/plain")
             .putExtra(Intent.EXTRA_TITLE, name + if (docx) ".docx" else ".txt")

@@ -59,7 +59,7 @@ internal fun verificationSummary(verification: JSONObject?): String {
 
 class PairingRequired : Exception("Check the Brain URL and this phone’s device token in Setup, then tap Save & Connect.")
 
-class JarvisApiClient(private val config: JarvisConfig) {
+class MarcusApiClient(private val config: MarcusConfig) {
 
     private fun postJson(path: String, body: JSONObject, registration: Long? = null): JSONObject {
         val generation = registration ?: config.pairingGeneration

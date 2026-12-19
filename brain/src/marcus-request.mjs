@@ -1,11 +1,11 @@
-import { handlePersonaRequest, resolveOperatorProfile, stripWakeWord } from "./persona/jarvis-persona.mjs";
+import { handlePersonaRequest, resolveOperatorProfile, stripWakeWord } from "./persona/marcus-persona.mjs";
 import { executeNaturalSkill } from "./skills/natural-command.mjs";
 
 /**
  * Answer-only requests never enter the device-action queue. Everything else returns
  * the wake-word-stripped prompt so the normal validated planner remains the gate.
  */
-export async function handleDirectJarvisRequest(store, {
+export async function handleDirectMarcusRequest(store, {
   prompt,
   settings,
   device = null,
@@ -21,9 +21,10 @@ export async function handleDirectJarvisRequest(store, {
   );
   const persona = handlePersonaRequest({ prompt, settings, device, operator, now });
   if (persona) {
-    await store.addLog?.("info", "persona", `Answered a JARVIS persona request (${cleanPrompt.slice(0, 80)})`);
+    await store.addLog?.("info", "persona", `Answered a MARCUS persona request (${cleanPrompt.slice(0, 80)})`);
     return { ...persona, prompt: cleanPrompt };
   }
+  if (!cleanPrompt) return null;
 
   const skill = await executeNaturalSkill(store, cleanPrompt, { source, deviceId });
   if (skill) {

@@ -8,7 +8,7 @@ import {dispatchCommand,tickScheduler} from '../src/engine.mjs';
 import {LocalJsonStore} from '../src/store.mjs';
 
 function fixture(t) {
-  const dir=mkdtempSync(path.join(tmpdir(),'jarvis-skills-'));
+  const dir=mkdtempSync(path.join(tmpdir(),'marcus-skills-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   return new LocalJsonStore(path.join(dir,'state.json'));
 }

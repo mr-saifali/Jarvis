@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════
-   J.A.R.V.I.S. — Complete HUD Application
+   MARCUS — Complete HUD Application
 ═══════════════════════════════════════════════════════ */
 const DEFAULT_APK_URL = "https://github.com/mr-saifali/Jarvis/releases/download/latest/jarvis-agent.apk";
 const state = { data: null, selectedDeviceId: "auto", activePage: "chat", toastTimer: null, chatHistory: [], cmdIndex: -1 };
@@ -378,8 +378,8 @@ async function sendCommand(prompt) {
   try {
     const res = await api("/api/command", { method: "POST", body: JSON.stringify({ prompt: trimmed, deviceId: state.selectedDeviceId }) });
     const resp = $("#command-response");
-    if (resp) resp.textContent = res.summary || "Sent to Jarvis";
-    showToast(res.kind === "briefing" ? "Briefing ready" : res.summary || "Sent to Jarvis");
+    if (resp) resp.textContent = res.summary || "Sent to Marcus";
+    showToast(res.kind === "briefing" ? "Briefing ready" : res.summary || "Sent to Marcus");
     const ci = $("#command-input"); if (ci) ci.value = "";
     await refreshState();
   } catch (err) { showToast(`Error: ${err.message}`); }
@@ -425,7 +425,7 @@ async function sendChatMessage(message) {
   body.appendChild(typingDiv);
   body.scrollTop = body.scrollHeight;
   try {
-    // Jarvis X session chat (multi-turn + memory)
+    // Marcus X session chat (multi-turn + memory)
     const res = await fetch("/api/chat/session", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${operatorToken}` },
@@ -435,7 +435,7 @@ async function sendChatMessage(message) {
     const t = $("#chat-typing"); if (t) t.remove();
     if (data.ok) {
       chatState.sessionId = data.sessionId || chatState.sessionId;
-      const meta = data.modelUsed ? "Jarvis X" : "Deterministic";
+      const meta = data.modelUsed ? "Marcus X" : "Deterministic";
       addChatMessage("ai", data.reply || data.content || "No response", meta);
       state.chatHistory.push({ role: "assistant", content: data.reply || data.content });
     } else addChatMessage("ai", `Error: ${data.error || "Unknown error"}`);
@@ -461,7 +461,7 @@ async function loadMemory() {
     const memories = recall.memories || [];
     const grid = $("#memory-grid");
     if (!grid) return;
-    if (!memories.length) { grid.innerHTML = `<div class="activity-empty">No memories yet. Add one above or chat with Jarvis!</div>`; return; }
+    if (!memories.length) { grid.innerHTML = `<div class="activity-empty">No memories yet. Add one above or chat with Marcus!</div>`; return; }
     grid.innerHTML = memories.map(m => {
       const impDots = Array.from({ length: 10 }, (_, i) => `<span class="imp-dot ${i < (m.importance || 5) ? "filled" : ""}"></span>`).join("");
       return `<div class="mem-card"><button class="mem-delete" data-del-mem="${esc(m.id)}" title="Delete" aria-label="Delete">&times;</button><div class="mem-type">${esc(m.type)}</div><div class="mem-content">${esc(m.content)}</div><div class="mem-meta"><div class="mem-importance">${impDots}</div><span>${fmtTime(m.created_at)}</span></div></div>`;
@@ -627,7 +627,7 @@ function setupListeners() {
   const chatForm = $("#chat-form");
   if (chatForm) chatForm.addEventListener("submit", (e) => { e.preventDefault(); const inp = $("#chat-input"); const msg = inp.value; inp.value = ""; sendChatMessage(msg); });
   const btnClearChat = $("#btn-clear-chat");
-  if (btnClearChat) btnClearChat.addEventListener("click", () => { const body = $("#chat-messages"); if (body) body.innerHTML = `<div class="chat-empty" id="chat-empty"><div class="chat-empty-reactor"><div class="reactor-ring r1"></div><div class="reactor-ring r2"></div><div class="reactor-core">J</div></div><div class="chat-empty-title">How can I help?</div><div class="chat-empty-hints"><button class="hint-chip" data-hint="What's on my schedule today?">What's on my schedule?</button><button class="hint-chip" data-hint="Summarize my notifications">Summarize notifications</button><button class="hint-chip" data-hint="Turn on DND for 1 hour">DND for 1 hour</button></div></div>`; state.chatHistory = []; bindHintChips(); });
+  if (btnClearChat) btnClearChat.addEventListener("click", () => { const body = $("#chat-messages"); if (body) body.innerHTML = `<div class="chat-empty" id="chat-empty"><div class="chat-empty-reactor"><div class="reactor-ring r1"></div><div class="reactor-ring r2"></div><div class="reactor-core">M</div></div><div class="chat-empty-title">How can I help?</div><div class="chat-empty-hints"><button class="hint-chip" data-hint="What's on my schedule today?">What's on my schedule?</button><button class="hint-chip" data-hint="Summarize my notifications">Summarize notifications</button><button class="hint-chip" data-hint="Turn on DND for 1 hour">DND for 1 hour</button></div></div>`; state.chatHistory = []; bindHintChips(); });
   bindHintChips();
 
   // Control

@@ -1,4 +1,4 @@
-// J.A.R.V.I.S. — Anthropic Claude Provider (Opus / Sonnet / Haiku)
+// MARCUS — Anthropic Claude Provider (Opus / Sonnet / Haiku)
 // Heavy reasoning, complex planning, multi-step automation
 const PROVIDER = 'anthropic';
 const DEFAULT_BASE_URL = 'https://api.anthropic.com/v1/messages';

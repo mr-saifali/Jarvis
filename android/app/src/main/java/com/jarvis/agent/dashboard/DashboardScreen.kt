@@ -19,7 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jarvis.agent.data.JarvisConfig
+import com.jarvis.agent.data.MarcusConfig
 
 private val VoidBlack = Color(0xFF030508)
 private val GlassSurface = Color(0xB00B111A)
@@ -154,7 +154,7 @@ val webSkills = listOf(
 val allTools = deviceTools + inspectTools + browserTools + utilitySkills + aiSkills + phoneSkills + productivitySkills + webSkills
 
 @Composable
-fun DashboardScreen(config: JarvisConfig) {
+fun DashboardScreen(config: MarcusConfig) {
     val brainConfigured = config.brainUrl.isNotBlank() && config.pairingToken.isNotBlank()
     val agentStatus = if (brainConfigured) "BRAIN CONFIGURED" else "LOCAL CATALOG"
     val toolCount = allTools.size.toString()

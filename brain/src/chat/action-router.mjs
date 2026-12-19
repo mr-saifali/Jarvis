@@ -1,5 +1,5 @@
 /**
- * J.A.R.V.I.S. — Action Router
+ * MARCUS — Action Router
  * Chat message se intent detect karo → Execute karo (sirf jawab nahi!)
  *
  * Flow:
@@ -11,7 +11,7 @@
 import { dispatchCommand, resolveTargetDevice } from "../engine.mjs";
 import { llmConfig, llmJSON } from "../llm/index.mjs";
 import { chat } from "./session.mjs";
-import { handleDirectJarvisRequest, stripWakeWord, resolveOperatorProfile } from "../jarvis-request.mjs";
+import { handleDirectMarcusRequest, stripWakeWord, resolveOperatorProfile } from "../marcus-request.mjs";
 
 // Action keywords — ye words dikhe toh command hai, question nahi
 const ACTION_KEYWORDS = {
@@ -166,7 +166,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
   };
   const directDevice = device?.telemetry ? device : await resolveTargetDevice(store, deviceId).catch(() => device);
   const profile = resolveOperatorProfile(settings, operator || directDevice?.operator_profile || null);
-  const direct = await handleDirectJarvisRequest(store, {
+  const direct = await handleDirectMarcusRequest(store, {
     prompt: rawText,
     settings,
     device: directDevice,
@@ -195,7 +195,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
       direct: true
     };
   }
-  if (!text) return { reply: "Say a command after “Jarvis”, for example: Jarvis, status report.", intent: null, actionResult: null, sessionId };
+  if (!text) return { reply: "Say a command after “Marcus”, for example: Marcus, status report.", intent: null, actionResult: null, sessionId };
 
   // Step 1: Detect intent
   let intent = detectIntent(text);

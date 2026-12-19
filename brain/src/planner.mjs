@@ -1,6 +1,6 @@
 import {compoundRequest,workflowInstruction,workflowSchema,validateWorkflow} from './flash-workflow.mjs';
 /**
- * J.A.R.V.I.S. Natural Language Planner & Optional LLM Reasoning
+ * MARCUS Natural Language Planner & Optional LLM Reasoning
  */
 
 const SENSITIVE_TYPES = new Set([
@@ -131,7 +131,7 @@ function extractActionsDeterministic(text) {
     });
   }
 
-  // Speak aloud (Jarvis TTS)
+  // Speak aloud (Marcus TTS)
   const speakMatch = text.match(/^(?:say|speak(?:\s+aloud)?)\s+(?:on\s+phone\s+)?(.+)$/i);
   if (speakMatch) {
     const spoken = speakMatch[1].trim().replace(/^["']|["']$/g, "");
@@ -147,7 +147,7 @@ function extractActionsDeterministic(text) {
   if (/\b(?:ring|find)\s+(?:my\s+)?phone\b/i.test(text)) {
     actions.push({
       type: "ring_phone",
-      message: "Jarvis is locating your phone",
+      message: "Marcus is locating your phone",
       label: "Ring phone loudly",
       requiresUnlock: false
     });
@@ -171,7 +171,7 @@ function extractActionsDeterministic(text) {
     actions.push({
       type: "set_timer",
       seconds,
-      timerLabel: "Jarvis Timer",
+      timerLabel: "Marcus Timer",
       label: `Set timer for ${qty} ${unit}`,
       requiresUnlock: false
     });
@@ -317,7 +317,7 @@ function extractActionsDeterministic(text) {
     actions.push({
       type: "set_alarm",
       time: hhmm,
-      alarmLabel: "Jarvis Alarm",
+      alarmLabel: "Marcus Alarm",
       label: `Set alarm for ${hhmm}`,
       requiresUnlock: false
     });
@@ -341,7 +341,7 @@ function extractActionsDeterministic(text) {
       destination,
       title: /\bsummarize\b/i.test(text)
         ? "Unread Notifications Summary"
-        : "Jarvis Cloud Note",
+        : "Marcus Cloud Note",
       label: `Save summary to ${destination} vault`,
       requiresUnlock: false
     });
@@ -364,7 +364,7 @@ function extractActionsDeterministic(text) {
     const message = notifyMatch[1].trim().replace(/^["']|["']$/g, "");
     actions.push({
       type: "notify",
-      title: "J.A.R.V.I.S.",
+      title: "MARCUS",
       message,
       label: `Send notification: "${message}"`,
       requiresUnlock: false
@@ -386,7 +386,7 @@ function extractActionsDeterministic(text) {
   if (actions.length === 0) {
     actions.push({
       type: "notify",
-      title: "J.A.R.V.I.S.",
+      title: "MARCUS",
       message: text.trim(),
       label: `Execute intent: "${text.trim()}"`,
       requiresUnlock: false
@@ -688,7 +688,7 @@ export async function planCommand(prompt, llmConfig = null, now = new Date(), fo
           {
             role: "system",
             content:
-              "You are J.A.R.V.I.S. Android Agent Planner. Convert the user's natural language request into a JSON object with keys: kind ('command'|'schedule'|'rule'), summary (string), and actions (array of action objects with 'type', 'label', 'requiresUnlock', and parameters like app, recipient, message, level, enabled, time, destination, title). Available action types: open_app, send_message, send_sms, make_call, set_dnd, set_brightness, set_alarm, set_battery_saver, summarize_notifications, save_to_vault, notify, lock_screen, navigate_home, navigate_back, reply_notification."
+              "You are MARCUS Android Agent Planner. Convert the user's natural language request into a JSON object with keys: kind ('command'|'schedule'|'rule'), summary (string), and actions (array of action objects with 'type', 'label', 'requiresUnlock', and parameters like app, recipient, message, level, enabled, time, destination, title). Available action types: open_app, send_message, send_sms, make_call, set_dnd, set_brightness, set_alarm, set_battery_saver, summarize_notifications, save_to_vault, notify, lock_screen, navigate_home, navigate_back, reply_notification."
           },
           { role: "user", content: prompt }
         ]

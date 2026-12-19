@@ -32,7 +32,7 @@ export function validateWorkflow(data, minSteps = 2) {
       if (value.length>80) invalid();
       return {...base,app:value,label:`Open ${value}`};
     }
-    if (type==='notify') return {...base,message:value,title:'Jarvis',label:`Notify: ${value}`};
+    if (type==='notify') return {...base,message:value,title:'Marcus',label:`Notify: ${value}`};
     if (!/^\d{1,5}$/.test(value)) invalid();
     const n=Number(value);
     if (type==='set_timer') {

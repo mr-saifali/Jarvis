@@ -33,7 +33,7 @@ fun showReminder(context: Context, message: String, id: String = UUID.randomUUID
         return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
     val notification = NotificationCompat.Builder(context, CHANNEL)
-        .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Jarvis reminder")
+        .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Marcus reminder")
         .setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message))
         .setPriority(NotificationCompat.PRIORITY_HIGH).setOnlyAlertOnce(true)
         .addAction(android.R.drawable.ic_popup_reminder, "Snooze 10 min", button("snooze"))

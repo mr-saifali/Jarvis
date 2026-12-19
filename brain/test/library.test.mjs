@@ -7,7 +7,7 @@ import {library} from '../src/automation-library.mjs';
 import {dispatchCommand,evaluateRules,tickScheduler} from '../src/engine.mjs';
 import {LocalJsonStore} from '../src/store.mjs';
 
-function setup(t){const dir=mkdtempSync(path.join(tmpdir(),'jarvis-recipes-'));t.after(()=>rmSync(dir,{force:true,recursive:true}));return new LocalJsonStore(path.join(dir,'db'));}
+function setup(t){const dir=mkdtempSync(path.join(tmpdir(),'marcus-recipes-'));t.after(()=>rmSync(dir,{force:true,recursive:true}));return new LocalJsonStore(path.join(dir,'db'));}
 test('20 opt-in recipes install only on the selected device, can be disabled and re-enabled without duplicates',async t=>{
   const store=setup(t), deviceId='sim-pixel-9';
   for(const {id} of library){

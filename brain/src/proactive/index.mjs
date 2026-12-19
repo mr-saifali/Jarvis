@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Proactive engine: goals, nudges, briefing.
+ * MARCUS X — Proactive engine: goals, nudges, briefing.
  */
 import { generateNudges, deliverNudges, createGoal, candidateNudges } from "./goals.mjs";
 import { dailyBriefing2 } from "./briefing2.mjs";

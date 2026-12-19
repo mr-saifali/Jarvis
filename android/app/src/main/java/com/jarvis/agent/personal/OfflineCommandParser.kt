@@ -138,11 +138,11 @@ object OfflineCommandParser {
         Regex("^notify\\s+me\\s*(?:that\\s+|with\\s+|:)?(.+)$POLITE_SUFFIX", RegexOption.IGNORE_CASE).matchEntire(original)?.let {
             val message = it.groupValues[1].trim().take(300)
             if (message.isEmpty()) return null
-            return action("notify", "Show JARVIS notification", mapOf("title" to "J.A.R.V.I.S.", "message" to message))
+            return action("notify", "Show MARCUS notification", mapOf("title" to "MARCUS", "message" to message))
         }
 
         Regex("^(?:ring|find)(?:\\s+my)?\\s+phone$POLITE_SUFFIX").matchEntire(lower)?.let {
-            return action("ring_phone", "Ring phone", mapOf("message" to "JARVIS is locating your phone"))
+            return action("ring_phone", "Ring phone", mapOf("message" to "MARCUS is locating your phone"))
         }
         Regex("^open\\s+quick\\s+settings$POLITE_SUFFIX").matchEntire(lower)?.let {
             return action("open_quick_settings", "Open Quick Settings", requiresUnlock = true)
@@ -201,7 +201,7 @@ object OfflineCommandParser {
         if (seconds !in 1..86400) return null
         return action("set_timer", "Set timer for ${seconds}s", mapOf(
             "seconds" to seconds.toInt(),
-            "timerLabel" to "JARVIS Timer"
+            "timerLabel" to "MARCUS Timer"
         ), true)
     }
 
@@ -242,7 +242,7 @@ object OfflineCommandParser {
         val time = "%02d:%02d".format(hour, minute)
         return action("set_alarm", "Set alarm for $time", mapOf(
             "time" to time,
-            "alarmLabel" to "JARVIS Alarm"
+            "alarmLabel" to "MARCUS Alarm"
         ), true)
     }
 }

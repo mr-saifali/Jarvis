@@ -1,13 +1,13 @@
 /**
- * JARVIS X — Chat: multi-turn conversation + memory context.
+ * MARCUS X — Chat: multi-turn conversation + memory context.
  * Model na ho to bhi graceful fallback (deterministic commands ka hint).
  */
 import { makeId } from "../store.mjs";
 import { buildContext } from "../memory/index.mjs";
 import { llmComplete, llmConfig, ModelUnavailable } from "../llm/index.mjs";
-import { resolveOperatorProfile } from "../persona/jarvis-persona.mjs";
+import { resolveOperatorProfile } from "../persona/marcus-persona.mjs";
 
-const PERSONA = `You are J.A.R.V.I.S., a personal agent on the user's Android phone.
+const PERSONA = `You are MARCUS, a personal agent on the user's Android phone.
 - Use a calm, precise, lightly formal Stark-inspired butler style. Be warm, capable and concise; never roleplay as a human.
 - Match the user's language (Hindi/Hinglish/English) and address them by the supplied operator name when natural.
 - You can remember facts, plan phone actions and execute via validated tools.
@@ -73,7 +73,7 @@ export async function chat(store, { sessionId = null, message, device = null, op
     return { reply: out.content, sessionId: session.id, modelUsed: true };
   } catch (err) {
     if (!(err instanceof ModelUnavailable)) throw err;
-    const reply = `Model abhi unreachable hai, ${profile.name}. Deterministic commands aur local JARVIS controls abhi bhi chalte hain.`;
+    const reply = `Model abhi unreachable hai, ${profile.name}. Deterministic commands aur local MARCUS controls abhi bhi chalte hain.`;
     await append(store, session, text, reply);
     return { reply, sessionId: session.id, modelUsed: false };
   }

@@ -1,5 +1,5 @@
 /**
- * J.A.R.V.I.S. — AI Skills
+ * MARCUS — AI Skills
  * Code Runner, Text-to-Speech, Sentiment Analysis, etc.
  */
 
@@ -40,7 +40,7 @@ export async function runCode({ code, language = "javascript" }) {
       const os = await import("node:os");
       const path = await import("node:path");
 
-      const tmpFile = path.join(os.tmpdir(), `jarvis_${Date.now()}.py`);
+      const tmpFile = path.join(os.tmpdir(), `marcus_${Date.now()}.py`);
       fs.writeFileSync(tmpFile, code);
 
       try {

@@ -24,8 +24,8 @@ import android.telephony.SmsManager
 import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.jarvis.agent.data.JarvisConfig
-import com.jarvis.agent.data.JarvisLogStore
+import com.jarvis.agent.data.MarcusConfig
+import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfileStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -97,12 +97,12 @@ class DeviceActionExecutor(private val context: Context) {
             resultActions.put(action)
         }
 
-        val config = JarvisConfig(context)
+        val config = MarcusConfig(context)
         val status = if (actions.length() == 0 || blocked > 0) "failed" else "completed"
         if (!silent && status == "completed" && (speakResult || config.voiceFeedback) && !spokeExplicitly && executed > 0 && lastLabel.isNotBlank()) {
             val operator = OperatorProfileStore(context).profile
             withContext(Dispatchers.Main) {
-                JarvisVoiceEngine.speak(context, "Done, ${operator.name}. $lastLabel", operator.language)
+                MarcusVoiceEngine.speak(context, "Done, ${operator.name}. $lastLabel", operator.language)
             }
         }
 
@@ -127,11 +127,11 @@ class DeviceActionExecutor(private val context: Context) {
                 "send_message" -> {
                     val recipient = action.optString("recipient", "")
                     val msg = action.optString("message", "")
-                    val acc = JarvisAccessibilityService.instance ?: return false
+                    val acc = MarcusAccessibilityService.instance ?: return false
                     acc.sendWhatsAppMessage(recipient, msg)
                 }
                 "reply_notification" -> {
-                    JarvisNotificationService.sendQuickReply(
+                    MarcusNotificationService.sendQuickReply(
                         action.optString("app", "WhatsApp"),
                         action.optString("sender", ""),
                         action.optString("message", "")
@@ -139,7 +139,7 @@ class DeviceActionExecutor(private val context: Context) {
                 }
                 "set_dnd" -> setDnd(action.optBoolean("enabled", true))
                 "set_battery_saver" -> {
-                    JarvisLogStore.append("Battery saver toggle is restricted; open Battery settings instead")
+                    MarcusLogStore.append("Battery saver toggle is restricted; open Battery settings instead")
                     false
                 }
                 "set_brightness" -> setBrightness(action.optInt("level", 50))
@@ -152,42 +152,42 @@ class DeviceActionExecutor(private val context: Context) {
                 "speak_tts" -> {
                     val text = action.optString("text", action.optString("message", ""))
                     withContext(Dispatchers.Main) {
-                        JarvisVoiceEngine.speak(context, text)
+                        MarcusVoiceEngine.speak(context, text)
                     }
                     true
                 }
-                "ring_phone" -> ringPhone(action.optString("message", "Jarvis is locating your phone"))
-                "take_screenshot" -> JarvisAccessibilityService.instance?.takeScreenshotAction() ?: false
+                "ring_phone" -> ringPhone(action.optString("message", "Marcus is locating your phone"))
+                "take_screenshot" -> MarcusAccessibilityService.instance?.takeScreenshotAction() ?: false
                 "set_alarm" -> setAlarm(
                     action.optString("time", "06:30"),
-                    action.optString("alarmLabel", "Jarvis Alarm")
+                    action.optString("alarmLabel", "Marcus Alarm")
                 )
                 "set_timer" -> setTimer(
                     action.optInt("seconds", 60),
-                    action.optString("timerLabel", "Jarvis Timer")
+                    action.optString("timerLabel", "Marcus Timer")
                 )
                 "open_url" -> openUrl(action.optString("url", ""))
                 "navigate_maps" -> openUrl("google.navigation:q=${Uri.encode(action.optString("destination", ""))}")
                 "play_youtube" -> openUrl("https://www.youtube.com/results?search_query=${Uri.encode(action.optString("query", ""))}")
                 "copy_clipboard" -> copyClipboard(action.optString("text", ""))
-                "ui_tap" -> JarvisAccessibilityService.instance?.clickNodeByText(action.optString("target", "")) ?: false
-                "ui_scroll" -> JarvisAccessibilityService.instance?.scroll(action.optString("direction", "down") != "up") ?: false
-                "open_quick_settings" -> JarvisAccessibilityService.instance?.openQuickSettings() ?: false
-                "open_notifications" -> JarvisAccessibilityService.instance?.openNotificationsShade() ?: false
+                "ui_tap" -> MarcusAccessibilityService.instance?.clickNodeByText(action.optString("target", "")) ?: false
+                "ui_scroll" -> MarcusAccessibilityService.instance?.scroll(action.optString("direction", "down") != "up") ?: false
+                "open_quick_settings" -> MarcusAccessibilityService.instance?.openQuickSettings() ?: false
+                "open_notifications" -> MarcusAccessibilityService.instance?.openNotificationsShade() ?: false
                 "send_sms" -> sendSms(action.optString("recipient", ""), action.optString("message", ""))
                 "make_call" -> makeCall(action.optString("recipient", ""))
                 "reminder" -> com.jarvis.agent.worker.showReminder(context, action.optString("message", "Reminder"))
-                "notify" -> showNotification(action.optString("title", "J.A.R.V.I.S."), action.optString("message", ""))
-                "lock_screen" -> JarvisAccessibilityService.instance?.lockScreen() ?: false
-                "navigate_home" -> JarvisAccessibilityService.instance?.goHome() ?: false
-                "navigate_back" -> JarvisAccessibilityService.instance?.goBack() ?: false
+                "notify" -> showNotification(action.optString("title", "MARCUS"), action.optString("message", ""))
+                "lock_screen" -> MarcusAccessibilityService.instance?.lockScreen() ?: false
+                "navigate_home" -> MarcusAccessibilityService.instance?.goHome() ?: false
+                "navigate_back" -> MarcusAccessibilityService.instance?.goBack() ?: false
                 else -> {
-                    JarvisLogStore.append("Unsupported action rejected: $type")
+                    MarcusLogStore.append("Unsupported action rejected: $type")
                     false
                 }
             }
         } catch (e: Exception) {
-            JarvisLogStore.append("Action $type failed: ${e.message}")
+            MarcusLogStore.append("Action $type failed: ${e.message}")
             false
         }
     }
@@ -223,10 +223,10 @@ class DeviceActionExecutor(private val context: Context) {
         if (launchIntent != null) {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(launchIntent)
-            JarvisLogStore.append("Opened $appName")
+            MarcusLogStore.append("Opened $appName")
             return true
         }
-        JarvisLogStore.append("App not found: $appName")
+        MarcusLogStore.append("App not found: $appName")
         return false
     }
 
@@ -239,7 +239,7 @@ class DeviceActionExecutor(private val context: Context) {
         } ?: cm.cameraIdList.firstOrNull() ?: return false
 
         cm.setTorchMode(cameraId, enabled)
-        JarvisLogStore.append("Flashlight ${if (enabled) "ON" else "OFF"}")
+        MarcusLogStore.append("Flashlight ${if (enabled) "ON" else "OFF"}")
         return true
     }
 
@@ -251,25 +251,25 @@ class DeviceActionExecutor(private val context: Context) {
                 if (am.isVolumeFixed.not()) {
                     try { am.ringerMode = AudioManager.RINGER_MODE_SILENT } catch (_: Exception) {}
                 }
-                JarvisLogStore.append("Audio muted")
+                MarcusLogStore.append("Audio muted")
                 return true
             }
             "vibrate" -> {
                 try { am.ringerMode = AudioManager.RINGER_MODE_VIBRATE } catch (_: Exception) {}
-                JarvisLogStore.append("Ringer set to vibrate")
+                MarcusLogStore.append("Ringer set to vibrate")
                 return true
             }
             "unmute", "normal" -> {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
                 try { am.ringerMode = AudioManager.RINGER_MODE_NORMAL } catch (_: Exception) {}
-                JarvisLogStore.append("Audio unmuted")
+                MarcusLogStore.append("Audio unmuted")
                 return true
             }
             else -> {
                 val maxMusic = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 val targetMusic = ((percent.coerceIn(0, 100) / 100.0) * maxMusic).toInt().coerceIn(0, maxMusic)
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, targetMusic, 0)
-                JarvisLogStore.append("Media volume set to $percent%")
+                MarcusLogStore.append("Media volume set to $percent%")
                 return true
             }
         }
@@ -286,12 +286,12 @@ class DeviceActionExecutor(private val context: Context) {
         }
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-        JarvisLogStore.append("Media control: $command")
+        MarcusLogStore.append("Media control: $command")
         return true
     }
 
     private suspend fun ringPhone(message: String): Boolean {
-        showNotification("J.A.R.V.I.S. Find Phone", message)
+        showNotification("MARCUS Find Phone", message)
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val maxAlarm = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
         am.setStreamVolume(AudioManager.STREAM_ALARM, maxAlarm, 0)
@@ -309,7 +309,7 @@ class DeviceActionExecutor(private val context: Context) {
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
         val ringtone = RingtoneManager.getRingtone(context, uri)
         ringtone?.play()
-        JarvisLogStore.append("Ringing phone for 4 seconds")
+        MarcusLogStore.append("Ringing phone for 4 seconds")
         delay(4000)
         ringtone?.stop()
         return true
@@ -322,7 +322,7 @@ class DeviceActionExecutor(private val context: Context) {
             if (enabled) NotificationManager.INTERRUPTION_FILTER_PRIORITY
             else NotificationManager.INTERRUPTION_FILTER_ALL
         )
-        JarvisLogStore.append("DND set to $enabled")
+        MarcusLogStore.append("DND set to $enabled")
         return true
     }
 
@@ -331,7 +331,7 @@ class DeviceActionExecutor(private val context: Context) {
         val value = ((percent.coerceIn(5, 100) / 100.0) * 255).toInt().coerceIn(10, 255)
         Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
         Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, value)
-        JarvisLogStore.append("Brightness set to $percent%")
+        MarcusLogStore.append("Brightness set to $percent%")
         return true
     }
 
@@ -347,7 +347,7 @@ class DeviceActionExecutor(private val context: Context) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        JarvisLogStore.append("Set alarm for $time")
+        MarcusLogStore.append("Set alarm for $time")
         return true
     }
 
@@ -359,7 +359,7 @@ class DeviceActionExecutor(private val context: Context) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        JarvisLogStore.append("Set timer for ${seconds}s")
+        MarcusLogStore.append("Set timer for ${seconds}s")
         return true
     }
 
@@ -367,14 +367,14 @@ class DeviceActionExecutor(private val context: Context) {
         if (url.isBlank()) return false
         val uri = Uri.parse(url)
         if (uri.scheme?.lowercase() !in setOf("http", "https", "google.navigation")) {
-            JarvisLogStore.append("Rejected non-web URI scheme")
+            MarcusLogStore.append("Rejected non-web URI scheme")
             return false
         }
         val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        JarvisLogStore.append("Opened URI: $url")
+        MarcusLogStore.append("Opened URI: $url")
         return true
     }
 
@@ -382,9 +382,9 @@ class DeviceActionExecutor(private val context: Context) {
         if (text.isBlank()) return false
         Handler(Looper.getMainLooper()).post {
             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cb.setPrimaryClip(ClipData.newPlainText("Jarvis", text))
+            cb.setPrimaryClip(ClipData.newPlainText("Marcus", text))
         }
-        JarvisLogStore.append("Copied to clipboard")
+        MarcusLogStore.append("Copied to clipboard")
         return true
     }
 
@@ -392,12 +392,12 @@ class DeviceActionExecutor(private val context: Context) {
         if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.SEND_SMS)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            JarvisLogStore.append("Missing SEND_SMS permission")
+            MarcusLogStore.append("Missing SEND_SMS permission")
             return false
         }
         val smsManager = context.getSystemService(SmsManager::class.java)
         smsManager.sendTextMessage(recipient, null, message, null, null)
-        JarvisLogStore.append("Sent SMS to $recipient")
+        MarcusLogStore.append("Sent SMS to $recipient")
         return true
     }
 
@@ -405,14 +405,14 @@ class DeviceActionExecutor(private val context: Context) {
         if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CALL_PHONE)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            JarvisLogStore.append("Missing CALL_PHONE permission")
+            MarcusLogStore.append("Missing CALL_PHONE permission")
             return false
         }
         val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$recipient")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        JarvisLogStore.append("Calling $recipient")
+        MarcusLogStore.append("Calling $recipient")
         return true
     }
 
@@ -420,7 +420,7 @@ class DeviceActionExecutor(private val context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
-                NotificationChannel(ALERT_CHANNEL, "Jarvis Alerts", NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(ALERT_CHANNEL, "Marcus Alerts", NotificationManager.IMPORTANCE_HIGH)
             )
         }
         val notif = NotificationCompat.Builder(context, ALERT_CHANNEL)

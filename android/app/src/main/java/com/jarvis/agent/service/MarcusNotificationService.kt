@@ -6,22 +6,22 @@ import android.content.Intent
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.jarvis.agent.data.JarvisApiClient
-import com.jarvis.agent.data.JarvisConfig
-import com.jarvis.agent.data.JarvisLogStore
+import com.jarvis.agent.data.MarcusApiClient
+import com.jarvis.agent.data.MarcusConfig
+import com.jarvis.agent.data.MarcusLogStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
-class JarvisNotificationService : NotificationListenerService() {
+class MarcusNotificationService : NotificationListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
         @Volatile
-        var instance: JarvisNotificationService? = null
+        var instance: MarcusNotificationService? = null
             private set
 
         private val replyActions = ConcurrentHashMap<String, Notification.Action>()
@@ -43,10 +43,10 @@ class JarvisNotificationService : NotificationListenerService() {
             RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
             return try {
                 action.actionIntent.send(svc, 0, intent)
-                JarvisLogStore.append("Auto-replied via RemoteInput to $app ($sender)")
+                MarcusLogStore.append("Auto-replied via RemoteInput to $app ($sender)")
                 true
             } catch (e: Exception) {
-                JarvisLogStore.append("RemoteInput reply failed: ${e.message}")
+                MarcusLogStore.append("RemoteInput reply failed: ${e.message}")
                 false
             }
         }
@@ -55,7 +55,7 @@ class JarvisNotificationService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
-        JarvisLogStore.append("Notification Listener connected")
+        MarcusLogStore.append("Notification Listener connected")
     }
 
     override fun onListenerDisconnected() {
@@ -77,17 +77,17 @@ class JarvisNotificationService : NotificationListenerService() {
             replyActions["${appLabel.lowercase()}::${title.lowercase()}"] = act
         }
 
-        val config = JarvisConfig(applicationContext)
+        val config = MarcusConfig(applicationContext)
         if (config.pairingPaused) return
-        val client = JarvisApiClient(config)
+        val client = MarcusApiClient(config)
         scope.launch {
             try {
                 client.postNotification(appLabel, title, text)
-                JarvisLogStore.append("Forwarded notification [$appLabel] $title")
+                MarcusLogStore.append("Forwarded notification [$appLabel] $title")
             } catch (_: com.jarvis.agent.data.PairingRequired) {
                 // The shared pairing gate pauses forwarding until explicit re-registration.
             } catch (e: Exception) {
-                JarvisLogStore.append("Notification forward error: ${e.message}")
+                MarcusLogStore.append("Notification forward error: ${e.message}")
             }
         }
     }

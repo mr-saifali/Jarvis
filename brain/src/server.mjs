@@ -1,5 +1,5 @@
 /**
- * J.A.R.V.I.S. Local HTTP Server + Background Scheduler Loop
+ * MARCUS Local HTTP Server + Background Scheduler Loop
  */
 import http from "node:http";
 import fs from "node:fs";
@@ -60,7 +60,7 @@ const PORT = Number.parseInt(process.env.PORT || "3000", 10);
 const HOST = process.env.HOST || "0.0.0.0";
 
 server.listen(PORT, HOST, () => {
-  console.log(`J.A.R.V.I.S. Brain running at http://${HOST}:${PORT} (store=${store.mode})`);
+  console.log(`MARCUS Brain running at http://${HOST}:${PORT} (store=${store.mode})`);
 });
 
 setInterval(() => {

@@ -1,4 +1,4 @@
-// J.A.R.V.I.S. — Multi-Model Provider Router
+// MARCUS — Multi-Model Provider Router
 // Smart model selection based on task complexity, latency, cost, availability
 // Fallback chain: primary → secondary → tertiary
 import { AnthropicProvider } from './providers/anthropic.mjs';

@@ -9,7 +9,7 @@ const event = (id,name,description,event_type,condition,cooldown_seconds,...acti
 const telemetry = (id,name,description,condition,...actions) => event(id,name,description,'telemetry',{...condition,on_entry:true},300,...actions);
 const keyword = (id,name,app,text,message) => event(id,name,`${app} notification contains “${text}” → reminder: ${message}`,'notification',{app,textContains:text},1800,remind(message));
 export const library = [
-  cron('morning-digest','Morning digest','07:30 daily → summarize recent unread notifications into the Jarvis vault.','30 7 * * *',action('summarize_notifications','Summarize unread'),action('save_to_vault','Save morning digest',{title:'Morning digest',destination:'Jarvis'})),
+  cron('morning-digest','Morning digest','07:30 daily → summarize recent unread notifications into the Marcus vault.','30 7 * * *',action('summarize_notifications','Summarize unread'),action('save_to_vault','Save morning digest',{title:'Morning digest',destination:'Marcus'})),
   cron('office-focus','Office focus','09:00 weekdays → enable Do Not Disturb and set media volume to 20%.','0 9 * * 1-5',dnd(true),level('set_volume',20)),
   cron('lunch-break','Lunch break','13:00 weekdays → pause playback and show a lunch reminder.','0 13 * * 1-5',action('media_control','Pause media',{command:'pause'}),remind('Time for lunch.')),
   cron('eye-break','Eye break','Every 30 minutes, 10:00–17:30 weekdays → remind you to look away from the screen.','*/30 10-17 * * 1-5',remind('Look into the distance for 20 seconds.')),

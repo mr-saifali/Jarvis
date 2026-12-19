@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Provider adapters.
+ * MARCUS X — Provider adapters.
  * Normalized interface: har provider se same shape milta hai.
  *   { content: string, toolCalls: [{name, arguments}], usage: {input, output, cacheRead} }
  */

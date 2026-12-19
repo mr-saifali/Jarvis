@@ -1,10 +1,10 @@
-# J.A.R.V.I.S. — Android AI Agent & Background Automation System
+# MARCUS — Android AI Agent & Background Automation System
 
 A complete **Hybrid Architecture** that connects your Android phone to an AI command & scheduling brain:
 - **Voice & Natural Language Commands** ("Open WhatsApp and message Mom...", "Turn on DND and set brightness to 25%")
 - **Background Schedules** (Cron expressions like `Every weekday at 8:30 AM...`, intervals, or one-shot timers)
 - **Event-Driven Automation Rules** ("When battery < 20%...", "When I receive a WhatsApp from Mom...")
-- **Cloud Workflows** (Summarize notifications and save notes in the Jarvis vault)
+- **Cloud Workflows** (Summarize notifications and save notes in the Marcus vault)
 
 ---
 
@@ -19,9 +19,12 @@ Jarvis/
 └── .github/      # GitHub Actions CI workflow to build debug APK automatically
 ```
 
+### Rename compatibility
+UI, docs, visible branding and source/class/file names use **Marcus**. To preserve existing installs, login and saved data, these technical identifiers intentionally remain unchanged: repository/release URLs and APK asset names; Android `namespace`/`applicationId` (`com.jarvis.agent` / `com.saifali.jarvis`); `JARVIS_*` environment and signing variables; `X-Jarvis-Token`; `jarvis_*` Supabase tables, preferences and notification/work IDs; dashboard `jarvis_token`; the Personal Desk Keystore alias; and existing protocol User-Agent/referer values. `/api/health` returns `marcusX` only, and only Marcus wake words and module paths are used. Because Android component class names changed, Android may ask you to re-enable accessibility and notification access after installation.
+
 ---
 
-## 1. Run the Jarvis Brain & Control Center Locally
+## 1. Run the Marcus Brain & Control Center Locally
 
 ```bash
 cd brain
@@ -45,7 +48,7 @@ Open the dashboard to test:
    - `SUPABASE_URL`
    - `SUPABASE_ANON_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY`
-3. Verify `GET /api/health` returns `{"ok":true,"service":"jarvis-brain","supabase":true,...}`.
+3. Verify `GET /api/health` returns `{"ok":true,"service":"jarvis-brain","marcusX":true,"supabase":true,...}`.
 
 ---
 
@@ -60,8 +63,8 @@ Open the dashboard to test:
 2. Download the compiled `jarvis-agent-apk` artifact and sideload `app-release.apk` on your phone.
 
 ### Permissions to Enable on Phone
-1. **Accessibility Service** (`Jarvis Agent`) — lets Jarvis read UI elements and tap/type inside third-party apps.
-2. **Notification Listener** — lets Jarvis read incoming notifications and send background quick-replies.
+1. **Accessibility Service** (`Marcus Agent`) — lets Marcus read UI elements and tap/type inside third-party apps.
+2. **Notification Listener** — lets Marcus read incoming notifications and send background quick-replies.
 3. **Unrestricted Battery Usage** — stops Android OEM battery killers (Samsung/Xiaomi/OnePlus) from sleeping the background daemon.
 4. **Do Not Disturb & Modify System Settings** — for DND and brightness control.
 
@@ -74,7 +77,7 @@ Open the dashboard to test:
 | Open apps, tap UI, scroll, type text | ✅ Yes (`AccessibilityService`) | Sideload your personal APK; Google Play restricts generic Accessibility apps. |
 | Read & auto-reply to notifications | ✅ Yes (`NotificationListenerService`) | Works silently in background via `RemoteInput`. |
 | Background schedules & triggers | ✅ Yes (`WorkManager` + Foreground Service) | Disable battery optimization for reliable timing. |
-| Cloud tasks (Jarvis vault and summaries) | ✅ Yes (even when screen is locked) | Destination labels are internal vault entries, not uploads to Notion or Drive. |
+| Cloud tasks (Marcus vault and summaries) | ✅ Yes (even when screen is locked) | Destination labels are internal vault entries, not uploads to Notion or Drive. |
 | Interact with UI while PIN-locked | ❌ Blocked by Android OS | Background/cloud/SMS/notification-reply still run; UI taps require unlock. |
 | Read Banking / DRM screens | ❌ Blocked (`FLAG_SECURE`) | Android security enforces black frames on banking apps. |
 | Toggle Wi-Fi / Mobile Data directly | ⚠️ Restricted on Android 10+ | Use Accessibility on Quick Settings or add **Shizuku** (non-root ADB bridge). |
@@ -99,17 +102,17 @@ For a hosted Brain, reapply `supabase/schema.sql` to add routine storage and con
 ### Personal Desk (Android, local only)
 Open **Personal Desk** rather than the networked Voice & Command HUD. Type `yaad rakho: bike basement B2` and later `find bike`; `list` shows IDs and `forget #1` deletes an entry. Add estimated tasks with `task 10: revise notes` or `task! 15: pay bill` (important). `mere paas 25 min hain` chooses a combination within the budget, maximizing important tasks first, then task count, then time used. `done #2` removes a completed task; generating a plan alone never executes or completes anything.
 
-Desk commands do not call the Brain, LLM, or Jarvis log. The desk uses device-local AES-GCM encryption with an Android Keystore key and needs no pairing or internet. It is not a password manager or a biometric lock: anyone using your unlocked app can open it. Clearing app data or uninstalling loses the desk.
+Desk commands do not call the Brain, LLM, or Marcus log. The desk uses device-local AES-GCM encryption with an Android Keystore key and needs no pairing or internet. It is not a password manager or a biometric lock: anyone using your unlocked app can open it. Clearing app data or uninstalling loses the desk.
 
 **Notes, docs & messages** in the Android app is a local draft editor. Type a note or start with the meeting-notes template. Export plain text or a Word `.docx` using Android's file picker, or share the draft **as text** to the standard WhatsApp or Telegram app. Pick the recipient and confirm Send there. No Brain connection is required to draft or export. This editor does not generate prose from a topic or create a cloud Google Doc.
 
-**Command from another app:** On a paired Android phone with notification permission and the foreground bridge active, expand the **J.A.R.V.I.S. command bar**, tap **Ask Jarvis**, and type a Brain command. A briefing can return in the notification itself. This is explicit input, not always-on microphone monitoring. Sensitive commands still require dashboard approval. The bar is hidden on the lock screen; on a secured phone use Android's PIN/pattern/biometrics first. Device operations that need another app's UI can interrupt the foreground app and cannot be promised to run invisibly.
+**Command from another app:** On a paired Android phone with notification permission and the foreground bridge active, expand the **MARCUS command bar**, tap **Ask Marcus**, and type a Brain command. A briefing can return in the notification itself. This is explicit input, not always-on microphone monitoring. Sensitive commands still require dashboard approval. The bar is hidden on the lock screen; on a secured phone use Android's PIN/pattern/biometrics first. Device operations that need another app's UI can interrupt the foreground app and cannot be promised to run invisibly.
 
-**Share → Jarvis · Iska kaam bana** accepts plain text from another app, or paste it into the follow-up screen. The on-device Hindi/Hinglish/English keyword parser suggests editable checklists, local reminders and confirmation drafts; it does not send source text to the Brain. Select only the suggestions you want. Check actual dates, resolve missing times in 24-hour format, then approve. WorkManager reminders are approximate and require notifications. Open **Kya baaki hai?** to review outstanding items. Sharing a draft opens the system chooser, not a delivery receipt. Only mark it handled after you verify it yourself. Approved excerpts are saved in app-private SQLite (not the encrypted Personal Desk); uninstalling clears them.
+**Share → Marcus · Iska kaam bana** accepts plain text from another app, or paste it into the follow-up screen. The on-device Hindi/Hinglish/English keyword parser suggests editable checklists, local reminders and confirmation drafts; it does not send source text to the Brain. Select only the suggestions you want. Check actual dates, resolve missing times in 24-hour format, then approve. WorkManager reminders are approximate and require notifications. Open **Kya baaki hai?** to review outstanding items. Sharing a draft opens the system chooser, not a delivery receipt. Only mark it handled after you verify it yourself. Approved excerpts are saved in app-private SQLite (not the encrypted Personal Desk); uninstalling clears them.
 
-**Ask Jarvis from Quick Settings (Android 7+):** After pairing, swipe down twice, edit the tiles and drag **Ask Jarvis** into the active area. From another app, pull down Quick Settings, tap the tile, type a command (or **Dictate** with your system speech recognizer), review and tap **Send**. Close the small panel to return to the previous app. This shortcut does not require overlay permission or an active bridge notification. Sending requires a reachable Brain; queued device actions still need the bridge and relevant permissions. A secured phone must unlock first. Dictation availability and processing depend on the installed recognizer.
+**Ask Marcus from Quick Settings (Android 7+):** After pairing, swipe down twice, edit the tiles and drag **Ask Marcus** into the active area. From another app, pull down Quick Settings, tap the tile, type a command (or **Dictate** with your system speech recognizer), review and tap **Send**. Close the small panel to return to the previous app. This shortcut does not require overlay permission or an active bridge notification. Sending requires a reachable Brain; queued device actions still need the bridge and relevant permissions. A secured phone must unlock first. Dictation availability and processing depend on the installed recognizer.
 
-**System assistant gesture:** In Jarvis → Setup → Assistant shortcut, choose Jarvis in Android’s default assistant picker. This replaces the current default assistant until you change it back. On supported unlocked phones the configured assistant gesture (e.g. long-press Home with button navigation) opens the compact Ask Jarvis panel over the current app. Type or dictate, review, then send. Gesture support varies by manufacturer and navigation settings; the Quick Settings tile remains an alternative. This entry point does not read the foreground screen, listen for a wake word, or require draw-over-apps or accessibility access.
+**System assistant gesture:** In Marcus → Setup → Assistant shortcut, choose Marcus in Android’s default assistant picker. This replaces the current default assistant until you change it back. On supported unlocked phones the configured assistant gesture (e.g. long-press Home with button navigation) opens the compact Ask Marcus panel over the current app. Type or dictate, review, then send. Gesture support varies by manufacturer and navigation settings; the Quick Settings tile remains an alternative. This entry point does not read the foreground screen, listen for a wake word, or require draw-over-apps or accessibility access.
 
 **Managed Gemini Flash (optional):** Set `GEMINI_API_KEY` as a sensitive Brain server environment variable and redeploy. This selects `gemini-2.5-flash` (override with `GEMINI_FLASH_MODEL`) instead of the configurable dashboard LLM. Known single commands, routines and Mission Deck presets do not need Gemini. For unfamiliar immediate requests and compound workflows, the Brain asks Flash for ordered steps, validates tools and parameters, and labels the returned plan “Gemini Flash”. Provider or validation failures do not queue a pretend notification. Remove the variable and redeploy to disable this mode. Never put a provider key in the APK or repository.
 
@@ -125,11 +128,11 @@ Desk commands do not call the Brain, LLM, or Jarvis log. The desk uses device-lo
 
 ---
 
-## 5. Jarvis X — Model Layer, Memory, Agent, Proactive (base built)
+## 5. Marcus X — Model Layer, Memory, Agent, Proactive (base built)
 
-Jarvis X is the model-agnostic agent layer on top of the deterministic planner. **API keys are
+Marcus X is the model-agnostic agent layer on top of the deterministic planner. **API keys are
 env-only** (never in the APK or repo). Keys daalte hi ye active ho jaata hai; bina keys bhi
-Jarvis pura kaam karta hai (deterministic planner + graceful fallback).
+Marcus pura kaam karta hai (deterministic planner + graceful fallback).
 
 ### Model routing
 | Kaam | Default model | Env override |
@@ -146,7 +149,7 @@ Google (`GEMINI_API_KEY`), Meta (`META_API_KEY`). Koi bhi subset chalega.
 ### Memory
 - `yaad rakho: …` / `remember …` → facts extract hote hain (model ya deterministic), dedupe ke saath.
 - `yaad hai kya …` / `what do you remember` → retrieval (keyword scoring; pgvector Supabase par).
-- Dashboard → **Jarvis X** → Memory se list/forget; API: `GET|POST|DELETE /api/memory`.
+- Dashboard → **Marcus X** → Memory se list/forget; API: `GET|POST|DELETE /api/memory`.
 - `jarvis_memories`, `jarvis_profiles` tables (`supabase/schema.sql`).
 
 ### Agent (plan → act → verify)
@@ -176,7 +179,7 @@ Google (`GEMINI_API_KEY`), Meta (`META_API_KEY`). Koi bhi subset chalega.
 
 ### Tests
 ```bash
-cd brain && npm test   # llm, memory, agent, jarvisx API suites included
+cd brain && npm test   # llm, memory, agent, marcusx API suites included
 ```
 
-> Poori roadmap aur cost model: `docs/JARVIS_X_PLAN.md`.
+> Poori roadmap aur cost model: `docs/MARCUS_X_PLAN.md`.

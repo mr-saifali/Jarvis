@@ -1,7 +1,7 @@
 {
   "name": "jarvis-brain",
   "version": "1.0.0",
-  "description": "J.A.R.V.I.S. Cloud Brain, Scheduler, Event Engine & Android Simulator Control Center",
+  "description": "MARCUS Cloud Brain, Scheduler, Event Engine & Android Simulator Control Center",
   "type": "module",
   "main": "src/server.mjs",
   "engines": {

@@ -54,7 +54,7 @@ test("parseJSON handles fenced and prose-wrapped payloads", () => {
 test("Router classifies memory, chat and plan tasks", () => {
   assert.equal(classifyTask("yaad rakho: meri meeting kal 3 baje"), "memory_write");
   assert.equal(classifyTask("yaad hai kya mera birthday?"), "memory_read");
-  assert.equal(classifyTask("hello Jarvis"), "chat");
+  assert.equal(classifyTask("hello Marcus"), "chat");
   assert.equal(classifyTask("DND chalu karo"), "plan");
   assert.equal(
     suggestModelUse("do something weird xyz", { actions: [{ label: "Execute intent: do something weird xyz" }] }).use,

@@ -1,5 +1,5 @@
 /**
- * J.A.R.V.I.S. — Native Tool Calling Agent
+ * MARCUS — Native Tool Calling Agent
  * Proper function calling (OpenAI/Anthropic style) ke saath autonomous execution.
  *
  * Ye agent LLM ko tools present karta hai, LLM tool call karta hai,
@@ -22,7 +22,7 @@ import { llmConfig } from "../llm/index.mjs";
 const MAX_ITERATIONS = 8;
 const MAX_TOOL_RESULTS = 5000; // chars per tool result
 
-const SYSTEM_PROMPT = `You are J.A.R.V.I.S., an autonomous AI agent with access to phone control tools AND web page inspection tools.
+const SYSTEM_PROMPT = `You are MARCUS, an autonomous AI agent with access to phone control tools AND web page inspection tools.
 
 You can take actions on the user's Android phone AND inspect any web page live.
 

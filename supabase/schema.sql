@@ -1,4 +1,4 @@
--- J.A.R.V.I.S. Cloud Brain Schema (Supabase / PostgreSQL)
+-- MARCUS Cloud Brain Schema (Supabase / PostgreSQL)
 -- Matches live migration `init_jarvis_schema` on project `jarvis-brain` (flplfxxhtzgiwucltzmr)
 
 CREATE TABLE IF NOT EXISTS public.jarvis_settings (
@@ -126,7 +126,7 @@ VALUES ('default', '', true, 'Asia/Kolkata')
 ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================================
--- JARVIS X extensions (memory, traces, goals, nudges, skills, sessions)
+-- MARCUS X extensions (memory, traces, goals, nudges, skills, sessions)
 -- ============================================================================
 
 ALTER TABLE public.jarvis_settings ADD COLUMN IF NOT EXISTS proactive jsonb NOT NULL DEFAULT '{"enabled": true}'::jsonb;

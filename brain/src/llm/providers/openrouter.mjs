@@ -1,4 +1,4 @@
-// J.A.R.V.I.S. — OpenRouter Provider (Fallback: any open model)
+// MARCUS — OpenRouter Provider (Fallback: any open model)
 // Access to hundreds of models via unified API
 const PROVIDER = 'openrouter';
 const DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1/chat/completions';
@@ -49,7 +49,7 @@ export class OpenRouterProvider {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${this.apiKey}`,
         'HTTP-Referer': 'https://jarvis-agent.local',
-        'X-Title': 'J.A.R.V.I.S.'
+        'X-Title': 'MARCUS'
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(60000)
@@ -105,7 +105,7 @@ export class OpenRouterProvider {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${this.apiKey}`,
         'HTTP-Referer': 'https://jarvis-agent.local',
-        'X-Title': 'J.A.R.V.I.S.'
+        'X-Title': 'MARCUS'
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(120000)

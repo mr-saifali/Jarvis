@@ -1,5 +1,5 @@
 /**
- * JARVIS X — LLM facade: config + routing + retry + tracing + budget, sab ek jagah.
+ * MARCUS X — LLM facade: config + routing + retry + tracing + budget, sab ek jagah.
  * Merged PR #13 ka ProviderRouter bhi yahan re-export hota hai.
  */
 import { llmConfig, resolveModel, ModelUnavailable } from "./models.mjs";

@@ -1,4 +1,4 @@
-// J.A.R.V.I.S. — Fable Provider
+// MARCUS — Fable Provider
 // TODO: Fable kaunsa model hai? Ye placeholder hai — user ko clarify karna hoga
 // Abhi OpenAI-compatible endpoint assume kar raha hai
 const PROVIDER = 'fable';

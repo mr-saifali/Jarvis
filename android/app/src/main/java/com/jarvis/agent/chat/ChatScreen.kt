@@ -20,8 +20,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jarvis.agent.data.JarvisApiClient
-import com.jarvis.agent.data.JarvisConfig
+import com.jarvis.agent.data.MarcusApiClient
+import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.OperatorProfileStore
 import kotlinx.coroutines.launch
 
@@ -37,17 +37,17 @@ private val MutedSlate = Color(0xFF6C8198)
 private val SuccessNeon = Color(0xFF00FF88)
 
 data class ChatMessage(
-    val role: String, // "user" | "jarvis" | "system"
+    val role: String, // "user" | "marcus" | "system"
     val text: String,
     val intent: String = "",
     val actionResult: String = ""
 )
 
 @Composable
-fun ChatScreen(config: JarvisConfig) {
+fun ChatScreen(config: MarcusConfig) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val api = remember(config) { JarvisApiClient(config) }
+    val api = remember(config) { MarcusApiClient(config) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var inputText by remember { mutableStateOf("") }
     var isTyping by remember { mutableStateOf(false) }
@@ -76,7 +76,7 @@ fun ChatScreen(config: JarvisConfig) {
                         .shadow(4.dp, RoundedCornerShape(4.dp))
                 )
                 Text(
-                    "JARVIS AI // AGENT CHAT",
+                    "MARCUS AI // AGENT CHAT",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     letterSpacing = 1.5.sp,
@@ -109,7 +109,7 @@ fun ChatScreen(config: JarvisConfig) {
                 Text("⚡", fontSize = 48.sp)
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    "JARVIS CHAT",
+                    "MARCUS CHAT",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 14.sp,
                     letterSpacing = 3.sp,
@@ -177,7 +177,7 @@ fun ChatScreen(config: JarvisConfig) {
                         }.ifBlank {
                             if (action?.has("error") == true) "failed" else ""
                         }
-                        messages.add(ChatMessage("jarvis", reply, intent, status))
+                        messages.add(ChatMessage("marcus", reply, intent, status))
                     } catch (e: Exception) {
                         messages.add(ChatMessage("system", "Error: ${e.message ?: "Connection failed"}"))
                     } finally {
@@ -208,7 +208,7 @@ fun ChatBubble(msg: ChatMessage) {
             when {
                 isUser -> "YOU"
                 isSystem -> "SYSTEM"
-                else -> "JARVIS"
+                else -> "MARCUS"
             },
             fontFamily = FontFamily.Monospace,
             fontSize = 8.sp,
@@ -316,7 +316,7 @@ fun TypingIndicator() {
             )
         }
         Text(
-            "Jarvis is thinking...",
+            "Marcus is thinking...",
             fontFamily = FontFamily.Monospace,
             fontSize = 10.sp,
             letterSpacing = 1.sp,
@@ -344,7 +344,7 @@ fun ChatInputBar(
             onValueChange = onValueChange,
             placeholder = {
                 Text(
-                    "Ask Jarvis anything...",
+                    "Ask Marcus anything...",
                     color = MutedSlate,
                     fontSize = 14.sp
                 )
