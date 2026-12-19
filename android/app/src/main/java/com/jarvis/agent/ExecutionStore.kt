@@ -1,5 +1,6 @@
 package com.jarvis.agent
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.jarvis.agent.service.AutonomyMode
 import com.jarvis.agent.service.CommandOutcome
@@ -81,10 +82,11 @@ object ExecutionStore {
     }
 }
 
+@Composable
 fun outcomeColor(state: CommandState): Color = when (state) {
-    CommandState.LOCAL_ANSWER, CommandState.BRAIN_ANSWER -> HudColors.Champagne
-    CommandState.LOCAL_EXECUTED, CommandState.COMPLETED -> HudColors.Sage
-    CommandState.QUEUED, CommandState.APPROVAL -> HudColors.Amber
-    CommandState.CANCELLED -> HudColors.Ash
-    CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.ERROR -> HudColors.Oxide
+    CommandState.LOCAL_ANSWER, CommandState.BRAIN_ANSWER -> MarcusColors.current.accent
+    CommandState.LOCAL_EXECUTED, CommandState.COMPLETED, CommandState.SANDBOX_SUCCEEDED -> MarcusColors.current.success
+    CommandState.QUEUED, CommandState.APPROVAL -> MarcusColors.current.warning
+    CommandState.CANCELLED -> MarcusColors.current.secondaryText
+    CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.SANDBOX_FAILED, CommandState.ERROR -> MarcusColors.current.error
 }

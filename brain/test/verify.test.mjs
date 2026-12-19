@@ -7,6 +7,10 @@ import { LocalJsonStore } from "../src/store.mjs";
 import { verifyActions, verificationSummary } from "../src/agent/verify.mjs";
 import { ModelUnavailable } from "../src/llm/index.mjs";
 import { dispatchAgentCommand } from "../src/engine.mjs";
+import { enableRemoteRequestsForTests } from "./remote-test-helper.mjs";
+
+const restoreRemoteRequests = enableRemoteRequestsForTests();
+test.after(restoreRemoteRequests);
 
 function fixture(t) {
   const dir = mkdtempSync(path.join(tmpdir(), "marcus-verify-"));

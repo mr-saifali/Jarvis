@@ -1,11 +1,17 @@
 package com.jarvis.agent
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.jarvis.agent.data.MarcusConfig
+import com.jarvis.agent.data.MarcusThemeMode
 import com.jarvis.agent.service.MarcusVoiceEngine
 import com.jarvis.agent.worker.MarcusHeartbeatWorker
 
@@ -18,35 +24,31 @@ class MainActivity : ComponentActivity() {
         MarcusVoiceEngine.init(applicationContext)
         MarcusHeartbeatWorker.schedule(applicationContext)
         setContent {
-            MarcusTheme {
+            val themeMode by config.themeModeFlow.collectAsState()
+            val dark = when (themeMode) {
+                MarcusThemeMode.SYSTEM -> isSystemInDarkTheme()
+                MarcusThemeMode.LIGHT -> false
+                MarcusThemeMode.DARK -> true
+            }
+            LaunchedEffect(dark) {
+                val barStyle = if (dark) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
+                )
+            }
+            MarcusTheme(mode = themeMode) {
                 MarcusApp(
                     config = config,
-                    openConsole = intent?.getBooleanExtra(OPEN_CONSOLE, false) == true
+                    openConsole = intent?.getBooleanExtra(OPEN_CONSOLE, false) == true,
+                    themeMode = themeMode,
+                    onThemeModeChange = { config.themeMode = it }
                 )
             }
         }
     }
-}
-
-@Composable
-private fun MarcusTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = androidx.compose.material3.darkColorScheme(
-            primary = HudColors.Champagne,
-            onPrimary = HudColors.Carbon,
-            secondary = HudColors.SoftBrass,
-            onSecondary = HudColors.Carbon,
-            background = HudColors.Carbon,
-            onBackground = HudColors.Ivory,
-            surface = HudColors.Graphite,
-            onSurface = HudColors.Ivory,
-            surfaceVariant = HudColors.Recessed,
-            onSurfaceVariant = HudColors.Ash,
-            outline = HudColors.Hairline,
-            error = HudColors.Oxide,
-            onError = HudColors.Ivory
-        ),
-        typography = MarcusTypography,
-        content = content
-    )
 }

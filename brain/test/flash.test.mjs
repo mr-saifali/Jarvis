@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {planCommand,planDeterministic} from '../src/planner.mjs';
+import { enableRemoteRequestsForTests } from './remote-test-helper.mjs';
+
+const restoreRemoteRequests = enableRemoteRequestsForTests();
+test.after(restoreRemoteRequests);
+const originalFlashModel = process.env.GEMINI_FLASH_MODEL;
+process.env.GEMINI_FLASH_MODEL = 'gemini-test-flash';
+test.after(() => {
+  if (originalFlashModel === undefined) delete process.env.GEMINI_FLASH_MODEL;
+  else process.env.GEMINI_FLASH_MODEL = originalFlashModel;
+});
 
 test('Flash assists unknown commands only, pins endpoint and reports provider errors', async t=>{
   const original=process.env.GEMINI_API_KEY;

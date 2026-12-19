@@ -10,12 +10,13 @@ export async function screenOCR({ screenshotBase64 }) {
   try {
     const { llmJSON, llmConfig } = await import("../llm/index.mjs");
     const config = llmConfig();
-    if (!config.enabled || !config.apiKey) {
-      return { error: "Vision model not configured — add API key" };
+    if (!config.enabled) {
+      return { error: "No explicit vision model route is configured" };
     }
 
     const result = await llmJSON({
-      model: config.visionModel || "gpt-4o",
+      task: "vision",
+      route: "skills",
       messages: [{
         role: "user",
         content: [
@@ -32,7 +33,7 @@ export async function screenOCR({ screenshotBase64 }) {
       },
       temperature: 0.1
     });
-    return result;
+    return result.data;
   } catch (err) {
     return { error: `OCR failed: ${err.message}` };
   }

@@ -4,6 +4,7 @@
  *   { content: string, toolCalls: [{name, arguments}], usage: {input, output, cacheRead} }
  */
 import { ModelUnavailable } from "./models.mjs";
+import { assertExplicitRoute, getSpendingGuard } from "./spending-guard.mjs";
 
 const json = async (res) => {
   const text = await res.text();
@@ -228,31 +229,77 @@ async function googleGenerate({ baseUrl, apiKey, model, messages, tools, respons
 
 const ADAPTERS = {
   openai: openAICompatible,
+  "openai-compatible": openAICompatible,
+  openrouter: openAICompatible,
+  fable: openAICompatible,
   meta: openAICompatible,
   anthropic: anthropicMessages,
-  google: googleGenerate
+  google: googleGenerate,
+  gemini: googleGenerate
 };
 
 /**
  * Normalized completion. `messages` me content string ya OpenAI-style content blocks
  * ho sakta hai; provider ke hisaab se convert kiya jata hai.
  */
-export async function callProvider({ provider, baseUrl, apiKey, model, messages, tools, responseFormat, maxTokens, temperature, timeoutMs, signal }) {
-  const adapter = ADAPTERS[provider] || openAICompatible;
-  const normalised = messages.map((m) => ({ role: m.role, content: normaliseContent(m.content, provider) }));
-  return adapter({
-    provider,
-    baseUrl,
-    apiKey,
-    model,
-    messages: normalised,
-    tools,
-    responseFormat,
+export async function callProvider({
+  provider,
+  baseUrl,
+  apiKey,
+  model,
+  messages,
+  tools,
+  responseFormat,
+  maxTokens,
+  temperature,
+  timeoutMs,
+  signal,
+  task = "general",
+  spendingGuard = null,
+  env = process.env
+}) {
+  assertExplicitRoute(provider, model);
+  if (typeof baseUrl !== "string" || !baseUrl.trim()) {
+    throw new ModelUnavailable("An explicit provider base URL is required. No request was sent.");
+  }
+  const adapter = ADAPTERS[provider];
+  if (!adapter) {
+    throw new ModelUnavailable(`Unsupported explicit provider "${provider}". No request was sent.`);
+  }
+  // Authorize before constructing/sending the request. The adapter receives
+  // the authorized output limit, not an unbounded caller/provider default.
+  const guard = spendingGuard || getSpendingGuard(env);
+  const reservation = await guard.authorize({
+    messages,
     maxTokens,
-    temperature,
-    timeoutMs,
-    signal
+    task,
+    provider,
+    model,
+    baseUrl
   });
+  const normalised = messages.map((m) => ({ role: m.role, content: normaliseContent(m.content, provider) }));
+  try {
+    const result = await adapter({
+      provider,
+      baseUrl,
+      apiKey,
+      model,
+      messages: normalised,
+      tools,
+      responseFormat,
+      maxTokens: reservation.outputTokens,
+      temperature,
+      timeoutMs,
+      signal
+    });
+    const spending = await reservation.complete(result.usage);
+    return { ...result, spending };
+  } catch (error) {
+    // Preserve the provider error if ledger settlement itself is unavailable;
+    // the reservation remains fail-closed for subsequent requests.
+    try { await reservation.fail(error); } catch { /* original error is more useful */ }
+    throw error;
+  }
 }
 
 function normaliseContent(content, provider) {
@@ -273,7 +320,7 @@ function normaliseContent(content, provider) {
       return { type: "text", text: JSON.stringify(b) };
     });
   }
-  if (provider === "google") {
+  if (provider === "google" || provider === "gemini") {
     return content.map((b) => {
       if (b.type === "text") return { text: b.text };
       if (b.type === "image_url") {

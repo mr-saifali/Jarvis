@@ -19,41 +19,16 @@ export const TASK_TIERS = {
   research: "frontier"
 };
 
-export const DEFAULT_MODELS = {
-  fast: { provider: "anthropic", model: "claude-haiku-5-5" },
-  smart: { provider: "anthropic", model: "claude-opus-5-5" },
-  frontier: { provider: "anthropic", model: "claude-fable-5-2" },
-  vision: { provider: "openai", model: "gpt-6-astra" }
-};
+// Credentials never select a model implicitly. Every route must be explicitly
+// configured, which prevents a key-only deployment from silently choosing a
+// proprietary/paid model. The empty export remains for older imports.
+export const DEFAULT_MODELS = Object.freeze({});
 
 const PROVIDER_ALIASES = { gemini: "google", google: "google" };
 
 function normalizeProvider(value) {
   const provider = String(value || "").trim().toLowerCase();
   return PROVIDER_ALIASES[provider] || provider;
-}
-
-function googleFallbacks(env) {
-  const flash = env.GEMINI_FLASH_MODEL || env.GEMINI_MODEL || "gemini-2.5-flash";
-  return {
-    fast: { provider: "google", model: flash },
-    smart: { provider: "google", model: flash },
-    frontier: { provider: "google", model: env.GEMINI_PRO_MODEL || env.GEMINI_MODEL || "gemini-2.5-pro" },
-    vision: { provider: "google", model: env.GEMINI_VISION_MODEL || flash }
-  };
-}
-
-function applyGoogleFallbacks(cfg, env, explicitTiers) {
-  // A Gemini-only installation must not inherit unavailable Anthropic/OpenAI defaults.
-  const google = cfg.providers.google?.apiKey ? googleFallbacks(env) : null;
-  for (const tier of Object.keys(DEFAULT_MODELS)) {
-    // An explicit route is intentional: never hide a bad key/model behind a fallback.
-    if (explicitTiers.has(tier)) continue;
-    const selected = cfg.models[tier];
-    if (cfg.providers[selected?.provider]?.apiKey) continue;
-    const fallback = google?.[tier];
-    if (fallback) cfg.models[tier] = { ...fallback };
-  }
 }
 
 // USD per million tokens. Prices change — apni latest values yahan update karo.
@@ -91,28 +66,27 @@ export function computeCostUsd(model, usage = {}) {
 function parseModelRef(ref) {
   const text = String(ref || "").trim();
   const idx = text.indexOf(":");
-  if (idx > 0) {
-    return {
-      provider: normalizeProvider(text.slice(0, idx)),
-      model: text.slice(idx + 1).trim()
-    };
+  // Shared/tier routes must name both sides. In particular, a bare `gpt-*`
+  // or `gemini-*` string must not silently select a provider from its name.
+  if (idx <= 0 || idx === text.length - 1) {
+    return { provider: "", model: text };
   }
-  // Bare model id: infer provider from the prefix.
-  if (/^claude/i.test(text)) return { provider: "anthropic", model: text };
-  if (/^gpt|^o[0-9]|^astra/i.test(text)) return { provider: "openai", model: text };
-  if (/^gemini/i.test(text)) return { provider: "google", model: text };
-  if (/^muse/i.test(text)) return { provider: "meta", model: text };
-  return { provider: "openai", model: text };
+  return {
+    provider: normalizeProvider(text.slice(0, idx)),
+    model: text.slice(idx + 1).trim()
+  };
 }
 
 export function llmConfig(env = process.env) {
   const cfg = {
     enabled: false,
     providers: {},
-    models: { ...DEFAULT_MODELS },
+    models: {},
     budget: {
-      dailyUsd: Number(env.JARVIS_BUDGET_DAILY_USD || 20),
-      monthlyUsd: Number(env.JARVIS_BUDGET_MONTHLY_USD || 300),
+      // Legacy trace budgets are also fail-closed. The newer spending guard
+      // requires separate explicit request/token/USD limits before any fetch.
+      dailyUsd: Number(env.JARVIS_BUDGET_DAILY_USD || 0),
+      monthlyUsd: Number(env.JARVIS_BUDGET_MONTHLY_USD || 0),
       hardStop: String(env.JARVIS_BUDGET_HARD_STOP || "true") !== "false"
     },
     timeoutMs: Number(env.JARVIS_LLM_TIMEOUT_MS || 30_000)
@@ -143,43 +117,66 @@ export function llmConfig(env = process.env) {
     };
   }
 
+  const tiers = ["fast", "smart", "frontier", "vision"];
+  // One shared route is convenient for a single explicitly selected local or
+  // remote model. It is still an explicit operator choice, not a fallback.
+  if (env.JARVIS_LLM_MODEL) {
+    for (const tier of tiers) cfg.models[tier] = parseModelRef(env.JARVIS_LLM_MODEL);
+  }
   const tierEnv = {
     fast: env.JARVIS_LLM_FAST_MODEL,
     smart: env.JARVIS_LLM_SMART_MODEL,
     frontier: env.JARVIS_LLM_FRONTIER_MODEL,
     vision: env.JARVIS_LLM_VISION_MODEL
   };
-  const explicitTiers = new Set();
   for (const [tier, ref] of Object.entries(tierEnv)) {
-    if (!ref) continue;
-    cfg.models[tier] = parseModelRef(ref);
-    explicitTiers.add(tier);
+    if (ref) cfg.models[tier] = parseModelRef(ref);
   }
 
   // Full JSON override (advanced): {"providers":{...},"models":{...},"budget":{...}}
   if (env.JARVIS_LLM_CONFIG) {
     try {
       const override = JSON.parse(env.JARVIS_LLM_CONFIG);
-      if (override && typeof override === "object") {
-        if (override.providers) {
-          for (const [name, p] of Object.entries(override.providers)) {
-            if (p && p.apiKey) cfg.providers[name] = { apiKey: p.apiKey, baseUrl: p.baseUrl };
-          }
-        }
-        if (override.models) {
-          Object.assign(cfg.models, override.models);
-          for (const tier of Object.keys(override.models)) explicitTiers.add(tier);
-        }
-        if (override.budget) Object.assign(cfg.budget, override.budget);
-        if (typeof override.timeoutMs === "number") cfg.timeoutMs = override.timeoutMs;
+      if (!override || typeof override !== "object" || Array.isArray(override)) {
+        throw new ModelUnavailable("JARVIS_LLM_CONFIG must be a JSON object; no model route was selected.");
       }
-    } catch {
-      // Invalid override is ignored; explicit env vars still apply.
+      if (override.providers !== undefined && (!override.providers || typeof override.providers !== "object" || Array.isArray(override.providers))) {
+        throw new ModelUnavailable("JARVIS_LLM_CONFIG.providers must be an object; no model route was selected.");
+      }
+      if (override.models !== undefined && (!override.models || typeof override.models !== "object" || Array.isArray(override.models))) {
+        throw new ModelUnavailable("JARVIS_LLM_CONFIG.models must be an object; no model route was selected.");
+      }
+      for (const [name, p] of Object.entries(override.providers || {})) {
+        if (p && p.apiKey) {
+          const provider = normalizeProvider(name);
+          cfg.providers[provider] = { apiKey: p.apiKey, baseUrl: p.baseUrl };
+        }
+      }
+      for (const [tier, ref] of Object.entries(override.models || {})) {
+        if (typeof ref === "string") cfg.models[tier] = parseModelRef(ref);
+        else if (ref && typeof ref === "object" && ref.model) {
+          cfg.models[tier] = {
+            provider: normalizeProvider(ref.provider),
+            model: String(ref.model).trim()
+          };
+        }
+      }
+      if (override.budget !== undefined) {
+        if (!override.budget || typeof override.budget !== "object" || Array.isArray(override.budget)) {
+          throw new ModelUnavailable("JARVIS_LLM_CONFIG.budget must be an object; no model route was selected.");
+        }
+        Object.assign(cfg.budget, override.budget);
+      }
+      if (typeof override.timeoutMs === "number") cfg.timeoutMs = override.timeoutMs;
+    } catch (error) {
+      if (error instanceof ModelUnavailable) throw error;
+      throw new ModelUnavailable("Invalid JARVIS_LLM_CONFIG JSON; no model route was selected and no request was sent.");
     }
   }
 
-  applyGoogleFallbacks(cfg, env, explicitTiers);
-  cfg.enabled = Object.keys(cfg.providers).length > 0;
+  cfg.enabled = Object.values(cfg.models).some((ref) =>
+    ref?.provider && ref?.model && Boolean(cfg.providers?.[ref.provider]?.apiKey)
+  );
   return cfg;
 }
 
@@ -194,7 +191,12 @@ export class ModelUnavailable extends Error {
 export function resolveModel(task, cfg = llmConfig()) {
   const tier = TASK_TIERS[task] || "smart";
   const ref = cfg.models?.[tier];
-  if (!ref) throw new ModelUnavailable(`No model configured for task "${task}".`);
+  if (!ref?.provider || !ref?.model) {
+    throw new ModelUnavailable(
+      `No explicit model route for task "${task}" (tier "${tier}"). ` +
+        "Set JARVIS_LLM_MODEL=provider:model or the corresponding JARVIS_LLM_*_MODEL variable; credentials and bare model names do not select a provider."
+    );
+  }
   const provider = cfg.providers?.[ref.provider];
   if (!provider?.apiKey) {
     throw new ModelUnavailable(
@@ -213,17 +215,46 @@ export function resolveModel(task, cfg = llmConfig()) {
   };
 }
 
+export function sanitizedBaseUrl(value) {
+  const text = String(value || "");
+  if (!text) return "";
+  try {
+    const url = new URL(text);
+    let changed = false;
+    if (url.username || url.password) {
+      url.username = "";
+      url.password = "";
+      changed = true;
+    }
+    for (const key of Array.from(url.searchParams.keys())) {
+      if (/key|token|secret|pass|auth/i.test(key)) {
+        url.searchParams.set(key, "[redacted]");
+        changed = true;
+      }
+    }
+    if (url.hash) {
+      url.hash = "";
+      changed = true;
+    }
+    return changed ? url.toString() : text;
+  } catch {
+    return "[invalid-base-url]";
+  }
+}
+
 export function maskedConfig(cfg = llmConfig()) {
   const mask = (key) => (key ? `${key.slice(0, 4)}••••${key.slice(-4)}` : "");
   return {
     enabled: cfg.enabled,
+    explicitModelsOnly: true,
+    automaticFallback: false,
     budget: cfg.budget,
     timeoutMs: cfg.timeoutMs,
     models: cfg.models,
     providers: Object.fromEntries(
       Object.entries(cfg.providers).map(([name, p]) => [
         name,
-        { baseUrl: p.baseUrl, apiKey: mask(p.apiKey) }
+        { baseUrl: sanitizedBaseUrl(p.baseUrl), apiKey: mask(p.apiKey) }
       ])
     )
   };

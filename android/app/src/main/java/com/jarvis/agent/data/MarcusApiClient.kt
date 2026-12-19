@@ -62,14 +62,19 @@ class PairingRequired : Exception("Pairing was not accepted. In Marcus Settings,
 
 class MarcusApiClient(private val config: MarcusConfig) {
 
-    private fun postJson(path: String, body: JSONObject, registration: Long? = null): JSONObject {
+    private fun postJson(
+        path: String,
+        body: JSONObject,
+        registration: Long? = null,
+        readTimeoutMs: Int = 15_000
+    ): JSONObject {
         val generation = registration ?: config.pairingGeneration
         if (registration == null && config.pairingPaused) throw PairingRequired()
         val base = config.brainUrl.trimEnd('/')
         val conn = (URL("$base$path").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 10_000
-            readTimeout = 15_000
+            readTimeout = readTimeoutMs
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("X-Jarvis-Token", config.pairingToken)
@@ -82,16 +87,117 @@ class MarcusApiClient(private val config: MarcusConfig) {
                 config.pairingResult(generation, false)
                 throw PairingRequired()
             }
-            if (code == 400 && path == "/api/command") {
-                val reason = runCatching { conn.errorStream?.bufferedReader()?.use { JSONObject(it.readText()).optString("error") } }.getOrNull()
-                throw IllegalArgumentException(reason?.take(240)?.takeIf { it.isNotBlank() } ?: "Command not accepted")
+            if (code !in 200..299) {
+                val reason = runCatching {
+                    conn.errorStream?.bufferedReader()?.use { JSONObject(it.readText()).optString("error") }
+                }.getOrNull()
+                val fallback = if (path == "/api/command") "Command not accepted" else "HTTP $code"
+                throw IllegalArgumentException(reason?.take(240)?.takeIf { it.isNotBlank() } ?: fallback)
             }
-            if (code !in 200..299) throw RuntimeException("HTTP $code")
             val text = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
             val response = if (text.isBlank()) JSONObject() else JSONObject(text)
             if (registration != null) config.pairingResult(generation, true)
             return response
         } finally { conn.disconnect() }
+    }
+
+    /** Authenticated, non-registration requests used by the simplified agent pages. */
+    private fun requestWithoutBody(method: String, path: String): JSONObject {
+        if (config.pairingPaused) throw PairingRequired()
+        val conn = (URL("${config.brainUrl.trimEnd('/')}$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            setRequestProperty("X-Jarvis-Token", config.pairingToken)
+        }
+        try {
+            val code = conn.responseCode
+            if (code == 401) {
+                config.pairingResult(config.pairingGeneration, false)
+                throw PairingRequired()
+            }
+            if (code !in 200..299) {
+                val reason = runCatching {
+                    conn.errorStream?.bufferedReader()?.use {
+                        JSONObject(it.readText()).optString("error")
+                    }
+                }.getOrNull()
+                throw IllegalArgumentException(reason?.take(240)?.takeIf { it.isNotBlank() } ?: "HTTP $code")
+            }
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            return if (text.isBlank()) JSONObject() else JSONObject(text)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun encodedId(id: String): String {
+        require(id.isNotBlank() && id.length <= 160) { "A valid item ID is required" }
+        return URLEncoder.encode(id, "UTF-8").replace("+", "%20")
+    }
+
+    suspend fun listMemories(): JSONObject = withContext(Dispatchers.IO) {
+        requestWithoutBody("GET", "/api/memory")
+    }
+
+    suspend fun saveMemory(text: String): JSONObject = withContext(Dispatchers.IO) {
+        val clean = text.trim()
+        require(clean.isNotEmpty() && clean.length <= 2000) { "Enter a memory between 1 and 2000 characters." }
+        postJson("/api/memory", JSONObject().put("text", clean).put("explicit", true))
+    }
+
+    suspend fun deleteMemory(id: String): JSONObject = withContext(Dispatchers.IO) {
+        requestWithoutBody("DELETE", "/api/memory?id=${encodedId(id)}")
+    }
+
+    suspend fun dailyBriefing(): JSONObject = withContext(Dispatchers.IO) {
+        requestWithoutBody("GET", "/api/briefing")
+    }
+
+    suspend fun sandboxStatus(): JSONObject = withContext(Dispatchers.IO) {
+        requestWithoutBody("GET", "/api/sandbox/status")
+    }
+
+    suspend fun runSandboxTerminal(command: String, timeoutMs: Int = 20_000): JSONObject =
+        withContext(Dispatchers.IO) {
+            val clean = command.trim()
+            require(clean.isNotEmpty() && clean.length <= 20_000) {
+                "Enter a terminal command between 1 and 20000 characters."
+            }
+            require(timeoutMs in 1_000..30_000) { "Terminal timeout must be between 1 and 30 seconds." }
+            postJson(
+                "/api/sandbox/terminal",
+                JSONObject()
+                    .put("command", clean)
+                    .put("timeoutMs", timeoutMs)
+                    .put("confirm", "RUN_SANDBOX")
+                    .put("deviceId", config.deviceId),
+                readTimeoutMs = 60_000
+            )
+        }
+
+    suspend fun listAutomations(): JSONObject = withContext(Dispatchers.IO) {
+        requestWithoutBody("GET", "/api/agent/automations")
+    }
+
+    suspend fun createAutomation(prompt: String): JSONObject = withContext(Dispatchers.IO) {
+        val clean = prompt.trim()
+        require(clean.isNotEmpty() && clean.length <= 1000) { "Describe an automation in 1–1000 characters." }
+        postJson("/api/agent/automations", JSONObject().put("prompt", clean))
+    }
+
+    suspend fun setAutomationEnabled(id: String, kind: String, enabled: Boolean): JSONObject =
+        withContext(Dispatchers.IO) {
+            require(kind == "task" || kind == "rule") { "Unknown automation type" }
+            postJson(
+                "/api/agent/automations/${encodedId(id)}/toggle?kind=$kind",
+                JSONObject().put("enabled", enabled)
+            )
+        }
+
+    suspend fun deleteAutomation(id: String, kind: String): JSONObject = withContext(Dispatchers.IO) {
+        require(kind == "task" || kind == "rule") { "Unknown automation type" }
+        requestWithoutBody("DELETE", "/api/agent/automations/${encodedId(id)}?kind=$kind")
     }
 
     suspend fun registerDevice(

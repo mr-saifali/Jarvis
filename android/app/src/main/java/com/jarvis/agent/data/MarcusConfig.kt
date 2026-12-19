@@ -21,8 +21,10 @@ object MarcusLogStore {
 
 class MarcusConfig(context: Context) {
     private val prefs = context.getSharedPreferences("jarvis_agent_prefs", Context.MODE_PRIVATE)
+    val themeModeFlow: StateFlow<MarcusThemeMode> = sharedThemeMode
 
     companion object {
+        private val sharedThemeMode = MutableStateFlow(MarcusThemeMode.SYSTEM)
         /** Non-secret cloud default; each phone still needs its own private device token. */
         const val DEFAULT_BRAIN_URL = "https://marcuss.vercel.app"
         private const val IDENTITY_INITIALIZED = "pairing_identity_initialized"
@@ -32,6 +34,7 @@ class MarcusConfig(context: Context) {
 
     init {
         ensurePairingIdentity()
+        sharedThemeMode.value = MarcusThemeMode.fromValue(prefs.getString("theme_mode", null))
     }
 
     /** Creates missing credentials once per install without replacing an existing phone's saved identity. */
@@ -84,6 +87,13 @@ class MarcusConfig(context: Context) {
         set(value) = prefs.edit().putString("pairing_token", value.trim()).apply()
 
     fun pairingJson(): String = PairingIdentity.deviceTokensJson(deviceId, pairingToken)
+
+    var themeMode: MarcusThemeMode
+        get() = sharedThemeMode.value
+        set(value) {
+            prefs.edit().putString("theme_mode", value.name).apply()
+            sharedThemeMode.value = value
+        }
 
     var voiceFeedback: Boolean
         get() = prefs.getBoolean("voice_feedback", true)

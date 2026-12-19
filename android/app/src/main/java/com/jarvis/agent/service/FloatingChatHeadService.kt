@@ -10,9 +10,11 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import java.util.WeakHashMap
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -31,6 +33,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -44,6 +47,7 @@ import com.jarvis.agent.commandActionOutcome
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
+import com.jarvis.agent.data.MarcusThemeMode
 import com.jarvis.agent.data.OperatorProfileStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +57,54 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+
+private data class OverlayPalette(
+    val carbon: Int,
+    val graphite: Int,
+    val recessed: Int,
+    val champagne: Int,
+    val champagneDim: Int,
+    val softBrass: Int,
+    val ivory: Int,
+    val ash: Int,
+    val muted: Int,
+    val sage: Int,
+    val amber: Int,
+    val oxide: Int,
+    val hairline: Int
+)
+
+private val DARK_OVERLAY = OverlayPalette(
+    carbon = 0xFF09090B.toInt(),
+    graphite = 0xFF101115.toInt(),
+    recessed = 0xFF0B0C0F.toInt(),
+    champagne = 0xFFC9A86A.toInt(),
+    champagneDim = 0xFF8A7147.toInt(),
+    softBrass = 0xFFE5D3B3.toInt(),
+    ivory = 0xFFF3EFE6.toInt(),
+    ash = 0xFF948F86.toInt(),
+    muted = 0xFF858079.toInt(),
+    sage = 0xFF5B9A7E.toInt(),
+    amber = 0xFFD4884A.toInt(),
+    oxide = 0xFFD97567.toInt(),
+    hairline = 0xFF29262A.toInt()
+)
+
+private val LIGHT_OVERLAY = OverlayPalette(
+    carbon = 0xFFF7F7F5.toInt(),
+    graphite = 0xFFFFFFFF.toInt(),
+    recessed = 0xFFF0F0ED.toInt(),
+    champagne = 0xFF805B18.toInt(),
+    champagneDim = 0xFFB49A67.toInt(),
+    softBrass = 0xFF705214.toInt(),
+    ivory = 0xFF202124.toInt(),
+    ash = 0xFF62666D.toInt(),
+    muted = 0xFF68676B.toInt(),
+    sage = 0xFF27745A.toInt(),
+    amber = 0xFF9A5B16.toInt(),
+    oxide = 0xFFB3261E.toInt(),
+    hairline = 0xFFD9DAD6.toInt()
+)
 
 /** User-initiated, cutout-aware Marcus pill and live task nudge. */
 class FloatingChatHeadService : Service() {
@@ -72,6 +124,7 @@ class FloatingChatHeadService : Service() {
     private lateinit var confirmAction: TextView
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val commandProcessor by lazy { MarcusCommandProcessor(applicationContext) }
     private var speechRecognizer: SpeechRecognizer? = null
     private var overlayOpen = false
     private var dragging = false
@@ -87,24 +140,16 @@ class FloatingChatHeadService : Service() {
     private var latestEntryId: String? = null
     private var latestOutcome: CommandOutcome? = null
     private var pendingAction: Boolean? = null
+    private var colors = DARK_OVERLAY
+    private var overlayDark = true
+    private var themeMode = MarcusThemeMode.SYSTEM
+    private lateinit var themeConfig: MarcusConfig
+    private val backgroundColors = WeakHashMap<GradientDrawable, Pair<Int, Int?>>()
 
     companion object {
         private const val CHANNEL_ID = "jarvis_floating_pill_channel"
         private const val NOTIFICATION_ID = 142
         private const val ACTION_STOP = "com.jarvis.agent.STOP_FLOATING_PILL"
-        private const val CARBON = 0xFF09090B.toInt()
-        private const val GRAPHITE = 0xFF101115.toInt()
-        private const val RECESSED = 0xFF0B0C0F.toInt()
-        private const val CHAMPAGNE = 0xFFC9A86A.toInt()
-        private const val CHAMPAGNE_DIM = 0xFF8A7147.toInt()
-        private const val SOFT_BRASS = 0xFFE5D3B3.toInt()
-        private const val IVORY = 0xFFF3EFE6.toInt()
-        private const val ASH = 0xFF948F86.toInt()
-        private const val MUTED = 0xFF5C5852.toInt()
-        private const val SAGE = 0xFF5B9A7E.toInt()
-        private const val AMBER = 0xFFD4884A.toInt()
-        private const val OXIDE = 0xFFB85448.toInt()
-        private const val HAIRLINE = 0xFF29262A.toInt()
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running
@@ -141,10 +186,15 @@ class FloatingChatHeadService : Service() {
             return
         }
         MarcusVoiceEngine.init(applicationContext)
+        themeConfig = MarcusConfig(applicationContext)
+        themeMode = themeConfig.themeMode
+        overlayDark = resolveOverlayDark(themeMode)
+        colors = if (overlayDark) DARK_OVERLAY else LIGHT_OVERLAY
         try {
             createBubble()
             createNudge()
             observeExecution()
+            observeTheme()
             _running.value = true
         } catch (e: Exception) {
             MarcusLogStore.append("Floating pill view failed: ${e.message}")
@@ -160,25 +210,99 @@ class FloatingChatHeadService : Service() {
         return START_STICKY
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::themeConfig.isInitialized) {
+            applyOverlayTheme(resolveOverlayDark(themeMode, newConfig))
+        }
+    }
+
+    private fun resolveOverlayDark(
+        mode: MarcusThemeMode,
+        configuration: Configuration = resources.configuration
+    ): Boolean = when (mode) {
+        MarcusThemeMode.SYSTEM -> {
+            configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        }
+        MarcusThemeMode.LIGHT -> false
+        MarcusThemeMode.DARK -> true
+    }
+
+    private fun observeTheme() {
+        scope.launch {
+            themeConfig.themeModeFlow.collect { mode ->
+                themeMode = mode
+                applyOverlayTheme(resolveOverlayDark(mode))
+            }
+        }
+    }
+
+    private fun applyOverlayTheme(dark: Boolean) {
+        if (dark == overlayDark) return
+        val source = colors
+        val target = if (dark) DARK_OVERLAY else LIGHT_OVERLAY
+        val mapping = mapOf(
+            source.carbon to target.carbon,
+            source.graphite to target.graphite,
+            source.recessed to target.recessed,
+            source.champagne to target.champagne,
+            source.champagneDim to target.champagneDim,
+            source.softBrass to target.softBrass,
+            source.ivory to target.ivory,
+            source.ash to target.ash,
+            source.muted to target.muted,
+            source.sage to target.sage,
+            source.amber to target.amber,
+            source.oxide to target.oxide,
+            source.hairline to target.hairline
+        )
+        colors = target
+        overlayDark = dark
+        if (::bubbleContainer.isInitialized) recolorView(bubbleContainer, mapping)
+        if (::nudgeView.isInitialized) recolorView(nudgeView, mapping)
+        if (::statusText.isInitialized) updateLatestReceipt()
+    }
+
+    private fun recolorView(view: View, mapping: Map<Int, Int>) {
+        fun mapped(color: Int): Int = mapping[color] ?: color
+        if (view is TextView) {
+            view.setTextColor(mapped(view.currentTextColor))
+            if (view is EditText) view.setHintTextColor(mapped(view.currentHintTextColor))
+        }
+        val gradient = view.background as? GradientDrawable
+        val tracked = gradient?.let { backgroundColors[it] }
+        if (gradient != null && tracked != null) {
+            val (fill, stroke) = tracked
+            val nextFill = mapped(fill)
+            val nextStroke = stroke?.let { mapped(it) }
+            gradient.setColor(nextFill)
+            if (nextStroke != null) gradient.setStroke(dp(1), nextStroke)
+            backgroundColors[gradient] = nextFill to nextStroke
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) recolorView(view.getChildAt(index), mapping)
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun createBubble() {
-        val pillWidth = dp(164)
-        val pillHeight = dp(44)
+        val pillWidth = dp(132)
+        val pillHeight = dp(38)
         bubbleContainer = FrameLayout(this).apply {
             contentDescription = "Open Marcus controls"
-            background = drawable(RECESSED, dp(22).toFloat(), HAIRLINE)
+            background = drawable(colors.recessed, dp(22).toFloat(), colors.hairline)
             elevation = dp(3).toFloat()
             setPadding(dp(10), 0, dp(12), 0)
         }
         val mark = TextView(this).apply {
             text = "M"
-            setTextColor(SOFT_BRASS)
+            setTextColor(colors.softBrass)
             textSize = 23f
             typeface = font(R.font.instrument_serif)
             gravity = Gravity.CENTER
         }
         bubbleContainer.addView(mark, FrameLayout.LayoutParams(dp(30), ViewGroup.LayoutParams.MATCH_PARENT))
-        statusDot = View(this).apply { background = drawable(SAGE, dp(4).toFloat()) }
+        statusDot = View(this).apply { background = drawable(colors.sage, dp(4).toFloat()) }
         bubbleContainer.addView(statusDot, FrameLayout.LayoutParams(dp(6), dp(6)).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             leftMargin = dp(34)
@@ -190,13 +314,13 @@ class FloatingChatHeadService : Service() {
         }
         labels.addView(TextView(this).apply {
             text = "Marcus"
-            setTextColor(IVORY)
+            setTextColor(colors.ivory)
             textSize = 13f
             typeface = font(R.font.geist)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         pillState = TextView(this).apply {
             text = "ON DEVICE"
-            setTextColor(ASH)
+            setTextColor(colors.ash)
             textSize = 7f
             typeface = font(R.font.ibm_plex_mono)
             letterSpacing = 0.08f
@@ -213,7 +337,7 @@ class FloatingChatHeadService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = (displayWidth() - pillWidth) / 2
-            y = dp(8)
+            y = dp(4)
             if (Build.VERSION.SDK_INT >= 28) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -241,7 +365,12 @@ class FloatingChatHeadService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!dragging) expandNudge() else constrainBubble()
+                    if (!dragging) {
+                        expandNudge()
+                        startListening()
+                    } else {
+                        constrainBubble()
+                    }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> { dragging = false; true }
@@ -250,7 +379,7 @@ class FloatingChatHeadService : Service() {
         }
         windowManager.addView(bubbleContainer, bubbleParams)
         observeInsets(bubbleContainer, false)
-        bubbleParams.y = safeTop + dp(8)
+        bubbleParams.y = safeTop + dp(4)
         constrainBubble()
         runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
     }
@@ -258,28 +387,28 @@ class FloatingChatHeadService : Service() {
     private fun createNudge() {
         nudgeView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = drawable(GRAPHITE, dp(18).toFloat(), HAIRLINE)
+            background = drawable(colors.graphite, dp(18).toFloat(), colors.hairline)
             elevation = dp(8).toFloat()
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
         nudgeView.addView(TextView(this).apply {
-            text = "Marcus · live nudge"
-            setTextColor(SOFT_BRASS)
+            text = "Marcus"
+            setTextColor(colors.softBrass)
             textSize = 18f
             typeface = font(R.font.instrument_serif)
         }, matchWidth())
         nudgeView.addView(TextView(this).apply {
-            text = "SESSION RECEIPTS · NOT REMOTE HISTORY"
-            setTextColor(MUTED)
+            text = "Tap to talk · session receipts"
+            setTextColor(colors.muted)
             textSize = 8f
             typeface = font(R.font.ibm_plex_mono)
             setPadding(0, dp(3), 0, dp(10))
         }, matchWidth())
-        taskText = textView("No task in this session", IVORY, 13f, R.font.geist, 3)
+        taskText = textView("No task in this session", colors.ivory, 13f, R.font.geist, 3)
         nudgeView.addView(taskText, matchWidth().apply { bottomMargin = dp(8) })
-        statusText = textView("Voice, text and approval controls", ASH, 10f, R.font.ibm_plex_mono, 2)
+        statusText = textView("Voice, text and approval controls", colors.ash, 10f, R.font.ibm_plex_mono, 2)
         nudgeView.addView(statusText, matchWidth().apply { bottomMargin = dp(6) })
-        responseText = textView("Only returned states and artifacts appear here.", ASH, 12f, R.font.geist, 6)
+        responseText = textView("Only returned states and artifacts appear here.", colors.ash, 12f, R.font.geist, 6)
         nudgeView.addView(responseText, matchWidth().apply { bottomMargin = dp(12) })
 
         val voice = actionButton("Voice")
@@ -291,18 +420,18 @@ class FloatingChatHeadService : Service() {
                 showConfirmation(true)
             } else {
                 statusText.text = "No approval is waiting in this app session."
-                statusText.setTextColor(ASH)
+                statusText.setTextColor(colors.ash)
             }
         }
         nudgeView.addView(buttonRow(voice, approval), matchWidth().apply { bottomMargin = dp(8) })
 
         inputText = EditText(this).apply {
             hint = "Type a request…"
-            setHintTextColor(MUTED)
-            setTextColor(IVORY)
+            setHintTextColor(colors.muted)
+            setTextColor(colors.ivory)
             setTextSize(13f)
             typeface = font(R.font.geist)
-            background = drawable(RECESSED, dp(12).toFloat(), HAIRLINE)
+            background = drawable(colors.recessed, dp(12).toFloat(), colors.hairline)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             maxLines = 2
             isSingleLine = false
@@ -328,7 +457,7 @@ class FloatingChatHeadService : Service() {
                 showConfirmation(false)
             } else {
                 statusText.text = "Only an awaiting or queued command can be cancelled."
-                statusText.setTextColor(ASH)
+                statusText.setTextColor(colors.ash)
             }
         }
         val close = actionButton("Close")
@@ -337,12 +466,30 @@ class FloatingChatHeadService : Service() {
 
         confirmationPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = drawable(RECESSED, dp(12).toFloat(), CHAMPAGNE_DIM)
+            background = drawable(colors.recessed, dp(12).toFloat(), colors.champagneDim)
             setPadding(dp(12), dp(12), dp(12), dp(12))
             visibility = View.GONE
         }
-        confirmationText = textView("", IVORY, 12f, R.font.geist, 5)
-        confirmationPanel.addView(confirmationText, matchWidth().apply { bottomMargin = dp(8) })
+        confirmationText = textView("", colors.ivory, 12f, R.font.geist, Int.MAX_VALUE).apply {
+            ellipsize = null
+        }
+        val commandReview = ScrollView(this).apply {
+            isFillViewport = true
+            addView(
+                confirmationText,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        confirmationPanel.addView(
+            commandReview,
+            matchWidth().apply {
+                height = dp(180)
+                bottomMargin = dp(8)
+            }
+        )
         confirmAction = actionButton("Confirm", primary = true)
         confirmAction.setOnClickListener {
             val approve = pendingAction ?: return@setOnClickListener
@@ -392,27 +539,29 @@ class FloatingChatHeadService : Service() {
             statusText.text = outcome.statusLabel
             responseText.text = outcome.message
             val color = when (outcome.state) {
-                CommandState.LOCAL_ANSWER, CommandState.BRAIN_ANSWER -> CHAMPAGNE
-                CommandState.LOCAL_EXECUTED, CommandState.COMPLETED -> SAGE
-                CommandState.QUEUED, CommandState.APPROVAL -> AMBER
-                CommandState.CANCELLED -> ASH
-                CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.ERROR -> OXIDE
+                CommandState.LOCAL_ANSWER, CommandState.BRAIN_ANSWER -> colors.champagne
+                CommandState.LOCAL_EXECUTED, CommandState.COMPLETED, CommandState.SANDBOX_SUCCEEDED -> colors.sage
+                CommandState.QUEUED, CommandState.APPROVAL -> colors.amber
+                CommandState.CANCELLED -> colors.ash
+                CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.SANDBOX_FAILED, CommandState.ERROR -> colors.oxide
             }
             statusText.setTextColor(color)
             statusDot.background = drawable(color, dp(4).toFloat())
             pillState.text = when (outcome.state) {
                 CommandState.QUEUED -> "QUEUED"
                 CommandState.APPROVAL -> "APPROVAL"
-                CommandState.LOCAL_EXECUTED, CommandState.COMPLETED -> "RECEIPT"
-                CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.ERROR -> "ATTENTION"
+                CommandState.LOCAL_EXECUTED, CommandState.COMPLETED, CommandState.SANDBOX_SUCCEEDED -> "RECEIPT"
+                CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.SANDBOX_FAILED, CommandState.ERROR -> "ATTENTION"
                 else -> "ON DEVICE"
             }
             pillState.setTextColor(color)
         } else if (entry != null) {
             statusText.text = "Processor started · no result yet"
             responseText.text = "Waiting for an actual processor receipt."
+            statusText.setTextColor(colors.champagne)
+            statusDot.background = drawable(colors.champagne, dp(4).toFloat())
             pillState.text = "WORKING"
-            pillState.setTextColor(CHAMPAGNE)
+            pillState.setTextColor(colors.champagne)
         }
     }
 
@@ -478,12 +627,12 @@ class FloatingChatHeadService : Service() {
         latestEntryId = id
         latestOutcome = null
         statusText.text = "Processor started · no result yet"
-        statusText.setTextColor(CHAMPAGNE)
+        statusText.setTextColor(colors.champagne)
         taskText.text = command
         responseText.text = "Waiting for an actual processor receipt."
         scope.launch {
             try {
-                val outcome = MarcusCommandProcessor(applicationContext).process(command, speakResponse = true)
+                val outcome = commandProcessor.process(command, speakResponse = true)
                 ExecutionStore.complete(id, outcome)
             } catch (e: CancellationException) {
                 throw e
@@ -500,19 +649,46 @@ class FloatingChatHeadService : Service() {
     private fun showConfirmation(approve: Boolean) {
         val outcome = latestOutcome ?: return
         pendingAction = approve
+        val prompt = ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }?.prompt.orEmpty()
         confirmationText.text = if (approve) {
-            "Approve this exact command?\n\n${ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }?.prompt.orEmpty()}\n\nA queued result is not execution proof."
+            buildString {
+                append("Approve this exact command?\n\nRequest:\n")
+                append(prompt)
+                append("\n\nReported actions:\n")
+                if (outcome.actionReceipts.isEmpty()) {
+                    append("No action details were returned.")
+                } else {
+                    outcome.actionReceipts.forEachIndexed { index, receipt ->
+                        if (index > 0) append("\n\n")
+                        append(index + 1).append(". ").append(receipt.label).append('\n')
+                        append(receipt.reviewDetail.ifBlank { "Review details unavailable." })
+                    }
+                }
+                if (!outcome.approvalReviewReady) {
+                    append("\n\nApproval is disabled until every reported action includes review details.")
+                }
+                append("\n\nA queued result is not execution proof.")
+            }
         } else {
-            "Cancel this awaiting or queued command?\n\n${ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }?.prompt.orEmpty()}"
+            "Cancel this awaiting or queued command?\n\n$prompt"
         }
         confirmAction.text = if (approve) "Approve & run" else "Cancel command"
+        confirmAction.isEnabled = !approve || outcome.approvalReviewReady
+        confirmAction.alpha = if (confirmAction.isEnabled) 1f else 0.5f
         confirmationPanel.visibility = View.VISIBLE
     }
 
     private fun resolveLatest(approve: Boolean) {
         val id = latestEntryId ?: return
         val commandId = latestOutcome?.commandId.orEmpty()
+        val state = latestOutcome?.state
         if (commandId.isBlank() || busy) return
+        if (!approve && state != CommandState.APPROVAL && state != CommandState.QUEUED) return
+        if (approve && latestOutcome?.approvalReviewReady != true) {
+            statusText.text = "Approval is disabled until every reported action includes review details."
+            statusText.setTextColor(colors.oxide)
+            return
+        }
         busy = true
         val action = if (approve) "Approval" else "Cancellation"
         ExecutionStore.event(id, "$action requested", "Waiting for the authenticated Brain response; no outcome is assumed.")
@@ -528,7 +704,7 @@ class FloatingChatHeadService : Service() {
             } catch (e: Exception) {
                 ExecutionStore.event(id, "$action not confirmed", "Check command history before retrying. The previous receipt is preserved.")
                 statusText.text = "$action could not be confirmed."
-                statusText.setTextColor(OXIDE)
+                statusText.setTextColor(colors.oxide)
             } finally {
                 busy = false
             }
@@ -539,17 +715,17 @@ class FloatingChatHeadService : Service() {
         if (busy) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             statusText.text = "Microphone permission is missing. Open Marcus → Settings → Device access."
-            statusText.setTextColor(AMBER)
+            statusText.setTextColor(colors.amber)
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             statusText.text = "Voice recognition is unavailable on this device. Type instead."
-            statusText.setTextColor(AMBER)
+            statusText.setTextColor(colors.amber)
             return
         }
         stopListening()
         statusText.text = "Listening…"
-        statusText.setTextColor(CHAMPAGNE)
+        statusText.setTextColor(colors.champagne)
         responseText.text = ""
         try {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
@@ -561,13 +737,13 @@ class FloatingChatHeadService : Service() {
                     override fun onEndOfSpeech() { statusText.text = "Processing voice…" }
                     override fun onError(error: Int) {
                         statusText.text = "Voice recognition stopped (error $error). Tap Voice to retry."
-                        statusText.setTextColor(OXIDE)
+                        statusText.setTextColor(colors.oxide)
                     }
                     override fun onResults(results: Bundle?) {
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
                         if (spoken.isNotEmpty()) submit(spoken, "Voice") else {
                             statusText.text = "No speech was returned. Type instead."
-                            statusText.setTextColor(AMBER)
+                            statusText.setTextColor(colors.amber)
                         }
                     }
                     override fun onPartialResults(partialResults: Bundle?) {}
@@ -582,7 +758,7 @@ class FloatingChatHeadService : Service() {
             }
         } catch (e: Exception) {
             statusText.text = "Voice could not start: ${e.message}. Type instead."
-            statusText.setTextColor(OXIDE)
+            statusText.setTextColor(colors.oxide)
             stopListening()
         }
     }
@@ -646,6 +822,7 @@ class FloatingChatHeadService : Service() {
         setColor(color)
         cornerRadius = radius
         if (stroke != null) setStroke(dp(1), stroke)
+        backgroundColors[this] = color to stroke
     }
 
     private fun font(resource: Int): Typeface = ResourcesCompat.getFont(this, resource) ?: Typeface.DEFAULT
@@ -663,10 +840,10 @@ class FloatingChatHeadService : Service() {
     private fun actionButton(text: String, primary: Boolean = false) = TextView(this).apply {
         this.text = text
         gravity = Gravity.CENTER
-        setTextColor(if (primary) CARBON else SOFT_BRASS)
+        setTextColor(if (primary) colors.carbon else colors.softBrass)
         textSize = 10f
         typeface = font(R.font.ibm_plex_mono_medium)
-        background = drawable(if (primary) CHAMPAGNE else RECESSED, dp(11).toFloat(), if (primary) null else HAIRLINE)
+        background = drawable(if (primary) colors.champagne else colors.recessed, dp(11).toFloat(), if (primary) null else colors.hairline)
         setPadding(dp(8), dp(10), dp(8), dp(10))
         minHeight = dp(40)
         isClickable = true

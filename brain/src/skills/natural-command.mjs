@@ -45,12 +45,18 @@ const LANGUAGES = new Map(Object.entries({
   arabic: "ar", portuguese: "pt", russian: "ru", italian: "it", turkish: "tr"
 }));
 
-async function memoryCommand(store, text, { source, deviceId }) {
+async function memoryCommand(store, text, { deviceId }) {
   let match = text.match(/^(?:remember|yaad rakho)\s*[:,-]?\s+(.+)$/iu);
   if (match) {
     const content = clean(match[1], 1000);
     if (!content) return result("memory", "What would you like me to remember?");
-    const saved = await remember(store, { text: content, source, deviceId });
+    const saved = await remember(store, {
+      text: content,
+      source: "user",
+      deviceId,
+      explicit: true,
+      allowModel: false
+    });
     const count = saved.remembered?.length || 0;
     return result("memory", count
       ? `Remembered ${count} fact${count === 1 ? "" : "s"}: ${saved.remembered.map((item) => item.text).join("; ")}`
@@ -60,14 +66,14 @@ async function memoryCommand(store, text, { source, deviceId }) {
   match = text.match(/^(?:what do you remember(?: about)?|recall|yaad hai kya(?: about)?)\s*[:,-]?\s*(.+)?$/iu);
   if (match) {
     const query = clean(match[1] || "", 200);
-    const memories = await recall(store, query, { limit: 5 });
+    const memories = await recall(store, query, { limit: 5, deviceId });
     return result("memory", memories.length
       ? `I found ${memories.length} matching memor${memories.length === 1 ? "y" : "ies"}: ${memories.map((item) => item.text).join(" · ")}`
       : query ? `I found no memory matching “${query}”.` : "Your memory vault is empty.", memories);
   }
 
   if (/^(?:forget|delete)\b/i.test(text) && /memor/i.test(text)) {
-    return result("memory", "For safety, I did not delete anything from a vague voice command. Open Dashboard → Memory and use the explicit Delete control, or call DELETE /api/memory with an exact id.");
+    return result("memory", "For safety, I did not delete anything from a vague voice command. Open Settings → Memory and use the explicit Delete control, or call DELETE /api/memory with an exact id.");
   }
   return null;
 }
@@ -97,11 +103,11 @@ function studyCommand(text) {
   return null;
 }
 
-export async function executeNaturalSkill(store, input, { source = "user", deviceId = null } = {}) {
+export async function executeNaturalSkill(store, input, { deviceId = null } = {}) {
   const text = clean(input, 4000).replace(/\s+/g, " ").trim();
   if (!text) return null;
 
-  const remembered = await memoryCommand(store, text, { source, deviceId });
+  const remembered = await memoryCommand(store, text, { deviceId });
   if (remembered) return remembered;
 
   let match = text.match(/^(?:calculate|compute|solve)\s+(.+?)\??$/i);

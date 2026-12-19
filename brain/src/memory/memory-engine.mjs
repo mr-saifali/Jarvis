@@ -334,7 +334,8 @@ export class MemoryEngine {
         ...fact,
         metadata: { extractedFrom: text.slice(0, 200), ...context },
         source: 'extraction',
-        tags: ['auto-extracted']
+        tags: ['auto-extracted'],
+        deviceId: context.deviceId || null
       });
     }
 

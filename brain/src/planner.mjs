@@ -1,4 +1,5 @@
 import {compoundRequest,workflowInstruction,workflowSchema,validateWorkflow} from './flash-workflow.mjs';
+import { guardedFetch } from './llm/spending-guard.mjs';
 /**
  * MARCUS Natural Language Planner & Optional LLM Reasoning
  */
@@ -13,7 +14,10 @@ const SENSITIVE_TYPES = new Set([
   "ui_scroll",
   "lock_screen",
   "summarize_notifications",
-  "save_to_vault"
+  "save_to_vault",
+  "delete_memory",
+  "delete_file",
+  "delete_vault_entry"
 ]);
 
 export function isSensitiveAction(action) {
@@ -647,9 +651,13 @@ export async function planCommand(prompt, llmConfig = null, now = new Date(), fo
       throw Object.assign(new Error("Gemini planner unavailable. Nothing was queued; try again or use a built-in command."), {status:400});
     };
     try {
-      const model = process.env.GEMINI_FLASH_MODEL || "gemini-2.5-flash";
+      const model = process.env.GEMINI_FLASH_MODEL;
+      if (!model) {
+        if (forceWorkflow) throw Object.assign(new Error("Set GEMINI_FLASH_MODEL explicitly; no model request was sent."), { status: 400 });
+        return deterministic;
+      }
       if (!/^gemini-[a-z0-9.-]*flash[a-z0-9.-]*$/.test(model)) return unavailable();
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      const res = await guardedFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
         headers: {"Content-Type":"application/json", "x-goog-api-key":geminiApiKey},
         body: JSON.stringify({
@@ -657,6 +665,12 @@ export async function planCommand(prompt, llmConfig = null, now = new Date(), fo
           contents: [{role:"user",parts:[{text:prompt}]}],
           generationConfig: {temperature:0.1,responseMimeType:"application/json",responseSchema:workflowSchema}
         })
+      }, {
+        provider: "gemini",
+        model,
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+        task: multi ? "multi_step_automation" : "quick_command",
+        env: process.env
       });
       if (!res.ok) {
         const reason = res.status === 429 ? "Gemini quota or rate limit reached" : [401,403].includes(res.status) ? "Gemini rejected the server credential" : res.status === 404 ? "Configured Gemini model not available" : `Gemini returned HTTP ${res.status}`;
@@ -666,23 +680,26 @@ export async function planCommand(prompt, llmConfig = null, now = new Date(), fo
       const payload = JSON.parse(data.candidates?.[0]?.content?.parts?.map(p=>p.text || "").join("") || "{}");
       const plan = validateWorkflow(payload, multi ? 2 : 1);
       return {...plan, summary:`Gemini Flash · ${plan.summary}`};
-    } catch (err) { if (err.status===400) throw err; return unavailable(); }
+    } catch (err) {
+      if (err.status === 400 || err.name === "SpendingLimitError") throw err;
+      return unavailable();
+    }
   }
 
   // If LLM is disabled or not configured, return deterministic plan immediately
-  if (!llmConfig?.enabled || !llmConfig?.apiKey || !llmConfig?.baseUrl) {
+  if (!llmConfig?.enabled || !llmConfig?.apiKey || !llmConfig?.baseUrl || !llmConfig?.model) {
     return deterministic;
   }
 
   try {
-    const res = await fetch(llmConfig.baseUrl, {
+    const res = await guardedFetch(llmConfig.baseUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${llmConfig.apiKey}`
       },
       body: JSON.stringify({
-        model: llmConfig.model || "gpt-4o-mini",
+        model: llmConfig.model,
         temperature: 0.1,
         response_format: { type: "json_object" },
         messages: [
@@ -694,6 +711,12 @@ export async function planCommand(prompt, llmConfig = null, now = new Date(), fo
           { role: "user", content: prompt }
         ]
       })
+    }, {
+      provider: llmConfig.provider || "openai",
+      model: llmConfig.model,
+      baseUrl: llmConfig.baseUrl,
+      task: "plan",
+      env: process.env
     });
 
     if (!res.ok) return deterministic;
@@ -709,7 +732,8 @@ export async function planCommand(prompt, llmConfig = null, now = new Date(), fo
       summary: parsed.summary || deterministic.summary,
       actions: parsed.actions
     };
-  } catch {
+  } catch (err) {
+    if (err?.name === "SpendingLimitError") throw err;
     return deterministic;
   }
 }

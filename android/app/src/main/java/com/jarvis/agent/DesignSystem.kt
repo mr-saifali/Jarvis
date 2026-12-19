@@ -110,15 +110,16 @@ fun Modifier.tactileClickable(enabled: Boolean = true, onClick: () -> Unit): Mod
 @Composable
 fun HudGlassCard(
     modifier: Modifier = Modifier,
-    accent: Color = HudColors.Hairline,
+    accent: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val borderColor = accent ?: MarcusColors.current.outline
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(HudColors.Graphite)
-            .border(1.dp, accent, RoundedCornerShape(16.dp))
+            .background(MarcusColors.current.surface)
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content
@@ -135,9 +136,9 @@ fun HudButton(
     enabled: Boolean = true
 ) {
     val container = when {
-        gold -> HudColors.SoftBrass
-        primary -> HudColors.Champagne
-        else -> HudColors.Recessed
+        gold -> MarcusColors.current.accentSoft
+        primary -> MarcusColors.current.accent
+        else -> MarcusColors.current.surfaceVariant
     }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -153,9 +154,9 @@ fun HudButton(
         modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
         colors = ButtonDefaults.buttonColors(
             containerColor = container,
-            contentColor = if (primary || gold) HudColors.Carbon else HudColors.SoftBrass,
-            disabledContainerColor = HudColors.Recessed,
-            disabledContentColor = HudColors.Muted
+            contentColor = if (primary || gold) MarcusColors.current.onAccent else MarcusColors.current.accentSoft,
+            disabledContainerColor = MarcusColors.current.surfaceVariant,
+            disabledContentColor = MarcusColors.current.mutedText
         ),
         shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
@@ -169,7 +170,7 @@ fun HudButton(
 @Composable
 fun MarcusMonogram(size: Int = 42, onTap: (() -> Unit)? = null) {
     val background by animateColorAsState(
-        targetValue = if (onTap == null) HudColors.Recessed else HudColors.Graphite,
+        targetValue = if (onTap == null) MarcusColors.current.surfaceVariant else MarcusColors.current.surface,
         label = "monogram"
     )
     Box(
@@ -177,7 +178,7 @@ fun MarcusMonogram(size: Int = 42, onTap: (() -> Unit)? = null) {
             .size(size.dp)
             .clip(RoundedCornerShape((size * 0.30f).dp))
             .background(background)
-            .border(1.dp, HudColors.ChampagneDim, RoundedCornerShape((size * 0.30f).dp))
+            .border(1.dp, MarcusColors.current.accentDim, RoundedCornerShape((size * 0.30f).dp))
             .then(if (onTap != null) Modifier.tactileClickable(onClick = onTap) else Modifier)
             .semantics { contentDescription = if (onTap != null) "Speak to Marcus" else "Marcus" },
         contentAlignment = Alignment.Center
@@ -186,7 +187,7 @@ fun MarcusMonogram(size: Int = 42, onTap: (() -> Unit)? = null) {
             "M",
             fontFamily = MarcusFonts.Editorial,
             fontSize = (size * 0.58f).sp,
-            color = HudColors.SoftBrass
+            color = MarcusColors.current.accentSoft
         )
     }
 }
@@ -202,14 +203,14 @@ fun HudPermRow(label: String, granted: Boolean, onGrant: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            Box(modifier = Modifier.size(7.dp).background(if (granted) HudColors.Sage else HudColors.Amber, CircleShape))
+            Box(modifier = Modifier.size(7.dp).background(if (granted) MarcusColors.current.success else MarcusColors.current.warning, CircleShape))
             Column(modifier = Modifier.weight(1f)) {
-                Text(label, color = HudColors.Ivory, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(label, color = MarcusColors.current.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Text(
                     if (granted) "Granted · tap to review" else "Not granted · tap to open settings",
                     fontFamily = MarcusFonts.Mono,
                     fontSize = 9.sp,
-                    color = if (granted) HudColors.Sage else HudColors.Amber
+                    color = if (granted) MarcusColors.current.success else MarcusColors.current.warning
                 )
             }
         }
@@ -218,30 +219,30 @@ fun HudPermRow(label: String, granted: Boolean, onGrant: () -> Unit) {
             fontFamily = MarcusFonts.Mono,
             fontSize = 9.sp,
             letterSpacing = 0.8.sp,
-            color = HudColors.Champagne,
+            color = MarcusColors.current.accent,
             modifier = Modifier.padding(start = 8.dp)
         )
     }
-    HorizontalDivider(color = HudColors.Hairline)
+    HorizontalDivider(color = MarcusColors.current.outline)
 }
 
 @Composable
 fun LedgerSectionLabel(title: String, detail: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title, fontFamily = MarcusFonts.Mono, fontSize = 10.sp, letterSpacing = 1.2.sp, color = HudColors.Champagne)
-        if (detail != null) Text(detail, fontSize = 12.sp, color = HudColors.Ash, lineHeight = 17.sp)
+        Text(title, fontFamily = MarcusFonts.Mono, fontSize = 10.sp, letterSpacing = 1.2.sp, color = MarcusColors.current.accent)
+        if (detail != null) Text(detail, fontSize = 12.sp, color = MarcusColors.current.secondaryText, lineHeight = 17.sp)
     }
 }
 
 @Composable
 fun MarcusFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = HudColors.Champagne,
-    unfocusedBorderColor = HudColors.Hairline,
-    focusedTextColor = HudColors.Ivory,
-    unfocusedTextColor = HudColors.Ivory,
-    focusedLabelColor = HudColors.Champagne,
-    unfocusedLabelColor = HudColors.Ash,
-    cursorColor = HudColors.Champagne,
-    focusedContainerColor = HudColors.Recessed,
-    unfocusedContainerColor = HudColors.Recessed
+    focusedBorderColor = MarcusColors.current.accent,
+    unfocusedBorderColor = MarcusColors.current.outline,
+    focusedTextColor = MarcusColors.current.text,
+    unfocusedTextColor = MarcusColors.current.text,
+    focusedLabelColor = MarcusColors.current.accent,
+    unfocusedLabelColor = MarcusColors.current.secondaryText,
+    cursorColor = MarcusColors.current.accent,
+    focusedContainerColor = MarcusColors.current.surfaceVariant,
+    unfocusedContainerColor = MarcusColors.current.surfaceVariant
 )

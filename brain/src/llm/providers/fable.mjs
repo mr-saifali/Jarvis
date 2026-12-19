@@ -1,19 +1,35 @@
 // MARCUS — Fable Provider
 // TODO: Fable kaunsa model hai? Ye placeholder hai — user ko clarify karna hoga
 // Abhi OpenAI-compatible endpoint assume kar raha hai
+import { guardedFetch } from '../spending-guard.mjs';
+
 const PROVIDER = 'fable';
 
 export class FableProvider {
-  constructor({ apiKey, model = 'fable-1', baseUrl }) {
+  constructor({ apiKey, model, baseUrl, spendingGuard = null, env = process.env }) {
     if (!apiKey) throw new Error('Fable API key required');
+    if (!model) throw new Error('Fable explicit model required');
     if (!baseUrl) throw new Error('Fable base URL required (clarify provider endpoint)');
     this.apiKey = apiKey;
     this.model = model;
     this.baseUrl = baseUrl;
     this.provider = PROVIDER;
+    this.spendingGuard = spendingGuard;
+    this.env = env;
   }
 
   get name() { return PROVIDER; }
+
+  _fetch(url, options, task = 'general') {
+    return guardedFetch(url, options, {
+      provider: PROVIDER,
+      model: this.model,
+      baseUrl: this.baseUrl,
+      task,
+      spendingGuard: this.spendingGuard,
+      env: this.env
+    });
+  }
 
   async chat(messages, options = {}) {
     const {
@@ -41,7 +57,7 @@ export class FableProvider {
       }));
     }
 
-    const res = await fetch(this.baseUrl, {
+    const res = await this._fetch(this.baseUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -49,7 +65,7 @@ export class FableProvider {
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(60000)
-    });
+    }, options.taskType || 'general');
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -81,7 +97,7 @@ export class FableProvider {
       stream: true
     };
 
-    const res = await fetch(this.baseUrl, {
+    const res = await this._fetch(this.baseUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -89,7 +105,7 @@ export class FableProvider {
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(120000)
-    });
+    }, options.taskType || 'general');
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');

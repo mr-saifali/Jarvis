@@ -281,20 +281,24 @@ test("Operator and device boundaries; concurrent polls and retried acknowledgeme
   const state = await call("/api/state", {authorization:"Bearer test-operator"});
   assert.equal("pairing_token" in state.data.settings, false);
   await store.createCommand({id:"foreign", device_id:"other", status:"executing"});
-  const ack = commandId => call("/api/commands/ack", device, {
+  const doneReceipt = [{type:"set_dnd", status:"done", receiptSource:"android"}];
+  const ack = (commandId, actions = []) => call("/api/commands/ack", device, {
     commandId,
     status:"completed",
     resultMessage:"Android test acknowledgement; no external effect was independently verified.",
-    actions:[]
+    actions
   });
   assert.equal((await ack("foreign")).status, 401);
-  await store.createCommand({id:"owned", device_id:"pixel-real", status:"queued"});
-  assert.equal((await ack("owned")).status, 409);
+  await store.createCommand({
+    id:"owned", device_id:"pixel-real", status:"queued",
+    actions:[{type:"set_dnd", status:"queued"}]
+  });
+  assert.equal((await ack("owned", doneReceipt)).status, 409);
   const poll = () => call("/api/commands/poll?deviceId=pixel-real", device);
   const results = await Promise.all([poll(), poll()]);
   assert.deepEqual(results.flatMap(x => x.data.commands.map(c => c.id)), ["owned"]);
-  assert.equal((await ack("owned")).status, 200);
-  assert.equal((await ack("owned")).status, 200);
+  assert.equal((await ack("owned", doneReceipt)).status, 200);
+  assert.equal((await ack("owned", doneReceipt)).status, 200);
   assert.deepEqual((await poll()).data.commands, []);
 });
 
@@ -303,7 +307,10 @@ test("Completed acknowledgements cannot contradict Android action receipts", asy
   t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
   const store = new LocalJsonStore(path.join(dir, "db"));
   const handler = createApiHandler(() => store);
-  await store.createCommand({id:"receipt-command", device_id:"pixel-real", status:"executing", actions:[]});
+  await store.createCommand({
+    id:"receipt-command", device_id:"pixel-real", status:"executing",
+    actions:[{type:"set_dnd", status:"executing"}]
+  });
   const call = (status, receiptSource = "android") => invokeHandler(handler, {
     method:"POST",
     url:"/api/commands/ack",
@@ -328,10 +335,37 @@ test("Completed acknowledgements cannot contradict Android action receipts", asy
   await store.createCommand({id:"empty-receipt", device_id:"pixel-real", status:"executing", actions:[]});
   const missingDetail = await invokeHandler(handler, {
     method:"POST", url:"/api/commands/ack", headers:{"x-jarvis-token":"test-device"},
-    body:{commandId:"empty-receipt", status:"completed", actions:[]}
+    body:{
+      commandId:"empty-receipt", status:"completed",
+      resultMessage:"Android reported completion without action receipts.",
+      actions:[]
+    }
   });
   assert.equal(missingDetail.status, 400);
   assert.equal((await store.getCommand("empty-receipt")).status, "executing");
+
+  await store.createCommand({
+    id:"partial-receipt", device_id:"pixel-real", status:"executing",
+    actions:[{type:"set_dnd"}, {type:"set_brightness"}]
+  });
+  const partial = await invokeHandler(handler, {
+    method:"POST", url:"/api/commands/ack", headers:{"x-jarvis-token":"test-device"},
+    body:{
+      commandId:"partial-receipt", status:"completed",
+      resultMessage:"Android reported only one of two receipts.",
+      actions:[{type:"set_dnd", status:"done", receiptSource:"android"}]
+    }
+  });
+  assert.equal(partial.status, 400);
+  assert.equal((await store.getCommand("partial-receipt")).status, "executing");
+});
+
+test("Deletion actions stay on the explicit sensitive-action approval path", async () => {
+  const {isSensitiveAction, planHasSensitiveActions} = await import("../src/planner.mjs");
+  for (const type of ["delete_memory", "delete_file", "delete_vault_entry"]) {
+    assert.equal(isSensitiveAction({type}), true);
+  }
+  assert.equal(planHasSensitiveActions([{type:"set_dnd"}, {type:"delete_memory"}]), true);
 });
 
 test("Concurrent ticks claim one overdue occurrence and sensitive automations await approval", async t => {

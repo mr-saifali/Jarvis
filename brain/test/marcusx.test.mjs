@@ -13,6 +13,10 @@ import { evaluateRules } from "../src/engine.mjs";
 import { stripWakeWord } from "../src/marcus-request.mjs";
 import { ABILITY_CATALOG, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
 import { handlePersonaRequest, sanitizeOperatorProfile } from "../src/persona/marcus-persona.mjs";
+import { enableRemoteRequestsForTests } from "./remote-test-helper.mjs";
+
+const restoreRemoteRequests = enableRemoteRequestsForTests();
+test.after(restoreRemoteRequests);
 
 process.env.JARVIS_OPERATOR_TOKEN = "test-operator";
 process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({ "pixel-real": "test-device", "pixel-other": "other-device" });
@@ -79,6 +83,7 @@ test("/api/models reports masked providers and budget status", async t => {
   const original = process.env.ANTHROPIC_API_KEY;
   try {
     process.env.ANTHROPIC_API_KEY = "sk-ant-test-1234";
+    process.env.JARVIS_LLM_SMART_MODEL = "anthropic:claude-test";
     const res = await invokeHandler(handler, { url: "/api/models" });
     assert.equal(res.status, 200);
     assert.equal(res.data.config.enabled, true);

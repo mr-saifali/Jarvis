@@ -1,11 +1,13 @@
 // MARCUS — Multi-Model Provider Router
-// Smart model selection based on task complexity, latency, cost, availability
-// Fallback chain: primary → secondary → tertiary
+// Explicit model selection based on task complexity and configured routes.
+// No automatic provider fallback or retry: fallback needs an explicit grant,
+// and every network attempt is independently authorized by the spending guard.
 import { AnthropicProvider } from './providers/anthropic.mjs';
 import { OpenAIProvider } from './providers/openai.mjs';
 import { OpenRouterProvider } from './providers/openrouter.mjs';
 import { GeminiProvider } from './providers/gemini.mjs';
 import { FableProvider } from './providers/fable.mjs';
+import { sanitizedBaseUrl } from './models.mjs';
 
 // Task type → recommended model tier
 const TASK_TIERS = {
@@ -41,11 +43,14 @@ const CAPABILITY_TIERS = {
 };
 
 export class ProviderRouter {
-  constructor(config = {}) {
+  constructor(config = {}, { env = process.env, spendingGuard = null } = {}) {
     this.providers = new Map();
     this.config = config;
+    this.env = env;
+    this.spendingGuard = spendingGuard;
     this.circuitBreakers = new Map(); // provider → { failures, lastFailure, open }
-    this.budgetTracker = { dailyTokens: 0, dailyLimit: config.dailyTokenLimit || 1000000 };
+    // Legacy display only; spending-guard.mjs is the enforced ledger.
+    this.budgetTracker = { dailyTokens: 0, dailyLimit: config.dailyTokenLimit ?? 0 };
     this._initialized = false;
   }
 
@@ -55,48 +60,56 @@ export class ProviderRouter {
   init() {
     if (this._initialized) return;
     const cfg = this.config;
+    const guarded = { spendingGuard: this.spendingGuard, env: this.env };
 
     // Anthropic (Claude Opus)
-    if (cfg.anthropic?.apiKey) {
+    if (cfg.anthropic?.apiKey && cfg.anthropic?.model) {
       this.providers.set('anthropic', new AnthropicProvider({
         apiKey: cfg.anthropic.apiKey,
-        model: cfg.anthropic.model || 'claude-opus-4-20250514',
-        baseUrl: cfg.anthropic.baseUrl
+        model: cfg.anthropic.model,
+        baseUrl: cfg.anthropic.baseUrl,
+        ...guarded
       }));
     }
 
     // OpenAI (GPT-6 Astra)
-    if (cfg.openai?.apiKey) {
+    if (cfg.openai?.apiKey && cfg.openai?.model) {
       this.providers.set('openai', new OpenAIProvider({
         apiKey: cfg.openai.apiKey,
-        model: cfg.openai.model || 'gpt-4o',
-        baseUrl: cfg.openai.baseUrl
+        model: cfg.openai.model,
+        baseUrl: cfg.openai.baseUrl,
+        embeddingModel: cfg.openai.embeddingModel,
+        ...guarded
       }));
     }
 
     // OpenRouter (Fallback)
-    if (cfg.openrouter?.apiKey) {
+    if (cfg.openrouter?.apiKey && cfg.openrouter?.model) {
       this.providers.set('openrouter', new OpenRouterProvider({
         apiKey: cfg.openrouter.apiKey,
-        model: cfg.openrouter.model || 'anthropic/claude-sonnet-4'
+        model: cfg.openrouter.model,
+        baseUrl: cfg.openrouter.baseUrl,
+        ...guarded
       }));
     }
 
     // Gemini (Speed/Fallback)
-    if (cfg.gemini?.apiKey) {
+    if (cfg.gemini?.apiKey && cfg.gemini?.model) {
       this.providers.set('gemini', new GeminiProvider({
         apiKey: cfg.gemini.apiKey,
-        model: cfg.gemini.model || 'gemini-2.5-flash',
-        baseUrl: cfg.gemini.baseUrl
+        model: cfg.gemini.model,
+        baseUrl: cfg.gemini.baseUrl,
+        ...guarded
       }));
     }
 
     // Fable (TODO: clarify)
-    if (cfg.fable?.apiKey) {
+    if (cfg.fable?.apiKey && cfg.fable?.model) {
       this.providers.set('fable', new FableProvider({
         apiKey: cfg.fable.apiKey,
-        model: cfg.fable.model || 'fable-1',
-        baseUrl: cfg.fable.baseUrl
+        model: cfg.fable.model,
+        baseUrl: cfg.fable.baseUrl,
+        ...guarded
       }));
     }
 
@@ -130,46 +143,69 @@ export class ProviderRouter {
 
     const tier = TASK_TIERS[taskType] || TASK_TIERS.default;
     const available = this.getAvailableProviders();
+    const unavailable = (reason) => {
+      const error = new Error(`${reason}; automatic provider fallback is disabled.`);
+      error.code = 'NO_ELIGIBLE_PROVIDER';
+      return error;
+    };
 
     if (available.length === 0) {
-      throw new Error('No LLM providers configured. Set API keys in Settings.');
+      throw unavailable('No LLM providers configured');
     }
 
-    // User preference override
-    if (options.preferProvider && available.includes(options.preferProvider)) {
-      const provider = this.providers.get(options.preferProvider);
-      if (!this._isCircuitOpen(options.preferProvider)) {
-        return { provider, name: options.preferProvider, reason: 'user_preferred' };
+    // An explicit preference is a hard requirement, never a hint that can
+    // silently move the request to a different paid provider.
+    if (options.preferProvider) {
+      if (!available.includes(options.preferProvider)) {
+        throw unavailable(`Preferred provider ${options.preferProvider} is not configured`);
       }
+      if (this._isCircuitOpen(options.preferProvider)) {
+        throw unavailable(`Preferred provider ${options.preferProvider} is circuit-open`);
+      }
+      return {
+        provider: this.providers.get(options.preferProvider),
+        name: options.preferProvider,
+        reason: 'user_preferred'
+      };
     }
 
-    // Try preferred tier
+    // An operator default is a hard route, not a hint. In particular, do not
+    // move to a task's preferred provider when that default is unavailable or
+    // circuit-open; that would be an implicit paid fallback.
+    if (this.config.defaultProvider) {
+      const name = this.config.defaultProvider;
+      if (!available.includes(name)) throw unavailable(`Default provider ${name} is not configured`);
+      if (this._isCircuitOpen(name)) throw unavailable(`Default provider ${name} is circuit-open`);
+      return { provider: this.providers.get(name), name, reason: 'explicit_default' };
+    }
+
+    // A single explicitly configured provider is a configuration default, not
+    // an any_available fallback.
+    if (available.length === 1) {
+      const name = available[0];
+      if (this._isCircuitOpen(name)) throw unavailable(`Sole provider ${name} is circuit-open`);
+      return { provider: this.providers.get(name), name, reason: 'sole_explicit_provider' };
+    }
+
+    // With several explicitly configured models, the task's preferred route
+    // is only a primary route. Its fallback still requires an explicit grant.
     if (available.includes(tier.preferred) && !this._isCircuitOpen(tier.preferred)) {
       const provider = this.providers.get(tier.preferred);
       return { provider, name: tier.preferred, reason: `tier_${taskType}` };
     }
 
-    // Try fallback tier
-    if (available.includes(tier.fallback) && !this._isCircuitOpen(tier.fallback)) {
+    // Fallback requires an explicit caller grant. It is never inferred from
+    // availability, and the spending guard still authorizes the actual call.
+    if (options.allowFallback === true && available.includes(tier.fallback) && !this._isCircuitOpen(tier.fallback)) {
       const provider = this.providers.get(tier.fallback);
-      return { provider, name: tier.fallback, reason: `fallback_${taskType}` };
+      return { provider, name: tier.fallback, reason: `explicit_fallback_${taskType}` };
     }
 
-    // Any available provider (circuit closed)
-    for (const name of available) {
-      if (!this._isCircuitOpen(name)) {
-        const provider = this.providers.get(name);
-        return { provider, name, reason: 'any_available' };
-      }
-    }
-
-    // All circuits open — try anyway (half-open)
-    const first = available[0];
-    return { provider: this.providers.get(first), name: first, reason: 'circuit_reset' };
+    throw unavailable(`No eligible provider for task ${taskType}`);
   }
 
   /**
-   * Route a chat request with automatic fallback
+   * Route one chat request without automatic fallback or retry
    * @param {Array} messages
    * @param {Object} options - { taskType, temperature, maxTokens, tools, stream, preferProvider }
    * @returns {Promise<{content, model, usage, provider}>}
@@ -178,74 +214,35 @@ export class ProviderRouter {
     const {
       taskType = 'general',
       preferProvider = null,
+      allowFallback = false,
       ...chatOptions
     } = options;
-
-    const maxRetries = 2;
-    let lastError = null;
-
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      let selection;
-      try {
-        selection = this.selectProvider(taskType, {
-          preferProvider: attempt === 0 ? preferProvider : null
-        });
-      } catch (err) {
-        lastError = err;
-        break;
-      }
-
-      const { provider, name } = selection;
-
-      try {
-        // Budget check
-        if (this.budgetTracker.dailyLimit &&
-            this.budgetTracker.dailyTokens > this.budgetTracker.dailyLimit) {
-          throw new Error('Daily token budget exceeded');
-        }
-
-        const result = await provider.chat(messages, chatOptions);
-
-        // Track usage
-        if (result.usage?.total_tokens) {
-          this.budgetTracker.dailyTokens += result.usage.total_tokens;
-        }
-
-        // Reset circuit breaker on success
-        this._resetCircuit(name);
-
-        return { ...result, routedFrom: name };
-
-      } catch (err) {
-        lastError = err;
-        this._recordFailure(name);
-
-        // Don't retry on auth errors or budget
-        if (err.message.includes('API key') ||
-            err.message.includes('budget') ||
-            err.message.includes('quota')) {
-          break;
-        }
-
-        // Log and continue to next provider
-        console.warn(`[Router] Provider ${name} failed (attempt ${attempt + 1}): ${err.message}`);
-      }
+    const selection = this.selectProvider(taskType, { preferProvider, allowFallback });
+    const { provider, name } = selection;
+    try {
+      // No automatic retry: every attempt can consume quota. The guarded
+      // adapter enforces the request/token/USD reservation before fetch.
+      const result = await provider.chat(messages, { ...chatOptions, taskType });
+      if (result.usage?.total_tokens) this.budgetTracker.dailyTokens += result.usage.total_tokens;
+      this._resetCircuit(name);
+      return { ...result, routedFrom: name };
+    } catch (err) {
+      this._recordFailure(name);
+      throw err;
     }
-
-    throw lastError || new Error('All providers failed');
   }
 
   /**
-   * Route streaming chat with automatic fallback
+   * Route one streaming chat request without automatic fallback
    */
   async *chatStream(messages, options = {}) {
-    const { taskType = 'general', preferProvider = null, ...chatOptions } = options;
+    const { taskType = 'general', preferProvider = null, allowFallback = false, ...chatOptions } = options;
 
-    const selection = this.selectProvider(taskType, { preferProvider });
+    const selection = this.selectProvider(taskType, { preferProvider, allowFallback });
     const { provider, name } = selection;
 
     try {
-      yield* provider.chatStream(messages, chatOptions);
+      yield* provider.chatStream(messages, { ...chatOptions, taskType });
       this._resetCircuit(name);
     } catch (err) {
       this._recordFailure(name);
@@ -254,50 +251,21 @@ export class ProviderRouter {
   }
 
   /**
-   * Route tool use with automatic fallback
+   * Route one tool-use request without automatic fallback or retry
    */
   async toolUse(messages, tools, options = {}) {
-    const { taskType = 'general', preferProvider = null, ...chatOptions } = options;
-
-    const maxRetries = 2;
-    let lastError = null;
-
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      let selection;
-      try {
-        selection = this.selectProvider(taskType, {
-          preferProvider: attempt === 0 ? preferProvider : null
-        });
-      } catch (err) {
-        lastError = err;
-        break;
-      }
-
-      const { provider, name } = selection;
-
-      try {
-        const result = await provider.toolUse(messages, tools, chatOptions);
-
-        if (result.usage?.total_tokens) {
-          this.budgetTracker.dailyTokens += result.usage.total_tokens;
-        }
-
-        this._resetCircuit(name);
-        return { ...result, routedFrom: name };
-
-      } catch (err) {
-        lastError = err;
-        this._recordFailure(name);
-
-        if (err.message.includes('API key') || err.message.includes('budget')) {
-          break;
-        }
-
-        console.warn(`[Router] Tool use failed on ${name} (attempt ${attempt + 1}): ${err.message}`);
-      }
+    const { taskType = 'general', preferProvider = null, allowFallback = false, ...chatOptions } = options;
+    const selection = this.selectProvider(taskType, { preferProvider, allowFallback });
+    const { provider, name } = selection;
+    try {
+      const result = await provider.toolUse(messages, tools, { ...chatOptions, taskType });
+      if (result.usage?.total_tokens) this.budgetTracker.dailyTokens += result.usage.total_tokens;
+      this._resetCircuit(name);
+      return { ...result, routedFrom: name };
+    } catch (err) {
+      this._recordFailure(name);
+      throw err;
     }
-
-    throw lastError || new Error('All providers failed for tool use');
   }
 
   /**
@@ -305,22 +273,14 @@ export class ProviderRouter {
    */
   async embed(text, options = {}) {
     const { preferProvider = 'openai' } = options;
-
-    if (this.providers.has(preferProvider)) {
-      const provider = this.providers.get(preferProvider);
-      if (provider.embed) {
-        return provider.embed(text);
-      }
+    if (!this._initialized) this.init();
+    const provider = this.providers.get(preferProvider);
+    if (!provider?.embed) {
+      const error = new Error(`No embedding provider available for ${preferProvider}; automatic fallback is disabled.`);
+      error.code = 'NO_ELIGIBLE_PROVIDER';
+      throw error;
     }
-
-    // Fallback: try any provider with embed support
-    for (const [name, provider] of this.providers) {
-      if (provider.embed) {
-        return provider.embed(text);
-      }
-    }
-
-    throw new Error('No embedding provider available');
+    return provider.embed(text, { taskType: 'embedding' });
   }
 
   /**
@@ -367,16 +327,27 @@ export class ProviderRouter {
       providers: this.getAvailableProviders(),
       circuits: Object.fromEntries(this.circuitBreakers),
       budget: {
+        enforced: false,
+        note: "Legacy process-local display only; use spending status for enforcement",
         dailyTokens: this.budgetTracker.dailyTokens,
         dailyLimit: this.budgetTracker.dailyLimit,
         remaining: Math.max(0, this.budgetTracker.dailyLimit - this.budgetTracker.dailyTokens)
       },
-      config: this.config
+      config: {
+        explicitModelsOnly: true,
+        automaticFallback: false,
+        automaticRetries: false,
+        providers: Object.fromEntries(Object.entries(this.config).filter(([, value]) => value && typeof value === "object").map(([name, value]) => [name, {
+          model: value.model || null,
+          baseUrl: value.baseUrl ? sanitizedBaseUrl(value.baseUrl) : null
+        }]))
+      }
     };
   }
 
   /**
-   * Reset daily budget (call at midnight)
+   * Reset only the legacy display counter. This never resets the persistent
+   * spending ledger or emergency stop.
    */
   resetDailyBudget() {
     this.budgetTracker.dailyTokens = 0;
@@ -389,31 +360,35 @@ export class ProviderRouter {
     const config = {
       anthropic: {
         apiKey: env.ANTHROPIC_API_KEY,
-        model: env.ANTHROPIC_MODEL || 'claude-opus-4-20250514'
+        model: env.ANTHROPIC_MODEL,
+        baseUrl: env.ANTHROPIC_BASE_URL
       },
       openai: {
         apiKey: env.OPENAI_API_KEY,
-        model: env.OPENAI_MODEL || 'gpt-4o',
-        baseUrl: env.OPENAI_BASE_URL
+        model: env.OPENAI_MODEL,
+        baseUrl: env.OPENAI_BASE_URL,
+        embeddingModel: env.OPENAI_EMBEDDING_MODEL
       },
       openrouter: {
         apiKey: env.OPENROUTER_API_KEY,
-        model: env.OPENROUTER_MODEL || 'anthropic/claude-sonnet-4'
+        model: env.OPENROUTER_MODEL,
+        baseUrl: env.OPENROUTER_BASE_URL
       },
       gemini: {
         apiKey: env.GEMINI_API_KEY || env.GOOGLE_API_KEY,
-        model: env.GEMINI_FLASH_MODEL || env.GEMINI_MODEL || 'gemini-2.5-flash',
+        model: env.GEMINI_FLASH_MODEL || env.GEMINI_MODEL,
         baseUrl: env.GOOGLE_BASE_URL
       },
       fable: {
         apiKey: env.FABLE_API_KEY,
-        model: env.FABLE_MODEL || 'fable-1',
+        model: env.FABLE_MODEL,
         baseUrl: env.FABLE_BASE_URL
       },
-      dailyTokenLimit: env.JARVIS_DAILY_TOKEN_LIMIT ? parseInt(env.JARVIS_DAILY_TOKEN_LIMIT, 10) : 1000000
+      dailyTokenLimit: env.JARVIS_DAILY_TOKEN_LIMIT ? parseInt(env.JARVIS_DAILY_TOKEN_LIMIT, 10) : 0,
+      defaultProvider: env.JARVIS_DEFAULT_LLM_PROVIDER || null
     };
 
-    return new ProviderRouter(config);
+    return new ProviderRouter(config, { env });
   }
 }
 
@@ -422,7 +397,12 @@ let routerInstance = null;
 
 export function getRouter(config = null) {
   if (!routerInstance) {
-    routerInstance = config ? new ProviderRouter(config) : ProviderRouter.fromEnv();
+    if (config) {
+      const { env = process.env, spendingGuard = null, ...routerConfig } = config;
+      routerInstance = new ProviderRouter(routerConfig, { env, spendingGuard });
+    } else {
+      routerInstance = ProviderRouter.fromEnv();
+    }
   }
   return routerInstance;
 }

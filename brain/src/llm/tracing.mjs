@@ -3,8 +3,8 @@
  * Har model call record hota hai; store.addTrace available ho to persist, warna memory me.
  */
 import crypto from "node:crypto";
-import { computeCostUsd } from "./models.mjs";
 import { ModelUnavailable } from "./models.mjs";
+import { estimatedCostUsd } from "./spending-guard.mjs";
 
 export function promptHash(text) {
   return crypto.createHash("sha256").update(String(text || "")).digest("hex").slice(0, 16);
@@ -33,7 +33,8 @@ export async function traceCall({
     input_tokens: Number(usage.input || 0),
     output_tokens: Number(usage.output || 0),
     cache_read_tokens: Number(usage.cacheRead || 0),
-    cost_usd: Number(computeCostUsd(model, usage).toFixed(6)),
+    cost_usd: Number(estimatedCostUsd(model, usage).toFixed(6)),
+    cost_estimate: "conservative_local_not_provider_invoice",
     latency_ms: Math.round(latencyMs),
     prompt_hash: hash,
     tool_calls: Array.isArray(toolCalls) ? toolCalls.slice(0, 20) : [],
@@ -76,13 +77,20 @@ export async function budgetStatus(store, cfg, now = new Date()) {
   ]);
   const dailyLimit = Number(cfg?.budget?.dailyUsd ?? 0);
   const monthlyLimit = Number(cfg?.budget?.monthlyUsd ?? 0);
+  const configured = dailyLimit > 0 || monthlyLimit > 0;
+  const hardStop = cfg?.budget?.hardStop !== false;
   const over = (dailyLimit > 0 && daily >= dailyLimit) || (monthlyLimit > 0 && monthly >= monthlyLimit);
   return {
-    ok: !(cfg?.budget?.hardStop !== false && over),
+    // Zero is "not configured", not an unlimited/healthy budget. The newer
+    // spending guard remains the authoritative pre-fetch enforcement layer.
+    ok: hardStop ? configured && !over : !over,
+    configured,
+    hardStop,
     spentDaily: Number(daily.toFixed(4)),
     spentMonthly: Number(monthly.toFixed(4)),
     dailyLimit,
-    monthlyLimit
+    monthlyLimit,
+    source: "local_trace_estimates_not_provider_balance"
   };
 }
 

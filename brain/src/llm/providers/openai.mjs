@@ -1,18 +1,35 @@
 // MARCUS — OpenAI Provider (GPT-6 Astra / GPT-4o / o1 / etc.)
 // Fast tasks, vision, screen understanding, TTS, embeddings
+import { guardedFetch } from '../spending-guard.mjs';
+
 const PROVIDER = 'openai';
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1/chat/completions';
 
 export class OpenAIProvider {
-  constructor({ apiKey, model = 'gpt-4o', baseUrl = DEFAULT_BASE_URL }) {
+  constructor({ apiKey, model, baseUrl = DEFAULT_BASE_URL, embeddingModel = null, spendingGuard = null, env = process.env }) {
     if (!apiKey) throw new Error('OpenAI API key required');
+    if (!model) throw new Error('OpenAI explicit model required');
     this.apiKey = apiKey;
     this.model = model;
     this.baseUrl = baseUrl;
+    this.embeddingModel = embeddingModel;
     this.provider = PROVIDER;
+    this.spendingGuard = spendingGuard;
+    this.env = env;
   }
 
   get name() { return PROVIDER; }
+
+  _fetch(url, options, task = 'general') {
+    return guardedFetch(url, options, {
+      provider: PROVIDER,
+      model: this.model,
+      baseUrl: this.baseUrl,
+      task,
+      spendingGuard: this.spendingGuard,
+      env: this.env
+    });
+  }
 
   /**
    * Unified chat interface
@@ -45,7 +62,7 @@ export class OpenAIProvider {
       }));
     }
 
-    const res = await fetch(this.baseUrl, {
+    const res = await this._fetch(this.baseUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -53,7 +70,7 @@ export class OpenAIProvider {
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(60000)
-    });
+    }, options.taskType || 'general');
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -99,7 +116,7 @@ export class OpenAIProvider {
       }));
     }
 
-    const res = await fetch(this.baseUrl, {
+    const res = await this._fetch(this.baseUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -107,7 +124,7 @@ export class OpenAIProvider {
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(120000)
-    });
+    }, options.taskType || 'general');
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -157,8 +174,14 @@ export class OpenAIProvider {
   /**
    * Embeddings — for memory/retrieval
    */
-  async embed(text, model = 'text-embedding-3-small') {
-    const res = await fetch('https://api.openai.com/v1/embeddings', {
+  async embed(text, options = {}) {
+    const model = (typeof options === 'string' ? options : options.model) || this.embeddingModel;
+    if (!model) throw new Error('OpenAI explicit embedding model required');
+    const base = this.baseUrl.replace(/\/+$/, '');
+    const embeddingUrl = base.endsWith('/embeddings')
+      ? base
+      : `${base.replace(/\/chat\/completions$/, '')}/embeddings`;
+    const res = await guardedFetch(embeddingUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -166,6 +189,13 @@ export class OpenAIProvider {
       },
       body: JSON.stringify({ input: text, model }),
       signal: AbortSignal.timeout(30000)
+    }, {
+      provider: PROVIDER,
+      model,
+      baseUrl: this.baseUrl,
+      task: 'embedding',
+      spendingGuard: this.spendingGuard,
+      env: this.env
     });
 
     if (!res.ok) {

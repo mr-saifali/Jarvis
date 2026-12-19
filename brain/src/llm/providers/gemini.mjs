@@ -1,11 +1,14 @@
 // MARCUS — Google Gemini Provider (Flash / Pro)
 // Speed tasks, fallback, already integrated for workflows
+import { guardedFetch } from '../spending-guard.mjs';
+
 const PROVIDER = 'gemini';
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 export class GeminiProvider {
-  constructor({ apiKey, model = 'gemini-2.5-flash', baseUrl = DEFAULT_BASE_URL }) {
+  constructor({ apiKey, model, baseUrl = DEFAULT_BASE_URL, spendingGuard = null, env = process.env }) {
     if (!apiKey) throw new Error('Gemini API key required');
+    if (!model) throw new Error('Gemini explicit model required');
     this.apiKey = apiKey;
     this.model = model;
     const normalizedBaseUrl = String(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
@@ -13,9 +16,22 @@ export class GeminiProvider {
       ? normalizedBaseUrl
       : `${normalizedBaseUrl}/models`;
     this.provider = PROVIDER;
+    this.spendingGuard = spendingGuard;
+    this.env = env;
   }
 
   get name() { return PROVIDER; }
+
+  _fetch(url, options, task = 'general') {
+    return guardedFetch(url, options, {
+      provider: PROVIDER,
+      model: this.model,
+      baseUrl: this.baseUrl,
+      task,
+      spendingGuard: this.spendingGuard,
+      env: this.env
+    });
+  }
 
   /**
    * Unified chat interface — Gemini format
@@ -65,7 +81,7 @@ export class GeminiProvider {
     }
 
     const url = `${this.baseUrl}/${this.model}:generateContent`;
-    const res = await fetch(url, {
+    const res = await this._fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -73,7 +89,7 @@ export class GeminiProvider {
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(60000)
-    });
+    }, options.taskType || 'general');
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -117,7 +133,7 @@ export class GeminiProvider {
     }
 
     const url = `${this.baseUrl}/${this.model}:streamGenerateContent?alt=sse`;
-    const res = await fetch(url, {
+    const res = await this._fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -125,7 +141,7 @@ export class GeminiProvider {
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(120000)
-    });
+    }, options.taskType || 'general');
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -194,7 +210,7 @@ export class GeminiProvider {
 
     if (systemMsg) body.systemInstruction = { parts: [{ text: systemMsg.content }] };
 
-    const res = await fetch(url, {
+    const res = await this._fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -202,7 +218,7 @@ export class GeminiProvider {
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(60000)
-    });
+    }, options.taskType || 'general');
 
     const toolCalls = [];
     if (res.ok) {

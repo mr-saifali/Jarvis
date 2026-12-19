@@ -17,7 +17,6 @@ import { toolForModel, validateToolCall, isSensitiveTool } from "./tools.mjs";
 import { getSafetyGuard, SAFETY_LEVELS } from "./safety-guard.mjs";
 import { INSPECT_TOOLS, runInspectTool } from "./inspect.mjs";
 import { BROWSER_TOOLS, runBrowserTool } from "./browser-control.mjs";
-import { llmConfig } from "../llm/index.mjs";
 
 const MAX_ITERATIONS = 8;
 const MAX_TOOL_RESULTS = 5000; // chars per tool result
@@ -55,18 +54,17 @@ export async function executeWithToolCalling(store, {
   source = "user",
   maxIterations = MAX_ITERATIONS
 }) {
-  const config = llmConfig();
-  if (!config.enabled || !config.apiKey) {
+  const router = getRouter();
+  if (router.getAvailableProviders().length === 0) {
     return {
       success: false,
-      result: "No LLM provider configured. Add API key to use tool calling.",
+      result: "No explicit LLM provider/model configured. Add provider credential, model route, and spending budgets to use tool calling.",
       steps: [{ iteration: 0, type: "error", content: "no_providers" }],
       tokensUsed: 0,
       error: "no_providers"
     };
   }
 
-  const router = getRouter();
   const deviceTools = toolForModel();
   const inspectToolSchemas = INSPECT_TOOLS.map(t => ({
     name: t.name,

@@ -39,7 +39,7 @@ class DeviceActionExecutor(private val context: Context) {
             "send_message", "send_sms", "make_call", "reply_notification",
             "take_screenshot", "ui_tap", "ui_scroll", "lock_screen",
             "summarize_notifications", "save_to_vault", "delete_memory",
-            "delete_file", "delete_vault_entry", "run_code"
+            "delete_file", "delete_vault_entry"
         )
     }
 

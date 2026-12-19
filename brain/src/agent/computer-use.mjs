@@ -216,10 +216,11 @@ export async function computerUseAgent(store, { goal, deviceId = "auto" }) {
 async function understandScreen(screenshotBase64) {
   try {
     const config = llmConfig();
-    if (!config.enabled || !config.apiKey) return null;
+    if (!config.enabled) return null;
 
     const result = await llmJSON({
-      model: config.visionModel || "gpt-4o",
+      task: "vision",
+      route: "computer-use",
       messages: [{
         role: "user",
         content: [
@@ -230,7 +231,7 @@ async function understandScreen(screenshotBase64) {
       schema: SCREEN_SCHEMA,
       temperature: 0.1
     });
-    return result;
+    return result.data;
   } catch (err) {
     console.warn("[ComputerUse] Vision failed:", err.message);
     return null;
@@ -243,7 +244,7 @@ async function understandScreen(screenshotBase64) {
 async function decideNextAction(goal, screenState, history, iteration) {
   try {
     const config = llmConfig();
-    if (!config.enabled || !config.apiKey) return null;
+    if (!config.enabled) return null;
 
     const recentSteps = history.slice(-6).map(s =>
       `[${s.type}] ${s.content}`
@@ -283,12 +284,13 @@ Available actions:
 - go_home: go to home screen`;
 
     const result = await llmJSON({
-      model: config.model || "gpt-4o",
+      task: "plan",
+      route: "computer-use",
       messages: [{ role: "user", content: prompt }],
       temperature: 0.2
     });
 
-    return result;
+    return result.data;
   } catch (err) {
     console.warn("[ComputerUse] Decision failed:", err.message);
     return null;

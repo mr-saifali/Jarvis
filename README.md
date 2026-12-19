@@ -12,7 +12,7 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ```
 Jarvis/
-├── brain/        # Node.js 20+ API, Scheduler, Planner & private APK download app
+├── brain/        # Node.js 22.19+ API, Scheduler, Planner, sandbox & private APK download app
 ├── android/      # Native Kotlin + Jetpack Compose Android Agent App (APK project)
 ├── bridge/       # 5-minute Termux / MacroDroid bridge guide (test before building APK)
 ├── supabase/     # Postgres schema for cloud deployment
@@ -48,10 +48,24 @@ Open `http://localhost:3000` for the password-protected APK download. The web ro
    - `JARVIS_OPERATOR_TOKEN`
    - `JARVIS_DOWNLOAD_PASSWORD` (required by the private download form)
    - `JARVIS_DEVICE_TOKENS` with the exact JSON object downloaded from each phone
+   - Optional terminal provider: `JARVIS_SANDBOX_PROVIDER=docker` with dedicated-worker `JARVIS_DOCKER_ALLOW_SANDBOX=true` and server-only socket/image settings; legacy Daytona requires separate explicit review and is not a free/OSS default
+   - Optional bounded code intelligence: `JARVIS_CODE_INTELLIGENCE=true`, an absolute server-only `JARVIS_CODE_ROOT`, and an explicit `JARVIS_CODE_OWNERS` allowlist (disabled by default)
    - Optional `JARVIS_APK_URL` when the default GitHub release URL is not suitable
 3. Verify `GET /api/health` returns `{"ok":true,"service":"jarvis-brain","marcusX":true,"supabase":true,...}` and test both a wrong and the correct download password. The password is verified on the server and is never embedded in the page.
 
 The download cookie does not grant GitHub permissions. If the repository or release is private, recipients also need access to that GitHub release, or the APK URL must point to an artifact they are authorized to access.
+
+### Ephemeral and persistent terminals (Docker / legacy Daytona)
+
+Marcus chat has a **Terminal** mode for explicit, confirmed one-shot Bash commands through the selected server-side provider. Docker is the primary self-hostable candidate; legacy Daytona is separately labeled and is not a free/open-source default. One-shot guest files are temporary. Docker declares network-none, non-root, read-only and resource-limited containers, but live daemon enforcement is **not verified** in this workspace. This is not host-process execution or proof of a persistent interactive PTY.
+
+Receipts include capped stdout/stderr, exit code, duration and cleanup state; success requires exit code `0` and confirmed cleanup. Until the provider reports `configured=true`, Android keeps Terminal at **Setup required / not connected** and blocks submission. Configuration is setup state only—not a live health, isolation, internet, or cleanup test. Persistent service/worker/adapter contracts exist, but no always-on deployment, durable Supabase terminal store, or real reconnect is verified.
+
+Set `JARVIS_SANDBOX_PROVIDER=docker` and the dedicated-worker Docker variables described in [`brain/SANDBOX.md`](brain/SANDBOX.md), then redeploy only after explicit worker authorization. Never put the Docker socket, provider keys, or other secrets in the APK, chat, source, logs, or guest environment. The old host `Function`/Python `execSync` code runner and active E2B provider path have been removed. See the sandbox guide for limits, legacy Daytona warnings, and the required live-verification checklist.
+
+### Bounded code intelligence (optional, default disabled)
+
+Authenticated API clients can use literal ripgrep search, heuristic outlines, and static import-specifier extraction under `/api/code/*`. The server must explicitly configure one absolute `JARVIS_CODE_ROOT` and `JARVIS_CODE_OWNERS` allowlist; every read also requires `confirm:"READ_CODE"`. Caller-supplied owners/roots are rejected, and path, symlink, file-type, secret-file, output, and time bounds apply. This is **not** Tree-sitter/LSP/Semgrep semantic analysis or a live coding-quality benchmark. See [`docs/INTEGRATION_STATUS.md`](docs/INTEGRATION_STATUS.md) for the exact implemented subset and test evidence.
 
 ### Per-device JSON pairing (no QR)
 
@@ -125,7 +139,7 @@ For a hosted Brain, reapply `supabase/schema.sql` to add routine storage and con
 
 **System assistant gesture:** In Marcus → Settings → Assistant shortcut, choose Marcus in Android’s default assistant picker. This replaces the current default assistant until you change it back. On supported unlocked phones the configured assistant gesture (e.g. long-press Home with button navigation) opens the compact Ask Marcus panel over the current app. Type or dictate, review, then send. Gesture support varies by manufacturer and navigation settings; the Quick Settings tile remains an alternative. This entry point does not read the foreground screen, listen for a wake word, or require draw-over-apps or accessibility access.
 
-**Managed Gemini Flash (optional):** Set `GEMINI_API_KEY` as a sensitive Brain server environment variable and redeploy. This selects `gemini-2.5-flash` (override with `GEMINI_FLASH_MODEL`) instead of the configured Brain model route. Known single commands and saved routines do not need Gemini. For unfamiliar immediate requests and compound workflows, the Brain asks Flash for ordered steps, validates tools and parameters, and labels the returned plan “Gemini Flash”. Provider or validation failures do not queue a pretend notification. Remove the variable and redeploy to disable this mode. Never put a provider key in the APK or repository.
+**Managed Gemini Flash (optional, explicitly budgeted):** Set `GEMINI_API_KEY` **and** `GEMINI_FLASH_MODEL` as sensitive Brain server environment variables, then deliberately configure every `JARVIS_REMOTE_*` request/token/USD budget and `JARVIS_REMOTE_LLM_ENABLED=true`. Credentials or a model name alone do not enable a request; the default is remote-deny. Known single commands and saved routines stay deterministic and need no model. For unfamiliar immediate requests and compound workflows, the explicitly configured Flash route can propose ordered steps, which are validated before queuing and labeled “Gemini Flash”. Spending/opt-in denials propagate without queuing a fallback action or silently switching providers. Other model/validation failures may use a clearly labeled deterministic fallback; they never select an alternate paid provider. Never put a provider key in the APK or repository.
 
 **Flash multi-task workflows:** With managed Gemini enabled, combine immediate phone settings and actions using `phir`, `aur`, `then`, `and` or semicolons. Example: `DND chalu karo, phir brightness 30% karo aur Spotify kholo`. Flash proposes 2–8 ordered steps, validated before queuing as one command. Supported: DND, flashlight, brightness, volume, timer, app launch and local notification. No arbitrary scripts or generic screen clicks. The updated handset reports each step and skips remaining steps if one fails; earlier effects are not rolled back. Schedules and saved routines retain their own execution paths. Mixed unsupported requests should be sent as individual commands.
 
@@ -140,20 +154,26 @@ For a hosted Brain, reapply `supabase/schema.sql` to add routine storage and con
 ## 5. Marcus X — Model Layer, Memory, Agent, Proactive (base built)
 
 Marcus X is the model-agnostic agent layer on top of the deterministic planner. **API keys are
-env-only** (never in the APK or repo). Keys daalte hi ye active ho jaata hai; bina keys bhi
-Marcus pura kaam karta hai (deterministic planner + graceful fallback).
+env-only** (never in the APK or repo). Keys do **not** activate a model by themselves: every
+model tier needs an explicit route and every remote call needs the spending opt-in below.
+Without them, deterministic planner, local skills, memory, and validated phone controls remain
+available; no proprietary default or silent paid fallback is selected.
 
 ### Model routing
-| Kaam | Default model | Env override |
+| Kaam | Route configuration | Remote behavior |
 |---|---|---|
-| Router / extraction / classification | Claude Haiku 5.5 | `JARVIS_LLM_FAST_MODEL` |
-| Planning, chat, memory writes, briefing | Claude Opus 5.5 | `JARVIS_LLM_SMART_MODEL` |
-| Hard / long-horizon goals | Claude Fable 5.2 | `JARVIS_LLM_FRONTIER_MODEL` |
-| Vision / computer-use | GPT-6 Astra | `JARVIS_LLM_VISION_MODEL` |
-| Known commands, routines, schedules | deterministic (no model, $0) | — |
+| Router / extraction / classification | `JARVIS_LLM_FAST_MODEL` | fast token cap; no implicit provider |
+| Planning, chat, memory writes, briefing | `JARVIS_LLM_SMART_MODEL` | smart token cap; no implicit provider |
+| Hard / long-horizon goals | `JARVIS_LLM_FRONTIER_MODEL` | additionally requires `JARVIS_REMOTE_FRONTIER_ENABLED=true` |
+| Vision / computer-use | `JARVIS_LLM_VISION_MODEL` | additionally requires `JARVIS_REMOTE_VISION_ENABLED=true`; local OCR is preferred |
+| Known commands, routines, schedules | deterministic | no model request |
 
-Providers: Anthropic (`ANTHROPIC_API_KEY`), OpenAI (`OPENAI_API_KEY`, `OPENAI_BASE_URL`),
-Google (`GEMINI_API_KEY`), Meta (`META_API_KEY`). Koi bhi subset chalega.
+Set `JARVIS_LLM_MODEL=provider:model` for one explicitly chosen shared route, or set individual
+tiers. The `provider:model` form is required for shared/tier routes; a bare model name does not
+infer a provider. Provider credentials and model IDs are independent (`ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`,
+`OPENAI_API_KEY`/`OPENAI_MODEL`/`OPENAI_BASE_URL`, `GEMINI_API_KEY`/`GEMINI_FLASH_MODEL`, etc.).
+A loopback OpenAI-compatible URL is accounted as local compute; it is not evidence of free cloud
+inference. No local model weights are bundled or verified by this repository.
 
 ### Memory
 - `yaad rakho: …` / `remember …` → facts extract hote hain (model ya deterministic), dedupe ke saath.
@@ -162,8 +182,9 @@ Google (`GEMINI_API_KEY`), Meta (`META_API_KEY`). Koi bhi subset chalega.
 - `jarvis_memories`, `jarvis_profiles` tables (`supabase/schema.sql`).
 
 ### Agent (plan → act → verify)
-- Novel/compound requests Opus/Fable plan karta hai; har tool ka JSON schema + deterministic
-  validator hai (models arbitrary action nahi bhej sakte). Sensitive actions approval maangti hain.
+- Novel/compound requests use only an explicitly configured and budget-authorized route; har tool
+  ka JSON schema + deterministic validator hai (models arbitrary action nahi bhej sakte).
+  Sensitive actions approval maangti hain; budget denial never queues a pretend action.
 - `POST /api/agent` `{prompt, deviceId}`; authenticated chat API: `POST /api/chat`.
 - `JARVIS_AGENT_MODE=auto` (novel/compound) ya `prefer` (compound par bhi model).
 
@@ -173,8 +194,8 @@ Google (`GEMINI_API_KEY`), Meta (`META_API_KEY`). Koi bhi subset chalega.
 - Briefing 2.0: `GET /api/briefing?deviceId=…` (deterministic facts + model polish).
 
 ### Perception (base)
-- `POST /api/perception/describe` `{imageBase64|imageUrl, prompt}` → structured screen state + summary.
-- Android screenshot hook Phase 3 me (brain contract ready hai).
+- `POST /api/perception/describe` `{imageBase64|imageUrl, prompt}` → structured screen state + summary only after an explicit vision route, `JARVIS_REMOTE_VISION_ENABLED=true`, and spending authorization.
+- Android screenshot hook Phase 3 me (brain contract ready hai). Native ML Kit OCR/MediaProjection screen capture is **not implemented or device-verified**; do not describe this endpoint as local OCR or universal screen access.
 
 ### Skills (base)
 - `GET /api/skills`, `POST /api/skills`, `POST /api/skills/run`.
@@ -183,8 +204,25 @@ Google (`GEMINI_API_KEY`), Meta (`META_API_KEY`). Koi bhi subset chalega.
 
 ### Observability & budget
 - Har model call `jarvis_traces` me (model, tokens, cost, latency, tool calls); `GET /api/traces`.
-- `GET /api/models` masked config + budget status. Budget caps: `JARVIS_BUDGET_DAILY_USD`,
-  `JARVIS_BUDGET_MONTHLY_USD`, `JARVIS_BUDGET_HARD_STOP`. Over-budget par deterministic mode.
+  Trace cost is an estimate, not a provider invoice.
+- `GET /api/models` masked explicit routes + legacy trace budget + local spending status.
+- `GET /api/spending/status` shows request/token/USD accounting and the persistent emergency stop.
+  `POST /api/spending/emergency-stop` is operator-only; resume requires
+  `confirm:"RESUME_REMOTE_SPENDING"`.
+- Remote calls are default-deny. Explicit opt-in requires positive daily/monthly request, token,
+  and USD limits plus per-request/USD caps (`JARVIS_REMOTE_*`). Input/output, fast/smart/frontier,
+  and vision limits are enforced before fetch; unknown model prices use conservative estimates.
+- The ledger is local (`brain/data/spending-ledger.json` by default), not Supabase and not an
+  Arena balance. It coordinates processes sharing that file, but isolated serverless filesystems
+  cannot provide a global cap. Keep remote disabled unless that limitation is acceptable.
+  Loopback records are excluded from remote request/token/USD totals. Corrupt ledgers and a full
+  retention window fail closed rather than silently resetting usage.
+- Streaming responses retain their reservation until consumed, cancelled, or failed. Provider
+  usage events are recorded when present; otherwise the reserved token/cost floor remains charged.
+  This is conservative local accounting, not a provider invoice or a distributed billing cap.
+- Legacy `JARVIS_BUDGET_DAILY_USD`/`MONTHLY_USD` default to zero (unconfigured), not $20/$300.
+  Deterministic tools remain available, but a spending denial is never converted into an agent
+  action or a silent provider fallback.
 
 ### Tests
 ```bash

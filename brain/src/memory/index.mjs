@@ -3,7 +3,7 @@
  * Merged PR #13 ka MemoryEngine bhi yahan re-export hota hai.
  */
 import { makeId } from "../store.mjs";
-import { extractFacts } from "./extract.mjs";
+import { extractFacts, stripMemoryPrefix } from "./extract.mjs";
 
 const norm = (t) =>
   String(t || "")
@@ -16,8 +16,15 @@ const norm = (t) =>
  * User text se facts nikaal kar memory me daalo. Duplicate text update ho jaati hai.
  * @returns {remembered:Array, skipped:boolean}
  */
-export async function remember(store, { text, source = "user", deviceId = null, allowModel = true }) {
-  const facts = await extractFacts(text, { store, allowModel });
+export async function remember(store, { text, source = "user", deviceId = null, allowModel = true, explicit = false }) {
+  const clean = String(text || "").trim();
+  const facts = explicit
+    ? (stripMemoryPrefix(clean) ? [{
+        kind: "fact",
+        text: stripMemoryPrefix(clean).slice(0, 2000),
+        salience: 0.9
+      }] : [])
+    : await extractFacts(clean, { store, allowModel });
   if (!facts.length) return { remembered: [], skipped: true };
 
   const existing = await store.listMemories(200, deviceId);
@@ -75,9 +82,9 @@ export async function forget(store, { id = null, query = null, all = false, devi
 /**
  * Orchestrator/chat system prompt me ghusne wala context block.
  */
-export async function buildContext(store, query, { maxChars = 1200, limit = 8 } = {}) {
-  const memories = await recall(store, query, { limit });
-  const profiles = await (store.getProfiles ? store.getProfiles() : []);
+export async function buildContext(store, query, { maxChars = 1200, limit = 8, deviceId = null } = {}) {
+  const memories = await recall(store, query, { limit, deviceId });
+  const profiles = deviceId ? [] : await (store.getProfiles ? store.getProfiles() : []);
   const lines = [];
   for (const p of profiles.slice(0, 10)) {
     lines.push(`- [profile] ${p.subject || "user"}: ${p.predicate} = ${p.object}`);

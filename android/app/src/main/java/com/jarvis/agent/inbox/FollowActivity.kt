@@ -13,6 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.*
+import com.jarvis.agent.MarcusColors
+import com.jarvis.agent.MarcusTheme
+import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.worker.SnoozedReminder
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -29,7 +32,18 @@ class FollowActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val incoming = if(intent.action == Intent.ACTION_SEND && intent.type == "text/plain") intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(4000)?.toString().orEmpty() else ""
-        setContent { MaterialTheme { Surface { FollowScreen(incoming) } } }
+        setContent {
+            val config = remember { MarcusConfig(applicationContext) }
+            val themeMode by config.themeModeFlow.collectAsState()
+            MarcusTheme(mode = themeMode) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MarcusColors.current.background
+                ) {
+                    FollowScreen(incoming)
+                }
+            }
+        }
     }
     @Composable private fun FollowScreen(incoming: String) {
         val store = remember { FollowStore(applicationContext) }
