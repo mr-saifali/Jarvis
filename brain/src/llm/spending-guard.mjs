@@ -194,11 +194,14 @@ export function estimateInputTokens(messages) {
   if (!Array.isArray(messages)) return SPENDING_ABSOLUTE_LIMITS.inputTokensPerRequest + 1;
   return messages.reduce((sum, message) => {
     if (!message || typeof message !== "object") return sum + textTokens(message);
+    const hasGeminiParts = Array.isArray(message.geminiContent?.parts);
     const hasContent = message.content !== undefined && message.content !== null;
     const hasParts = message.parts !== undefined && message.parts !== null;
-    const content = hasContent || hasParts
-      ? contentTokens(message.content) + contentTokens(message.parts)
-      : contentTokens(message);
+    const content = hasGeminiParts
+      ? contentTokens(message.geminiContent.parts)
+      : hasContent || hasParts
+        ? contentTokens(message.content) + contentTokens(message.parts)
+        : contentTokens(message);
     return sum + textTokens(message.role) + content;
   }, 0);
 }
@@ -226,7 +229,15 @@ export function normalizeUsage(usage = {}) {
     return null;
   };
   const input = number("input", "input_tokens", "prompt_tokens", "promptTokenCount", "prompt_token_count");
-  const output = number("output", "output_tokens", "completion_tokens", "candidatesTokenCount", "candidates_token_count");
+  const reportedOutput = number("output", "output_tokens", "completion_tokens", "candidatesTokenCount", "candidates_token_count");
+  const reportedThoughts = number("thoughtsTokenCount", "thoughts_token_count");
+  const thoughts = reportedThoughts || 0;
+  // Gemini reports candidate and thinking tokens separately. Normalized
+  // geminiUsage output already includes thoughts and omits the raw field, so
+  // this adds them exactly once for both raw and normalized provider usage.
+  const output = reportedOutput === null && reportedThoughts === null
+    ? null
+    : (reportedOutput || 0) + thoughts;
   const total = number("total_tokens", "totalTokens", "totalTokenCount");
   const cacheRead = number("cacheRead", "cache_read_tokens", "cached_tokens", "cachedContentTokenCount") || 0;
   return {
@@ -234,6 +245,7 @@ export function normalizeUsage(usage = {}) {
     output,
     total,
     cacheRead,
+    thoughts,
     reported: input !== null || output !== null || total !== null
   };
 }

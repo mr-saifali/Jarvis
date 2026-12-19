@@ -48,12 +48,13 @@ cd /home/user/Jarvis/brain
 npm test
 ```
 
-Latest result saved at `/tmp/jarvis-spending-full-final-2.tap`: **204 tests, 204 pass, 0 fail, 0 cancelled**. This includes the existing code-intelligence, owner-validation, Docker abort/final-frame, timeout/output-flood, catalog, explicit-model, spending API/guard, streaming, and agent-denial checks. It is local/mocked evidence, not live infrastructure proof. The earlier 173/173 result is historical and predates the spending-control changes.
+Latest result saved at `/tmp/jarvis-gemini3-full-final.tap`: **213 tests, 213 pass, 0 fail, 0 cancelled**. This includes the existing code-intelligence, owner-validation, Docker abort/final-frame, timeout/output-flood, catalog, explicit-model, spending API/guard, streaming, and agent-denial checks, plus mocked Gemini 3.8 request/history/signature/thinking-accounting coverage. It is local/mocked evidence, not live infrastructure or provider proof. The earlier 173/173 result is historical and predates the spending-control changes.
 
 `npm audit --omit=dev --ignore-scripts` also reported **0 vulnerabilities** for the declared lockfile (`/tmp/jarvis-npm-audit-final.txt`). This audit does not scan or clean the extraneous packages in the existing local `node_modules`; it is not a clean-install or live-provider security result.
 
 ### Focused suites
 
+- Gemini 3.8-related run (`/tmp/jarvis-gemini3-related-final.tap`): **68/68 pass**. This includes nine new mocked compatibility regressions plus the existing Gemini, planner, agent, LLM, spending-guard, and spending-API suites. No live provider request was made. See `docs/GEMINI_3_8_PREVIEW.md`.
 - `node --test brain/test/spending-guard.test.mjs brain/test/spending-api.test.mjs brain/test/agent.test.mjs` (`/tmp/jarvis-spending-focused-final-3.tap`): **38/38 pass**. Covers default denial, missing budgets, reservations/concurrency, emergency stop/resume, explicit route IDs, origin/redirect rejection, loopback separation, corrupted ledgers, streamed usage, early `[DONE]`, abandoned-stream cancellation, successful/denied SSE API paths, URL credential redaction, and zero commands/fetches on agent spending denial. The broader focused run including LLM/Gemini suites is **54/54** at `/tmp/jarvis-spending-focused-final-2.tap`.
 - `node --test brain/test/code-intelligence.test.mjs`: **8/8 pass** after hardening; covers real `rg`, literal metacharacters, scopes, owner/confirmation denial, typed inputs, path traversal, denied files, symlinks, file size, large-line redaction, heuristic extraction, missing/failing rg, short timeouts, output floods, and authenticated API scope escalation.
 - Combined Docker/sandbox/code-intelligence/catalog run saved at `/tmp/targeted-hardening-1.tap`: **35/35 pass**. This overlaps with the full-suite count and must not be added to it.
@@ -86,7 +87,7 @@ This is one small local run, not a representative repository scale test, product
 | Requested measurement | Current result | What is required next |
 |---|---|---|
 | Coding accuracy | **Not run.** No open model ID, task set, or reference answers selected. | Versioned task set, exact model/weight license, blind reference evaluation, tool-use accuracy, and repeatable scoring. |
-| Tool reliability | **Mocked/local only.** 204/204 Brain tests pass in the latest run; real rg fixture checks pass. | Live provider/tool success rate, malformed receipts, timeouts, retries, and failure injection on the target deployment. |
+| Tool reliability | **Mocked/local only.** 213/213 Brain tests pass in the latest run; real rg fixture checks pass. | Live provider/tool success rate, malformed receipts, timeouts, retries, and failure injection on the target deployment. |
 | Long-running completion | **Not run.** | Long tasks with checkpoints, reconnect/recovery, expiry, output backpressure, and cleanup receipts. |
 | API expenditure | **0 new session expenditure.** User-reported ~$75 Arena balance is unverified and unused. | Provider invoices/usage, input/output tokens, exact model IDs, infrastructure cost, and hard spending caps. |
 | Retrieval speed | **Measured locally for literal rg only:** p50 5.856 ms/p95 6.559 ms on 41 source files plus 2 excluded fixtures. | Representative repository, cold/warm cache, recall/correctness, concurrent load, target hardware, and semantic baseline comparison. |

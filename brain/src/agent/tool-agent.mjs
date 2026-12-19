@@ -52,9 +52,12 @@ export async function executeWithToolCalling(store, {
   goal,
   deviceId = "auto",
   source = "user",
-  maxIterations = MAX_ITERATIONS
+  maxIterations = MAX_ITERATIONS,
+  router: routerOverride = null,
+  toolExecutor = null
 }) {
-  const router = getRouter();
+  const router = routerOverride || getRouter();
+  const runTool = toolExecutor || executeTool;
   if (router.getAvailableProviders().length === 0) {
     return {
       success: false,
@@ -162,6 +165,32 @@ export async function executeWithToolCalling(store, {
       };
     }
 
+    // Gemini 3 requires the exact model parts (including thoughtSignature)
+    // before any function response can be sent back. Never execute a tool if
+    // the provider failed to return that history; otherwise the next request
+    // would be invalid and the agent could not recover truthfully.
+    const geminiTurn = result.provider === "gemini" || result.provider === "google";
+    if (geminiTurn) {
+      if (!Array.isArray(result.geminiContent?.parts)) {
+        const message = "Gemini returned tool calls without preservable model history; no tool was executed.";
+        steps.push({ iteration, type: "error", content: message });
+        return {
+          success: false,
+          result: message,
+          steps,
+          tokensUsed: totalTokens,
+          executionId,
+          iterations: iteration,
+          error: "invalid_gemini_history"
+        };
+      }
+      messages.push({
+        role: "assistant",
+        content: result.content || "",
+        geminiContent: result.geminiContent
+      });
+    }
+
     // Process tool calls — split into sensitive (serial) and independent (parallel)
     const sensitiveCalls = [];
     const independentCalls = [];
@@ -178,7 +207,7 @@ export async function executeWithToolCalling(store, {
     // Execute independent tools in parallel (big speed win)
     if (independentCalls.length > 0) {
       const results = await Promise.allSettled(
-        independentCalls.map(tc => executeTool(store, tc.name, tc.arguments || {}, { deviceId, source }))
+        independentCalls.map(tc => runTool(store, tc.name, tc.arguments ?? tc.input ?? {}, { deviceId, source }))
       );
 
       for (let i = 0; i < independentCalls.length; i++) {
@@ -192,7 +221,7 @@ export async function executeWithToolCalling(store, {
           iteration,
           type: "action",
           tool: tc.name,
-          params: tc.arguments || {},
+          params: tc.arguments ?? tc.input ?? {},
           thought: result.content || ""
         });
         steps.push({
@@ -208,6 +237,7 @@ export async function executeWithToolCalling(store, {
         messages.push({
           role: "tool",
           tool_call_id: tc.id || `call_${iteration}_${i}`,
+          tool_name: tc.name,
           content: toolResult.success
             ? String(toolResult.result || "OK").slice(0, MAX_TOOL_RESULTS)
             : `Error: ${toolResult.error || toolResult.result}`

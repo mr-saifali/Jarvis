@@ -1,5 +1,6 @@
 import {compoundRequest,workflowInstruction,workflowSchema,validateWorkflow} from './flash-workflow.mjs';
 import { guardedFetch } from './llm/spending-guard.mjs';
+import { geminiGenerationConfig, parseGeminiResponse } from './llm/providers/gemini-compat.mjs';
 /**
  * MARCUS Natural Language Planner & Optional LLM Reasoning
  */
@@ -663,7 +664,12 @@ export async function planCommand(prompt, llmConfig = null, now = new Date(), fo
         body: JSON.stringify({
           systemInstruction: {parts:[{text:multi ? workflowInstruction : workflowInstruction.replace("Use 2–8 steps.", "Use 1–8 steps. Do not add steps to a single-action request.")}]},
           contents: [{role:"user",parts:[{text:prompt}]}],
-          generationConfig: {temperature:0.1,responseMimeType:"application/json",responseSchema:workflowSchema}
+          generationConfig: geminiGenerationConfig({
+            model,
+            temperature: 0.1,
+            thinkingLevel: "low",
+            responseFormat: { jsonSchema: workflowSchema }
+          })
         })
       }, {
         provider: "gemini",
@@ -677,7 +683,7 @@ export async function planCommand(prompt, llmConfig = null, now = new Date(), fo
         throw Object.assign(new Error(`${reason}. Nothing was queued.`), {status:400});
       }
       const data = await res.json();
-      const payload = JSON.parse(data.candidates?.[0]?.content?.parts?.map(p=>p.text || "").join("") || "{}");
+      const payload = JSON.parse(parseGeminiResponse(data, { model }).content || "{}");
       const plan = validateWorkflow(payload, multi ? 2 : 1);
       return {...plan, summary:`Gemini Flash · ${plan.summary}`};
     } catch (err) {

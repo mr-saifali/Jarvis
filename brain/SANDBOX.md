@@ -10,7 +10,7 @@ This is an implementation checkpoint, not a live security certification:
 - Docker is the primary self-hostable candidate. Its Engine API and restrictive container options are implemented, but no real Docker daemon run has verified isolation, egress, persistence, reconnect, or cleanup here.
 - Daytona is a **legacy 0.190.0 adapter only**. The public repository is archived and current core is private. It must not be presented as satisfying the free/open-source requirement without separate evidence and explicit clarification.
 - No always-on worker, durable Supabase terminal store, physical Android terminal session, or live provider receipt is verified.
-- The full local Brain suite at this checkpoint is **204/204 passing** (`/tmp/jarvis-spending-full-final-2.tap`). These tests do not prove live provider behavior.
+- The full local Brain suite at this checkpoint is **213/213 passing** (`/tmp/jarvis-gemini3-full-final.tap`). These tests do not prove live provider behavior.
 
 ## Provider selection
 
