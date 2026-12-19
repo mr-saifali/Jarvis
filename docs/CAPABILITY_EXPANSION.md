@@ -58,7 +58,7 @@ Implemented and locally tested:
 - Bounded code-intelligence module and authenticated `/api/code/*` routes with real local `rg` integration tests.
 - Required arsenal, dependency, cost, and integration-status documents.
 
-**Latest full Brain result: 204/204 passing** via `cd brain && npm test` (log `/tmp/jarvis-spending-full-final-2.tap`). This is local/mocked evidence only. Android is uncompiled and no live provider test has run.
+**Latest full Brain result: 213/213 passing** via `cd brain && npm test` (log `/tmp/jarvis-gemini3-full-production-final.tap`). This is local/mocked evidence only. No local Android compilation or physical-device test is claimed; the separate historical CI APK result is not a device verification. No live provider test has run. Gemini 3.8 compatibility and its preview-only limitations are recorded in `docs/GEMINI_3_8_PREVIEW.md`.
 
 Remaining before calling Phase 1 complete: clean-install verification, remaining adapter contracts, cross-owner/replay/failure coverage on real deployment boundaries, and explicit review of unresolved proxy/network/Android risks.
 

@@ -5,6 +5,14 @@
  */
 import { ModelUnavailable } from "./models.mjs";
 import { assertExplicitRoute, getSpendingGuard } from "./spending-guard.mjs";
+import {
+  geminiContents,
+  geminiGenerationConfig,
+  geminiSystemInstruction,
+  geminiTools,
+  geminiUsage,
+  parseGeminiResponse
+} from "./providers/gemini-compat.mjs";
 
 const json = async (res) => {
   const text = await res.text();
@@ -126,17 +134,6 @@ async function anthropicMessages({ baseUrl, apiKey, model, messages, tools, resp
   };
 }
 
-function toGeminiSchema(value) {
-  if (Array.isArray(value)) return value.map(toGeminiSchema);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).map(([key, child]) => [
-    key,
-    key === "type" && typeof child === "string" ? child.toUpperCase() : toGeminiSchema(child)
-  ]));
-}
-
-const BLOCKED_FINISH_REASONS = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"]);
-
 async function fetchGoogle(url, options) {
   try {
     return await fetch(url, options);
@@ -147,17 +144,21 @@ async function fetchGoogle(url, options) {
 }
 
 /** Google Gemini generateContent */
-async function googleGenerate({ baseUrl, apiKey, model, messages, tools, responseFormat, maxTokens, temperature, timeoutMs, signal }) {
-  const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
-  const contents = messages
-    .filter((m) => m.role !== "system")
-    .map((m) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: Array.isArray(m.content)
-        ? m.content
-        : [{ text: typeof m.content === "string" ? m.content : JSON.stringify(m.content) }]
-    }));
-
+async function googleGenerate({
+  baseUrl,
+  apiKey,
+  model,
+  messages,
+  tools,
+  responseFormat,
+  maxTokens,
+  temperature,
+  thinkingLevel = null,
+  timeoutMs,
+  signal
+}) {
+  const systemInstruction = geminiSystemInstruction(messages);
+  const geminiToolsValue = geminiTools(tools);
   const res = await fetchGoogle(
     `${baseUrl.replace(/\/+$/, "")}/models/${encodeURIComponent(model)}:generateContent`,
     {
@@ -166,64 +167,24 @@ async function googleGenerate({ baseUrl, apiKey, model, messages, tools, respons
       signal: signal || AbortSignal.timeout(timeoutMs || 30_000),
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
-        ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-        contents,
-        ...(tools?.length
-          ? {
-              tools: [
-                {
-                  functionDeclarations: tools.map((t) => ({
-                    name: t.name,
-                    description: t.description,
-                    parameters: toGeminiSchema(t.parameters || { type: "OBJECT", properties: {} })
-                  }))
-                }
-              ]
-            }
-          : {}),
-        generationConfig: {
-          ...(maxTokens ? { maxOutputTokens: maxTokens } : {}),
-          ...(typeof temperature === "number" ? { temperature } : {}),
-          ...(responseFormat?.jsonSchema
-            ? {
-                responseMimeType: "application/json",
-                responseSchema: toGeminiSchema(responseFormat.jsonSchema)
-              }
-            : responseFormat?.type === "json_object"
-              ? { responseMimeType: "application/json" }
-              : {})
-        }
+        ...(systemInstruction ? { systemInstruction } : {}),
+        contents: geminiContents(messages, { model }),
+        ...(geminiToolsValue ? { tools: geminiToolsValue } : {}),
+        generationConfig: geminiGenerationConfig({
+          model,
+          temperature,
+          maxTokens,
+          thinkingLevel,
+          responseFormat
+        })
       })
     }
   );
   if (!res.ok) throw new ModelUnavailable(`Google ${res.status}: ${await errMessage(res)}`);
   const data = await json(res);
-  const candidate = data.candidates?.[0];
-  const finishReason = candidate?.finishReason;
-  const blockReason = data.promptFeedback?.blockReason ||
-    (BLOCKED_FINISH_REASONS.has(finishReason) ? finishReason : null);
-  if (blockReason) {
-    throw new ModelUnavailable(`Google response blocked (${String(blockReason).slice(0, 120)}).`);
-  }
-
-  const parts = candidate?.content?.parts || [];
-  const text = parts.filter((p) => p.text).map((p) => p.text).join("");
-  const toolCalls = parts
-    .filter((p) => p.functionCall)
-    .map((p) => ({ name: p.functionCall.name, arguments: p.functionCall.args || {} }));
-  if (!text.trim() && toolCalls.length === 0) {
-    throw new ModelUnavailable(
-      `Google ${model} returned an empty response${finishReason ? ` (${finishReason})` : ""}.`
-    );
-  }
   return {
-    content: text,
-    toolCalls,
-    usage: {
-      input: data.usageMetadata?.promptTokenCount || 0,
-      output: data.usageMetadata?.candidatesTokenCount || 0,
-      cacheRead: data.usageMetadata?.cachedContentTokenCount || 0
-    }
+    ...parseGeminiResponse(data, { model }),
+    usage: geminiUsage(data.usageMetadata)
   };
 }
 
@@ -252,6 +213,7 @@ export async function callProvider({
   responseFormat,
   maxTokens,
   temperature,
+  thinkingLevel = null,
   timeoutMs,
   signal,
   task = "general",
@@ -277,7 +239,12 @@ export async function callProvider({
     model,
     baseUrl
   });
-  const normalised = messages.map((m) => ({ role: m.role, content: normaliseContent(m.content, provider) }));
+  const normalised = messages.map((m) => {
+    const content = normaliseContent(m.content, provider);
+    return provider === "google" || provider === "gemini"
+      ? { ...m, role: m.role, content }
+      : { role: m.role, content };
+  });
   try {
     const result = await adapter({
       provider,
@@ -289,6 +256,7 @@ export async function callProvider({
       responseFormat,
       maxTokens: reservation.outputTokens,
       temperature,
+      thinkingLevel,
       timeoutMs,
       signal
     });
@@ -304,7 +272,11 @@ export async function callProvider({
 
 function normaliseContent(content, provider) {
   if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return String(content ?? "");
+  if (!Array.isArray(content)) {
+    return (provider === "google" || provider === "gemini") && content && typeof content === "object"
+      ? content
+      : String(content ?? "");
+  }
   // OpenAI blocks -> provider-specific blocks.
   if (provider === "anthropic") {
     return content.map((b) => {

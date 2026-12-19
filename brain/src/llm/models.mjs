@@ -44,6 +44,10 @@ export const PRICES = {
   "gpt-4o-mini": { input: 0.15, output: 0.6, cacheRead: 0.0075 },
   "gemini-2.5-flash": { input: 0.3, output: 2.5, cacheRead: 0.03 },
   "gemini-2.5-pro": { input: 1.25, output: 10, cacheRead: 0.1 },
+  // Conservative local ceiling uses the announced 2027 standard rates rather
+  // than assuming that a key is on the free tier. Cache storage is not included.
+  // Review this entry when Google pricing changes; it is not a provider invoice.
+  "gemini-3.8-flash": { input: 1.5, output: 7.5, cacheRead: 0.15 },
   "muse-spark-1.3": { input: 1.25, output: 4.25, cacheRead: 0.1 },
   "muse-wonder-1.0": { input: 2, output: 8, cacheRead: 0.2 }
 };

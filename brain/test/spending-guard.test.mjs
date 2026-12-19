@@ -65,6 +65,13 @@ function response(usage = { prompt_tokens: 4, completion_tokens: 3 }) {
   }), { status: 200, headers: { "Content-Type": "application/json" } });
 }
 
+function geminiResponse() {
+  return new Response(JSON.stringify({
+    candidates: [{ content: { role: "model", parts: [{ text: "ok" }] }, finishReason: "STOP" }],
+    usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 3, totalTokenCount: 7 }
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+}
+
 test("remote calls are default-deny before fetch", async (t) => {
   const { guard: spendingGuard, environment } = guard({ JARVIS_REMOTE_LLM_ENABLED: "false" });
   const fetcher = t.mock.method(globalThis, "fetch", async () => response());
@@ -209,7 +216,9 @@ test("router has no arbitrary fallback and honors an explicit preference", async
     openai: { apiKey: "test", model: "gpt-4o-mini", baseUrl: "https://api.openai.com/v1/chat/completions" },
     gemini: { apiKey: "test", model: "gemini-test-flash", baseUrl: "https://generativelanguage.googleapis.com/v1beta/models" }
   }, { env: environment, spendingGuard });
-  const fetcher = t.mock.method(globalThis, "fetch", async () => response());
+  const fetcher = t.mock.method(globalThis, "fetch", async (url) =>
+    String(url).includes("generativelanguage") ? geminiResponse() : response()
+  );
   await assert.rejects(
     router.chat([{ role: "user", content: "hello" }], { taskType: "complex_planning" }),
     (error) => error.code === "NO_ELIGIBLE_PROVIDER"
