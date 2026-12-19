@@ -8,7 +8,10 @@ export class GeminiProvider {
     if (!apiKey) throw new Error('Gemini API key required');
     this.apiKey = apiKey;
     this.model = model;
-    this.baseUrl = baseUrl;
+    const normalizedBaseUrl = String(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
+    this.baseUrl = normalizedBaseUrl.endsWith('/models')
+      ? normalizedBaseUrl
+      : `${normalizedBaseUrl}/models`;
     this.provider = PROVIDER;
   }
 

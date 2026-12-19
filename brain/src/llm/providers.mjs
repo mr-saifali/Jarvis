@@ -125,6 +125,26 @@ async function anthropicMessages({ baseUrl, apiKey, model, messages, tools, resp
   };
 }
 
+function toGeminiSchema(value) {
+  if (Array.isArray(value)) return value.map(toGeminiSchema);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [
+    key,
+    key === "type" && typeof child === "string" ? child.toUpperCase() : toGeminiSchema(child)
+  ]));
+}
+
+const BLOCKED_FINISH_REASONS = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"]);
+
+async function fetchGoogle(url, options) {
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    const reason = String(error?.message || error).slice(0, 300);
+    throw new ModelUnavailable(`Google request failed: ${reason}`);
+  }
+}
+
 /** Google Gemini generateContent */
 async function googleGenerate({ baseUrl, apiKey, model, messages, tools, responseFormat, maxTokens, temperature, timeoutMs, signal }) {
   const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
@@ -132,16 +152,18 @@ async function googleGenerate({ baseUrl, apiKey, model, messages, tools, respons
     .filter((m) => m.role !== "system")
     .map((m) => ({
       role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: typeof m.content === "string" ? m.content : JSON.stringify(m.content) }]
+      parts: Array.isArray(m.content)
+        ? m.content
+        : [{ text: typeof m.content === "string" ? m.content : JSON.stringify(m.content) }]
     }));
 
-  const res = await fetch(
-    `${baseUrl.replace(/\/+$/, "")}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+  const res = await fetchGoogle(
+    `${baseUrl.replace(/\/+$/, "")}/models/${encodeURIComponent(model)}:generateContent`,
     {
       method: "POST",
       redirect: "error",
       signal: signal || AbortSignal.timeout(timeoutMs || 30_000),
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
         ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
         contents,
@@ -152,7 +174,7 @@ async function googleGenerate({ baseUrl, apiKey, model, messages, tools, respons
                   functionDeclarations: tools.map((t) => ({
                     name: t.name,
                     description: t.description,
-                    parameters: t.parameters || { type: "OBJECT", properties: {} }
+                    parameters: toGeminiSchema(t.parameters || { type: "OBJECT", properties: {} })
                   }))
                 }
               ]
@@ -160,18 +182,39 @@ async function googleGenerate({ baseUrl, apiKey, model, messages, tools, respons
           : {}),
         generationConfig: {
           ...(maxTokens ? { maxOutputTokens: maxTokens } : {}),
-          ...(typeof temperature === "number" ? { temperature } : {})
+          ...(typeof temperature === "number" ? { temperature } : {}),
+          ...(responseFormat?.jsonSchema
+            ? {
+                responseMimeType: "application/json",
+                responseSchema: toGeminiSchema(responseFormat.jsonSchema)
+              }
+            : responseFormat?.type === "json_object"
+              ? { responseMimeType: "application/json" }
+              : {})
         }
       })
     }
   );
   if (!res.ok) throw new ModelUnavailable(`Google ${res.status}: ${await errMessage(res)}`);
   const data = await json(res);
-  const parts = data.candidates?.[0]?.content?.parts || [];
+  const candidate = data.candidates?.[0];
+  const finishReason = candidate?.finishReason;
+  const blockReason = data.promptFeedback?.blockReason ||
+    (BLOCKED_FINISH_REASONS.has(finishReason) ? finishReason : null);
+  if (blockReason) {
+    throw new ModelUnavailable(`Google response blocked (${String(blockReason).slice(0, 120)}).`);
+  }
+
+  const parts = candidate?.content?.parts || [];
   const text = parts.filter((p) => p.text).map((p) => p.text).join("");
   const toolCalls = parts
     .filter((p) => p.functionCall)
     .map((p) => ({ name: p.functionCall.name, arguments: p.functionCall.args || {} }));
+  if (!text.trim() && toolCalls.length === 0) {
+    throw new ModelUnavailable(
+      `Google ${model} returned an empty response${finishReason ? ` (${finishReason})` : ""}.`
+    );
+  }
   return {
     content: text,
     toolCalls,
@@ -236,7 +279,7 @@ function normaliseContent(content, provider) {
       if (b.type === "image_url") {
         const url = b.image_url?.url || "";
         const match = url.match(/^data:(image\/[a-zA-Z+.-]+);base64,(.*)$/);
-        if (match) return { inline_data: { mime_type: match[1], data: match[2] } };
+        if (match) return { inlineData: { mimeType: match[1], data: match[2] } };
       }
       return { text: JSON.stringify(b) };
     });
