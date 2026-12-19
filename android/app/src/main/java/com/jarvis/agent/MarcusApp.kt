@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,8 +35,7 @@ import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfile
 import com.jarvis.agent.data.OperatorProfileStore
-import com.jarvis.agent.data.PairingCredentials
-import com.jarvis.agent.data.PairingQr
+import com.jarvis.agent.data.PairingIdentity
 import com.jarvis.agent.data.verificationSummary
 import com.jarvis.agent.service.AutonomyMode
 import com.jarvis.agent.service.CommandActionReceipt
@@ -50,10 +46,10 @@ import com.jarvis.agent.service.MarcusCommandProcessor
 import com.jarvis.agent.service.MarcusForegroundService
 import com.jarvis.agent.service.MarcusVoiceEngine
 import com.jarvis.agent.service.PhoneStateMonitor
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -76,7 +72,6 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var phoneState by remember { mutableStateOf(PhoneStateMonitor.collect(context)) }
     var pairingPaused by remember { mutableStateOf(config.pairingPaused) }
-    var pendingPairing by remember { mutableStateOf<PairingCredentials?>(null) }
 
     // The intent extra keeps its compatibility name; every launch now opens the same chat.
     LaunchedEffect(openConsole) {
@@ -155,42 +150,41 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
         MarcusLogStore.append("Updated runtime permissions")
     }
 
-    val pairingScannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val raw: String? = result.contents
-        if (raw == null) {
-            pendingPairing = null
-            settingsStatus = "No QR was read. No pairing changes were saved."
+    val pairingJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) {
+            settingsStatus = "JSON download cancelled. Pairing was not changed."
         } else {
-            try {
-                val credentials = PairingQr.parse(raw)
-                if (credentials.deviceId != config.deviceId) {
-                    pendingPairing = null
-                    settingsStatus = "This QR is for ${credentials.deviceId}, but this phone is ${config.deviceId}. Copy this phone’s Device ID and generate a fresh QR."
-                } else {
-                    settingsStatus = ""
-                    pendingPairing = credentials
+            scope.launch {
+                try {
+                    val json = config.pairingJson()
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: throw IllegalStateException("Android could not open the selected file")
+                        stream.use { output ->
+                            output.write(json.toByteArray(Charsets.UTF_8))
+                            output.flush()
+                        }
+                    }
+                    settingsStatus = "Private JSON saved. Merge this phone’s entry into Vercel JARVIS_DEVICE_TOKENS, keep other phones, redeploy, then tap Pair now."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    settingsStatus = "JSON could not be saved: ${e.message}. Pairing was not changed."
+                    MarcusLogStore.append("Pairing JSON export failed: ${e.message}")
                 }
-            } catch (_: Exception) {
-                pendingPairing = null
-                settingsStatus = "That is not a valid Marcus pairing QR. Use the offline generator and try again; no pairing changes were saved."
             }
         }
     }
 
-    fun launchPairingScanner() {
+    fun launchPairingJsonDownload() {
         if (busy) return
         settingsStatus = ""
         try {
-            pairingScannerLauncher.launch(
-                ScanOptions().apply {
-                    setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    setPrompt("Scan the private Marcus pairing QR")
-                    setBeepEnabled(false)
-                    setBarcodeImageEnabled(false)
-                }
-            )
+            pairingJsonLauncher.launch(PairingIdentity.downloadName(config.deviceId))
         } catch (e: Exception) {
-            settingsStatus = "The QR scanner could not open: ${e.message}. You can still pair manually below."
+            settingsStatus = "JSON download could not open: ${e.message}. Pairing was not changed."
         }
     }
 
@@ -276,7 +270,7 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
             config.brainUrl = MarcusConfig.DEFAULT_BRAIN_URL
             config.pairingToken = ""
             pairingPaused = config.pairingPaused
-            settingsStatus = "Brain pairing removed. Recognized on-device commands remain available."
+            settingsStatus = "Pairing removed from this phone. Recognized on-device commands remain available."
             return
         }
         if (url.isBlank() || token.isBlank()) {
@@ -287,7 +281,7 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
         config.brainUrl = url
         config.pairingToken = token
         busy = true
-        settingsStatus = "Registering this phone; connection is not confirmed yet."
+        settingsStatus = "Checking this Device ID/token with the Brain; pairing is not confirmed yet."
         scope.launch {
             try {
                 val latest = PhoneStateMonitor.collect(context)
@@ -298,7 +292,7 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
                     operatorProfile
                 )
                 pairingPaused = config.pairingPaused
-                settingsStatus = "Device registration accepted. Background bridge start is requested; heartbeat acknowledgement is separate."
+                settingsStatus = "Brain accepted this Device ID/token. Pairing is active; background bridge start is requested. Heartbeat acknowledgement is separate."
                 MarcusLogStore.append("Registered with $url")
                 try {
                     MarcusForegroundService.start(context)
@@ -310,12 +304,20 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
                 throw e
             } catch (e: Exception) {
                 pairingPaused = config.pairingPaused
-                settingsStatus = "Connection not confirmed: ${e.message}"
+                settingsStatus = "Pairing not confirmed: ${e.message}"
                 MarcusLogStore.append("Pair error: ${e.message}")
             } finally {
                 busy = false
             }
         }
+    }
+
+    fun pairNow() {
+        if (config.pairingToken.isBlank()) {
+            settingsStatus = "Pairing token is missing. Restore it under Advanced / self-hosted."
+            return
+        }
+        saveConnection(config.brainUrl, config.pairingToken)
     }
 
     fun toggleOverlay() {
@@ -380,9 +382,10 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
                 operatorProfile = operatorProfile,
                 busy = busy,
                 statusMessage = settingsStatus,
-                onDismiss = { settingsOpen = false; pendingPairing = null },
+                onDismiss = { settingsOpen = false },
                 onSaveConnection = ::saveConnection,
-                onScanPairingQr = ::launchPairingScanner,
+                onDownloadPairingJson = ::launchPairingJsonDownload,
+                onPairNow = ::pairNow,
                 onProfileChange = {
                     profileStore.profile = it
                     operatorProfile = profileStore.profile
@@ -394,31 +397,6 @@ fun MarcusApp(config: MarcusConfig, openConsole: Boolean = false) {
                 onRequestPermissions = { runtimePermissionsLauncher.launch(it) },
                 onStatus = { settingsStatus = it },
                 onStopVoice = { MarcusVoiceEngine.stop(context) }
-            )
-        }
-
-        pendingPairing?.let { credentials ->
-            AlertDialog(
-                onDismissRequest = { if (!busy) pendingPairing = null },
-                title = { Text("Confirm phone pairing") },
-                text = {
-                    Text(
-                        "Brain URL\n${credentials.brainUrl}\n\nDevice ID\n${credentials.deviceId}\n\n" +
-                            "Only continue if you generated this QR for this phone. Saving replaces the stored Brain URL and token, then requests authenticated registration; acceptance is reported separately."
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            pendingPairing = null
-                            saveConnection(credentials.brainUrl, credentials.token)
-                        },
-                        enabled = !busy
-                    ) { Text("Save & connect") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingPairing = null }, enabled = !busy) { Text("Cancel") }
-                }
             )
         }
     }

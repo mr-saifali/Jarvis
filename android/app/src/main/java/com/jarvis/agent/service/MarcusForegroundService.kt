@@ -125,7 +125,7 @@ class MarcusForegroundService : Service() {
                         client.ackCommand(cmd.id, status, receipt, resultActions)
                     }
                 } catch (_: com.jarvis.agent.data.PairingRequired) {
-                    status("Pairing required. Open Marcus Settings and tap Save & connect.")
+                    status("Pairing required. Update the Vercel JSON, redeploy, then open Marcus Settings and tap Pair now.")
                 } catch (e: Exception) {
                     MarcusLogStore.append("Heartbeat error: ${e.message}")
                     sleepMs = 8_000L
