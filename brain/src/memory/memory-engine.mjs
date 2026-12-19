@@ -1,4 +1,4 @@
-// J.A.R.V.I.S. — Memory Engine
+// MARCUS — Memory Engine
 // Long-term memory with Supabase pgvector + local JSON fallback
 // Stores: facts, preferences, habits, conversation summaries, learned procedures
 import crypto from 'node:crypto';

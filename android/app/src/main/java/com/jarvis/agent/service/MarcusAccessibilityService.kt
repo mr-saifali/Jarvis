@@ -5,14 +5,14 @@ import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import com.jarvis.agent.data.JarvisLogStore
+import com.jarvis.agent.data.MarcusLogStore
 import kotlinx.coroutines.delay
 
-class JarvisAccessibilityService : AccessibilityService() {
+class MarcusAccessibilityService : AccessibilityService() {
 
     companion object {
         @Volatile
-        var instance: JarvisAccessibilityService? = null
+        var instance: MarcusAccessibilityService? = null
             private set
 
         @Volatile
@@ -25,7 +25,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        JarvisLogStore.append("Accessibility Service connected")
+        MarcusLogStore.append("Accessibility Service connected")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -36,7 +36,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        JarvisLogStore.append("Accessibility Service interrupted")
+        MarcusLogStore.append("Accessibility Service interrupted")
     }
 
     override fun onDestroy() {

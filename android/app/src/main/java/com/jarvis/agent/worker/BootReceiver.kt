@@ -3,13 +3,13 @@ package com.jarvis.agent.worker
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.jarvis.agent.service.JarvisForegroundService
+import com.jarvis.agent.service.MarcusForegroundService
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
-            JarvisForegroundService.start(context)
-            JarvisHeartbeatWorker.schedule(context)
+            MarcusForegroundService.start(context)
+            MarcusHeartbeatWorker.schedule(context)
         }
     }
 }

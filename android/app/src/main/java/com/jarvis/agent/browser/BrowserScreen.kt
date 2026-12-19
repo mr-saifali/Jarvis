@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jarvis.agent.data.JarvisConfig
+import com.jarvis.agent.data.MarcusConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,7 +61,7 @@ val browserActions = listOf(
 )
 
 @Composable
-fun BrowserScreen(config: JarvisConfig) {
+fun BrowserScreen(config: MarcusConfig) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedAction by remember { mutableStateOf<BrowserAction?>(null) }
@@ -252,7 +252,7 @@ fun BrowserActionCard(action: BrowserAction, isSelected: Boolean, modifier: Modi
     }
 }
 
-private fun runBrowserAction(config: JarvisConfig, action: BrowserAction, input: String): String {
+private fun runBrowserAction(config: MarcusConfig, action: BrowserAction, input: String): String {
     val base = config.brainUrl.trimEnd('/')
     val url = URL("$base${action.endpoint}")
     val conn = (url.openConnection() as HttpURLConnection).apply {

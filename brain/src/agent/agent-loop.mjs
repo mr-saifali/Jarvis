@@ -1,4 +1,4 @@
-// J.A.R.V.I.S. — Agent Loop (ReAct-style: Think → Act → Observe → Repeat)
+// MARCUS — Agent Loop (ReAct-style: Think → Act → Observe → Repeat)
 // Autonomous multi-step execution with tool calling, reflection, and safety
 import { getRouter } from '../llm/provider-router.mjs';
 import { getToolRegistry } from './tool-registry.mjs';
@@ -21,7 +21,7 @@ export const AGENT_STATES = {
 const MAX_ITERATIONS = 10;
 
 // System prompt for agent mode
-const AGENT_SYSTEM_PROMPT = `You are J.A.R.V.I.S., an autonomous AI agent managing the user's Android device.
+const AGENT_SYSTEM_PROMPT = `You are MARCUS, an autonomous AI agent managing the user's Android device.
 
 You have access to tools. Use them to accomplish the user's request step by step.
 
@@ -509,7 +509,7 @@ export class AgentLoop {
     const action = {
       type: 'set_alarm',
       time: args.time,
-      alarmLabel: args.label || 'Jarvis Alarm',
+      alarmLabel: args.label || 'Marcus Alarm',
       label: `Set alarm for ${args.time}`,
       requiresUnlock: true
     };
@@ -521,7 +521,7 @@ export class AgentLoop {
     const action = {
       type: 'set_timer',
       seconds: args.seconds,
-      timerLabel: args.label || 'Jarvis Timer',
+      timerLabel: args.label || 'Marcus Timer',
       label: `Set timer for ${args.seconds}s`,
       requiresUnlock: true
     };
@@ -553,7 +553,7 @@ export class AgentLoop {
   async _toolNotify(args, deviceId) {
     const action = {
       type: 'notify',
-      title: args.title || 'J.A.R.V.I.S.',
+      title: args.title || 'MARCUS',
       message: args.message,
       label: `Notify: ${args.message}`,
       requiresUnlock: false
@@ -654,12 +654,12 @@ export class AgentLoop {
     try {
       const entry = await this.store.createVaultEntry({
         id: `vault_${Date.now()}`,
-        destination: args.destination || 'Jarvis',
+        destination: args.destination || 'Marcus',
         title: args.title,
         content: args.content
       });
 
-      return { success: true, result: `Note saved: "${args.title}" to ${args.destination || 'Jarvis'}` };
+      return { success: true, result: `Note saved: "${args.title}" to ${args.destination || 'Marcus'}` };
     } catch (err) {
       return { success: false, result: `Save failed: ${err.message}` };
     }

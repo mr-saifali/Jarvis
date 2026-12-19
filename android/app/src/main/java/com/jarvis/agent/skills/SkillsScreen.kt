@@ -19,7 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jarvis.agent.data.JarvisConfig
+import com.jarvis.agent.data.MarcusConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,7 +44,7 @@ data class Skill(
 )
 
 @Composable
-fun SkillsScreen(config: JarvisConfig) {
+fun SkillsScreen(config: MarcusConfig) {
     val scope = rememberCoroutineScope()
     var skills by remember { mutableStateOf<List<Skill>>(emptyList()) }
     var selectedCategory by remember { mutableStateOf("ALL") }
@@ -245,7 +245,7 @@ fun SkillCard(skill: Skill, modifier: Modifier = Modifier, onClick: () -> Unit) 
     }
 }
 
-private fun fetchSkills(config: JarvisConfig): List<Skill> {
+private fun fetchSkills(config: MarcusConfig): List<Skill> {
     val base = config.brainUrl.trimEnd('/')
     val url = URL("$base/api/utility/skills")
     val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -277,7 +277,7 @@ private fun fetchSkills(config: JarvisConfig): List<Skill> {
     }
 }
 
-private fun runSkill(config: JarvisConfig, skillName: String, input: String): String {
+private fun runSkill(config: MarcusConfig, skillName: String, input: String): String {
     val base = config.brainUrl.trimEnd('/')
     val url = URL("$base/api/utility/run")
     val conn = (url.openConnection() as HttpURLConnection).apply {

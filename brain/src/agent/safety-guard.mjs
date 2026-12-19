@@ -1,4 +1,4 @@
-// J.A.R.V.I.S. — Safety Guard
+// MARCUS — Safety Guard
 // Rate limits, approval gates, audit logging, injection prevention
 import crypto from 'node:crypto';
 
@@ -351,7 +351,7 @@ export class SafetyGuard {
       navigate_maps: { required: ['destination'], properties: { destination: { type: 'string' } } },
       search_web: { required: ['query'], properties: { query: { type: 'string' } } },
       fetch_url: { required: ['url'], properties: { url: { type: 'string' } } },
-      save_note: { required: ['title', 'content'], properties: { title: { type: 'string' }, content: { type: 'string' }, destination: { type: 'string', enum: ['Jarvis', 'Notion', 'Google Drive'] } } },
+      save_note: { required: ['title', 'content'], properties: { title: { type: 'string' }, content: { type: 'string' }, destination: { type: 'string', enum: ['Marcus', 'Notion', 'Google Drive'] } } },
       create_reminder: { required: ['message', 'time'], properties: { message: { type: 'string' }, time: { type: 'string' } } },
       summarize_notifications: { required: [], properties: {} },
       remember_fact: { required: ['content'], properties: { content: { type: 'string' }, type: { type: 'string', enum: ['fact', 'preference', 'habit', 'procedure'] }, importance: { type: 'integer', minimum: 1, maximum: 10 } } },

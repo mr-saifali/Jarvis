@@ -1,4 +1,4 @@
-name: Build Jarvis Android APK & Test Brain
+name: Build Marcus Android APK & Test Brain
 
 on:
   push:
@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Run Jarvis Brain tests
+      - name: Run Marcus Brain tests
         working-directory: brain
         run: npm test
 
@@ -69,7 +69,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v7
         with:
-          name: jarvis-debug-apk-${{ github.run_id }}-${{ github.run_attempt }}
+          name: marcus-debug-apk-${{ github.run_id }}-${{ github.run_attempt }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -130,7 +130,7 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose android/app/build/outputs/apk/release/app-release.apk
 
-      - name: Upload Jarvis Agent APK Artifact
+      - name: Upload Marcus Agent APK Artifact
         uses: actions/upload-artifact@v7
         with:
           name: jarvis-agent-apk
@@ -156,7 +156,7 @@ jobs:
           echo "APK bytes: $size"
           cat jarvis-agent.apk.sha256
 
-          notes="$(printf 'Signed Android APK %s (%s) from main @ %s.\nBytes: %s\nSHA256: %s\n\nDownload jarvis-agent.apk, install on your Android phone, and connect to https://marcuss.vercel.app.' \
+          notes="$(printf 'Signed Android APK %s (%s) from main @ %s.\nBytes: %s\nSHA256: %s\n\nDownload the Marcus APK (jarvis-agent.apk), install on your Android phone, and connect to https://marcuss.vercel.app.' \
             "$VERSION_NAME" "$VERSION_CODE" "${COMMIT:0:12}" "$size" "$(awk '{print $1}' jarvis-agent.apk.sha256)")"
 
           if gh release view latest >/dev/null 2>&1; then
@@ -164,6 +164,6 @@ jobs:
             gh release edit latest --notes "$notes"
           else
             gh release create latest jarvis-agent.apk "jarvis-agent-${VERSION_NAME}.apk" jarvis-agent.apk.sha256 \
-              --title "J.A.R.V.I.S. Android APK (Latest)" \
+              --title "MARCUS Android APK (Latest)" \
               --notes "$notes"
           fi

@@ -1,14 +1,14 @@
 # 5-Minute Termux / MacroDroid Bridge
 
-Test your J.A.R.V.I.S. Brain with your real Android phone in under 5 minutes without building the APK first.
+Test your MARCUS Brain with your real Android phone in under 5 minutes without building the APK first.
 
-## Option 1: Termux Bridge (`termux-jarvis-bridge.sh`)
+## Option 1: Termux Bridge (`termux-marcus-bridge.sh`)
 1. Install **Termux** and **Termux:API** on your Android phone.
-2. Copy `termux-jarvis-bridge.sh` to your phone and export your Brain URL & Pairing Token:
+2. Copy `termux-marcus-bridge.sh` to your phone and export your Brain URL & Pairing Token:
    ```bash
    export JARVIS_URL="https://<your-vercel-domain>"
    export JARVIS_TOKEN="<token provisioned for this device ID>"
-   bash termux-jarvis-bridge.sh
+   bash termux-marcus-bridge.sh
    ```
 
 ## Option 2: MacroDroid Webhooks

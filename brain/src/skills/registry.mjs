@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Skills registry (base).
+ * MARCUS X — Skills registry (base).
  * Har skill ek manifest hai: scopes + risk + kind. Asli OAuth flows Phase 5 me;
  * abhi webhook/http skills chalti hain aur OAuth skills "connect" state return karti hain.
  * SSRF guard: private/local hosts allow nahi.

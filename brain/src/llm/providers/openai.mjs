@@ -1,4 +1,4 @@
-// J.A.R.V.I.S. — OpenAI Provider (GPT-6 Astra / GPT-4o / o1 / etc.)
+// MARCUS — OpenAI Provider (GPT-6 Astra / GPT-4o / o1 / etc.)
 // Fast tasks, vision, screen understanding, TTS, embeddings
 const PROVIDER = 'openai';
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1/chat/completions';

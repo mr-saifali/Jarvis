@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Goals: long-horizon targets ko milestones/tasks me todo.
+ * MARCUS X — Goals: long-horizon targets ko milestones/tasks me todo.
  * Model available ho to Opus/Fable breakdown karta hai; warna deterministic template.
  */
 import { makeId } from "../store.mjs";
@@ -154,11 +154,11 @@ export async function deliverNudges(store, nudges = []) {
       summary: nudge.text,
       source: "proactive",
       device_id: nudge.device_id || "auto",
-      device_name: "Jarvis Proactive",
+      device_name: "Marcus Proactive",
       actions: [
         {
           type: "notify",
-          title: "J.A.R.V.I.S.",
+          title: "MARCUS",
           message: nudge.text,
           label: `Nudge: ${nudge.text}`,
           requiresUnlock: false

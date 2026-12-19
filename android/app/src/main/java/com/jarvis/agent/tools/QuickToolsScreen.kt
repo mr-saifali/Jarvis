@@ -18,7 +18,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jarvis.agent.data.JarvisConfig
+import com.jarvis.agent.data.MarcusConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,7 +56,7 @@ val quickTools = listOf(
 )
 
 @Composable
-fun QuickToolsScreen(config: JarvisConfig) {
+fun QuickToolsScreen(config: MarcusConfig) {
     val scope = rememberCoroutineScope()
     var selectedTool by remember { mutableStateOf<QuickTool?>(null) }
     var inputText by remember { mutableStateOf("") }
@@ -191,7 +191,7 @@ fun QuickToolCard(tool: QuickTool, isSelected: Boolean, modifier: Modifier = Mod
     }
 }
 
-private fun callApi(config: JarvisConfig, tool: QuickTool, input: String): String {
+private fun callApi(config: MarcusConfig, tool: QuickTool, input: String): String {
     val base = config.brainUrl.trimEnd('/')
     val url = URL("$base${tool.endpoint}")
     val conn = (url.openConnection() as HttpURLConnection).apply {

@@ -1,5 +1,5 @@
 /**
- * J.A.R.V.I.S. — Browser Control Agent
+ * MARCUS — Browser Control Agent
  * User ke browsers ko control karo:
  * - Smart URL resolution (natural language → exact URL)
  * - Open, navigate, search, scroll, find

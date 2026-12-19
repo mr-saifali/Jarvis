@@ -1,5 +1,5 @@
 /**
- * J.A.R.V.I.S. Cron, Interval, One-Shot & Event Rule Evaluator
+ * MARCUS Cron, Interval, One-Shot & Event Rule Evaluator
  */
 
 const WEEKDAY_MAP = {

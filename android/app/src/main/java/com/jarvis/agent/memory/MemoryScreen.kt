@@ -18,7 +18,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jarvis.agent.data.JarvisConfig
+import com.jarvis.agent.data.MarcusConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,7 +44,7 @@ data class Memory(
 )
 
 @Composable
-fun MemoryScreen(config: JarvisConfig) {
+fun MemoryScreen(config: MarcusConfig) {
     val scope = rememberCoroutineScope()
     var memories by remember { mutableStateOf<List<Memory>>(emptyList()) }
     var newMemory by remember { mutableStateOf("") }
@@ -113,7 +113,7 @@ fun MemoryScreen(config: JarvisConfig) {
                 OutlinedTextField(
                     value = newMemory,
                     onValueChange = { newMemory = it },
-                    placeholder = { Text("What should Jarvis remember?", color = MutedSlate, fontSize = 13.sp) },
+                    placeholder = { Text("What should Marcus remember?", color = MutedSlate, fontSize = 13.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = ArcCyan, unfocusedBorderColor = GlassBorder,
@@ -289,7 +289,7 @@ fun MemoryCard(memory: Memory, onDelete: () -> Unit) {
     }
 }
 
-private fun fetchMemories(config: JarvisConfig): List<Memory> {
+private fun fetchMemories(config: MarcusConfig): List<Memory> {
     val base = config.brainUrl.trimEnd('/')
     val url = URL("$base/api/memory")
     val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -318,7 +318,7 @@ private fun fetchMemories(config: JarvisConfig): List<Memory> {
     }
 }
 
-private fun addMemory(config: JarvisConfig, text: String): Int {
+private fun addMemory(config: MarcusConfig, text: String): Int {
     val base = config.brainUrl.trimEnd('/')
     val url = URL("$base/api/memory")
     val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -338,7 +338,7 @@ private fun addMemory(config: JarvisConfig, text: String): Int {
     }
 }
 
-private fun deleteMemory(config: JarvisConfig, id: String): Int {
+private fun deleteMemory(config: MarcusConfig, id: String): Int {
     val base = config.brainUrl.trimEnd('/')
     val url = URL("$base/api/memory?id=${java.net.URLEncoder.encode(id, "UTF-8")}")
     val conn = (url.openConnection() as HttpURLConnection).apply {

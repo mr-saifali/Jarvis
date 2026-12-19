@@ -2,13 +2,13 @@ package com.jarvis.agent.service
 
 import android.content.Context
 import com.jarvis.agent.abilities.AbilityCatalog
-import com.jarvis.agent.data.JarvisApiClient
-import com.jarvis.agent.data.JarvisConfig
-import com.jarvis.agent.data.JarvisLogStore
+import com.jarvis.agent.data.MarcusApiClient
+import com.jarvis.agent.data.MarcusConfig
+import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfile
 import com.jarvis.agent.data.OperatorProfileStore
 import com.jarvis.agent.data.PairingRequired
-import com.jarvis.agent.persona.JarvisPersonaEngine
+import com.jarvis.agent.persona.MarcusPersonaEngine
 import com.jarvis.agent.persona.PersonaContext
 import com.jarvis.agent.personal.LocalAction
 import com.jarvis.agent.personal.OfflineCommandParser
@@ -37,7 +37,7 @@ data class CommandOutcome(
 ) {
     val statusLabel: String
         get() = when (state) {
-            CommandState.LOCAL_ANSWER -> "JARVIS · ON-PHONE ANSWER"
+            CommandState.LOCAL_ANSWER -> "MARCUS · ON-PHONE ANSWER"
             CommandState.LOCAL_EXECUTED -> "EXECUTED LOCALLY"
             CommandState.LOCAL_FAILED -> "LOCAL ACTION NEEDS ATTENTION"
             CommandState.BRAIN_ANSWER -> "BRAIN ANSWER"
@@ -50,9 +50,9 @@ data class CommandOutcome(
 }
 
 /** Shared by the HUD, Quick Settings, floating chat and notification command bar. */
-class JarvisCommandProcessor(context: Context) {
+class MarcusCommandProcessor(context: Context) {
     private val appContext = context.applicationContext
-    private val config = JarvisConfig(appContext)
+    private val config = MarcusConfig(appContext)
     private val profiles = OperatorProfileStore(appContext)
     private val catalog = AbilityCatalog(appContext)
     private val executor = DeviceActionExecutor(appContext)
@@ -95,14 +95,14 @@ class JarvisCommandProcessor(context: Context) {
             voiceAbilities = counts.voice
         )
 
-        JarvisPersonaEngine.respond(input, personaContext)?.let { reply ->
-            JarvisLogStore.append("Local persona: $reply")
+        MarcusPersonaEngine.respond(input, personaContext)?.let { reply ->
+            MarcusLogStore.append("Local persona: $reply")
             return finish(CommandOutcome(reply, CommandState.LOCAL_ANSWER, profile), speakResponse)
         }
 
-        val prompt = JarvisPersonaEngine.stripWakeWord(input)
+        val prompt = MarcusPersonaEngine.stripWakeWord(input)
         if (prompt.isEmpty()) {
-            return finish(CommandOutcome("Say a command after “Jarvis”, for example: Jarvis, status report.", CommandState.ERROR, profile), speakResponse)
+            return finish(CommandOutcome("Say a command after “Marcus”, for example: Marcus, status report.", CommandState.ERROR, profile), speakResponse)
         }
         val localActions = OfflineCommandParser.parse(prompt)
         if (localActions != null && (config.localFirst || config.pairingPaused)) {
@@ -110,7 +110,7 @@ class JarvisCommandProcessor(context: Context) {
         }
 
         return try {
-            val response = JarvisApiClient(config).sendCommand(prompt, profile)
+            val response = MarcusApiClient(config).sendCommand(prompt, profile)
             val command = response.optJSONObject("command")
             val status = command?.optString("status", "")?.ifBlank { response.optString("status", "") }.orEmpty()
             val summary = response.optString("summary", "Command submitted").ifBlank { "Command submitted" }
@@ -145,7 +145,7 @@ class JarvisCommandProcessor(context: Context) {
                     profile
                 )
             }
-            JarvisLogStore.append("Brain ${outcome.state}: ${outcome.message}")
+            MarcusLogStore.append("Brain ${outcome.state}: ${outcome.message}")
             finish(outcome, speakResponse && !prompt.startsWith("say ", ignoreCase = true) && !prompt.startsWith("speak ", ignoreCase = true))
         } catch (_: PairingRequired) {
             finish(CommandOutcome(
@@ -160,7 +160,7 @@ class JarvisCommandProcessor(context: Context) {
                 profile
             ), speakResponse)
         } catch (e: Exception) {
-            JarvisLogStore.append("Command submission unconfirmed: ${e.message}")
+            MarcusLogStore.append("Command submission unconfirmed: ${e.message}")
             finish(CommandOutcome(
                 "I could not confirm submission, ${profile.name}. Check the connection and command history before retrying; I am not assuming the action ran.",
                 CommandState.ERROR,
@@ -197,7 +197,7 @@ class JarvisCommandProcessor(context: Context) {
         } else {
             "Local execution needs attention, ${profile.name}. Android accepted $accepted/${actions.size} step(s). ${failed.joinToString("; ").ifBlank { "One or more steps did not complete" }}. Check Setup permissions; remaining workflow steps may have been skipped."
         }
-        JarvisLogStore.append("Local $status: $message")
+        MarcusLogStore.append("Local $status: $message")
         val explicitlySpoke = actions.any { it.type == "speak_tts" }
         return finish(
             CommandOutcome(message, if (status == "completed") CommandState.LOCAL_EXECUTED else CommandState.LOCAL_FAILED, profile),
@@ -208,7 +208,7 @@ class JarvisCommandProcessor(context: Context) {
     private suspend fun finish(outcome: CommandOutcome, speakResponse: Boolean): CommandOutcome {
         if (speakResponse && config.voiceFeedback) {
             withContext(Dispatchers.Main) {
-                JarvisVoiceEngine.speak(appContext, outcome.message, outcome.profile.language)
+                MarcusVoiceEngine.speak(appContext, outcome.message, outcome.profile.language)
             }
         }
         return outcome

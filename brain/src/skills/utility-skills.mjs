@@ -1,5 +1,5 @@
 /**
- * J.A.R.V.I.S. — Utility Skills
+ * MARCUS — Utility Skills
  * Weather, News, Translation, Units, Dictionary, Math, OCR, etc.
  * Sab free APIs use karte hain (no API key needed for most)
  */

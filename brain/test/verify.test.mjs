@@ -9,7 +9,7 @@ import { ModelUnavailable } from "../src/llm/index.mjs";
 import { dispatchAgentCommand } from "../src/engine.mjs";
 
 function fixture(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), "jarvis-verify-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "marcus-verify-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return new LocalJsonStore(path.join(dir, "state.json"));
 }

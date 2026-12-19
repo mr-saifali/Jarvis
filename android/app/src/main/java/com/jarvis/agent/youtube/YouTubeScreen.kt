@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jarvis.agent.data.JarvisConfig
+import com.jarvis.agent.data.MarcusConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,7 +46,7 @@ data class YouTubeResult(
 )
 
 @Composable
-fun YouTubeScreen(config: JarvisConfig) {
+fun YouTubeScreen(config: MarcusConfig) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
@@ -229,7 +229,7 @@ fun YouTubeVideoCard(video: YouTubeResult, onClick: () -> Unit) {
     }
 }
 
-private fun searchYouTube(config: JarvisConfig, query: String): List<YouTubeResult> {
+private fun searchYouTube(config: MarcusConfig, query: String): List<YouTubeResult> {
     val base = config.brainUrl.trimEnd('/')
     val encoded = URLEncoder.encode(query, "UTF-8")
     val url = URL("$base/api/agent/youtube?q=$encoded")

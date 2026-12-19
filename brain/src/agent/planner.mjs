@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Agent planner.
+ * MARCUS X — Agent planner.
  * Deterministic planner hamesha pehle; model sirf tab jab request novel/compound ho.
  * Model ka plan validator se guzarta hai — model kabhi bhi seedha execute nahi karta.
  */
@@ -8,7 +8,7 @@ import { planTask } from "../llm/router.mjs";
 import { buildContext } from "../memory/index.mjs";
 import { toolForModel, validateActions } from "./tools.mjs";
 
-const SYSTEM = `You are J.A.R.V.I.S., a personal agent running on the user's Android phone.
+const SYSTEM = `You are MARCUS, a personal agent running on the user's Android phone.
 Turn the request into an ordered plan using ONLY the provided tools.
 Rules:
 - Preserve the user's order. Do not add actions that were not requested.

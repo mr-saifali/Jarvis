@@ -206,7 +206,7 @@ fun StarkOverview(
                     onValueChange = onCommandTextChange,
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !busy,
-                    placeholder = { Text("Try “Jarvis, status report”", color = HudColors.MutedSlate) },
+                    placeholder = { Text("Try “Marcus, status report”", color = HudColors.MutedSlate) },
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -235,7 +235,7 @@ fun StarkOverview(
             if (outcome != null) {
                 HudGlassCard(accent = outcomeColor(outcome.state)) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("JARVIS RESPONSE", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.4.sp, color = HudColors.MutedSlate)
+                        Text("MARCUS RESPONSE", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.4.sp, color = HudColors.MutedSlate)
                         HudBadge(outcome.statusLabel, outcomeColor(outcome.state))
                     }
                     Text(outcome.message, fontSize = 14.sp, color = HudColors.IceWhite, lineHeight = 21.sp)
@@ -382,7 +382,7 @@ private fun OperatorProfileDialog(initial: OperatorProfile, onDismiss: () -> Uni
         title = { Text("Operator identity", color = HudColors.IceWhite) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = draft.name, onValueChange = { draft = draft.copy(name = it.take(40)) }, label = { Text("Name / how JARVIS addresses you") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = draft.name, onValueChange = { draft = draft.copy(name = it.take(40)) }, label = { Text("Name / how MARCUS addresses you") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = draft.callSign, onValueChange = { draft = draft.copy(callSign = it.take(24)) }, label = { Text("Call sign") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = draft.title, onValueChange = { draft = draft.copy(title = it.take(60)) }, label = { Text("Interface title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text("VOICE LOCALE", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = HudColors.TitaniumGold)

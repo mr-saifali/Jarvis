@@ -65,7 +65,7 @@ class FollowActivity : ComponentActivity() {
                         val items=selected.map { e ->
                             require(e.text.isNotBlank()) { "Fill in each selected action." }
                             val whenMs=if(e.kind=="reminder") {
-                                require(NotificationManagerCompat.from(this@FollowActivity).areNotificationsEnabled()) { "Enable Jarvis notifications or deselect reminders." }
+                                require(NotificationManagerCompat.from(this@FollowActivity).areNotificationsEnabled()) { "Enable Marcus notifications or deselect reminders." }
                                 val raw="${e.date} ${e.time}"; val parsed=runCatching { fmt.parse(raw) }.getOrNull()
                                 require(parsed!=null && fmt.format(parsed)==raw && parsed.time>System.currentTimeMillis()) { "Choose a valid future date and time for each reminder." }; parsed.time
                             } else 0L

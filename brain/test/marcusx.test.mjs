@@ -10,6 +10,7 @@ import { listSkillManifests, isSafePublicUrl } from "../src/skills/registry.mjs"
 import { AgentLoop } from "../src/agent/agent-loop.mjs";
 import { SafetyGuard, SAFETY_LEVELS } from "../src/agent/safety-guard.mjs";
 import { evaluateRules } from "../src/engine.mjs";
+import { stripWakeWord } from "../src/marcus-request.mjs";
 import { ABILITY_CATALOG, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
 
 process.env.JARVIS_OPERATOR_TOKEN = "test-operator";
@@ -48,10 +49,28 @@ function invokeHandler(handler, { method = "GET", url = "/api/health", headers =
 }
 
 function fixture(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-x-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "marcus-x-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return new LocalJsonStore(path.join(dir, "state.json"));
 }
+
+test("Marcus is the only accepted wake word and retired forms cannot queue actions", async t => {
+  assert.equal(stripWakeWord("Hey Marcus, status report"), "status report");
+  assert.equal(stripWakeWord("Marcus suno: status report"), "status report");
+  assert.equal(stripWakeWord("open WhatsApp"), "open WhatsApp");
+  assert.equal(stripWakeWord("Hey Jarvis, status report"), "");
+  assert.equal(stripWakeWord("J.A.R.V.I.S., status report"), "");
+
+  const store = fixture(t);
+  const handler = createApiHandler(() => store);
+  const res = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/command",
+    body: { prompt: "Jarvis, open WhatsApp", deviceId: "sim-pixel-9" }
+  });
+  assert.equal(res.status, 400);
+  assert.equal((await store.listCommands()).length, 0);
+});
 
 test("/api/models reports masked providers and budget status", async t => {
   const store = fixture(t);
@@ -213,7 +232,7 @@ test("Chat falls back gracefully without a model", async t => {
   assert.ok(res.data.sessionId);
 });
 
-test("Local JARVIS persona answers persist without claiming model use", async t => {
+test("Local MARCUS persona answers persist without claiming model use", async t => {
   const store = fixture(t);
   const handler = createApiHandler(() => store);
   for (const key of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]) delete process.env[key];
@@ -221,15 +240,15 @@ test("Local JARVIS persona answers persist without claiming model use", async t 
   const greeting = await invokeHandler(handler, {
     method: "POST",
     url: "/api/chat/session",
-    body: { message: "Hey Jarvis" }
+    body: { message: "Hey Marcus" }
   });
   assert.equal(greeting.status, 200);
   assert.equal(greeting.data.direct, true);
   assert.equal(greeting.data.modelUsed, false);
-  assert.match(greeting.data.reply, /JARVIS core is ready/i);
+  assert.match(greeting.data.reply, /MARCUS core is ready/i);
   const session = await store.getSession(greeting.data.sessionId);
   assert.equal(session.messages.length, 2);
-  assert.equal(session.messages[0].content, "Hey Jarvis");
+  assert.equal(session.messages[0].content, "Hey Marcus");
 
   const followUp = await invokeHandler(handler, {
     method: "POST",
@@ -563,7 +582,7 @@ test("Briefing endpoint returns deterministic facts without a model", async t =>
   assert.equal(res.data.modelUsed, false);
 });
 
-test("Jarvis X endpoints degrade gracefully when new Supabase tables are absent", async t => {
+test("Marcus X endpoints degrade gracefully when new Supabase tables are absent", async t => {
   const http = await import("node:http");
   const { SupabaseRestStore } = await import("../src/store.mjs");
   const tables = {

@@ -40,7 +40,7 @@ internal fun AssistantSetup() {
     var hint by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         held = selected()
-        hint = if (held) "Jarvis is your default assistant." else fallback
+        hint = if (held) "Marcus is your default assistant." else fallback
     }
 
     Column(
@@ -62,7 +62,7 @@ internal fun AssistantSetup() {
         )
         Text("Assistant shortcut", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = IceWhite)
         Text(
-            "Use your phone's assistant gesture to bring up Jarvis over the app you're using. No floating-window or accessibility permission needed.",
+            "Use your phone's assistant gesture to bring up Marcus over the app you're using. No floating-window or accessibility permission needed.",
             fontSize = 13.sp, color = MutedSlate
         )
         Button(
@@ -82,7 +82,7 @@ internal fun AssistantSetup() {
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
         ) {
             Text(
-                if (held) "MANAGE DEFAULT ASSISTANT" else "CHOOSE JARVIS AS ASSISTANT",
+                if (held) "MANAGE DEFAULT ASSISTANT" else "CHOOSE MARCUS AS ASSISTANT",
                 fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.5.sp
             )
         }

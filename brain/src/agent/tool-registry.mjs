@@ -1,4 +1,4 @@
-// J.A.R.V.I.S. — Tool Registry
+// MARCUS — Tool Registry
 // Defines all tools the agent can call — unified schema across providers
 import crypto from 'node:crypto';
 
@@ -229,13 +229,13 @@ const TOOLS = [
   {
     name: 'save_note',
     category: TOOL_CATEGORIES.CLOUD,
-    description: 'Save a note to the Jarvis vault',
+    description: 'Save a note to the Marcus vault',
     parameters: {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Note title' },
         content: { type: 'string', description: 'Note content' },
-        destination: { type: 'string', enum: ['Jarvis', 'Notion', 'Google Drive'], description: 'Storage destination' }
+        destination: { type: 'string', enum: ['Marcus', 'Notion', 'Google Drive'], description: 'Storage destination' }
       },
       required: ['title', 'content']
     },

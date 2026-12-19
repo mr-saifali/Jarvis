@@ -1,4 +1,4 @@
--- J.A.R.V.I.S. Memory Schema (Supabase / PostgreSQL)
+-- MARCUS Memory Schema (Supabase / PostgreSQL)
 -- Requires pgvector extension for semantic search
 -- Requires pg_trgm extension for trigram-based tag search
 
@@ -149,7 +149,7 @@ GRANT EXECUTE ON FUNCTION public.jarvis_search_memory TO service_role;
 -- Seed some starter memories (optional)
 INSERT INTO public.jarvis_memory (id, type, content, metadata, importance, tags, source)
 VALUES
-  ('mem_seed_welcome', 'fact', 'User is building J.A.R.V.I.S., an advanced personal AI assistant for Android.', '{"origin": "setup"}', 7, 'project,jarvis', 'system'),
+  ('mem_seed_welcome', 'fact', 'User is building MARCUS, an advanced personal AI assistant for Android.', '{"origin": "setup"}', 7, 'project,jarvis', 'system'),
   ('mem_seed_location', 'fact', 'User is located in Patna, Bihar, India.', '{"city": "Patna", "state": "Bihar", "country": "IN"}', 6, 'location', 'system'),
   ('mem_seed_language', 'preference', 'User communicates in Hindi/Hinglish and English.', '{"languages": ["hi", "en"], "style": "hinglish"}', 8, 'language,preference', 'system')
 ON CONFLICT (id) DO NOTHING;

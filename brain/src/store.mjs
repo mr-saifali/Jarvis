@@ -1,5 +1,5 @@
 /**
- * J.A.R.V.I.S. Persistence Store
+ * MARCUS Persistence Store
  * - Uses Supabase PostgREST when SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (or ANON_KEY) are set
  * - Falls back cleanly to local JSON file storage (brain/data/db.json) for local dev/testing
  */
@@ -97,8 +97,8 @@ function defaultLocalState() {
       {
         id: "vault_seed_1",
         destination: "Notion",
-        title: "Jarvis Core Ready",
-        content: "Connected to Jarvis Brain local persistence & Android simulator.",
+        title: "Marcus Core Ready",
+        content: "Connected to Marcus Brain local persistence & Android simulator.",
         created_at: now
       }
     ],
@@ -115,7 +115,7 @@ function defaultLocalState() {
         id: "log_seed_1",
         level: "info",
         source: "brain",
-        message: "Jarvis local store initialized.",
+        message: "Marcus local store initialized.",
         meta: null,
         created_at: now
       }
@@ -375,7 +375,7 @@ export class LocalJsonStore {
     return row;
   }
 
-  // ---------- Jarvis X: memory ----------
+  // ---------- Marcus X: memory ----------
   async createMemory(memory) {
     const db = this._read();
     const row = { created_at: new Date().toISOString(), ...memory };
@@ -443,7 +443,7 @@ export class LocalJsonStore {
     return true;
   }
 
-  // ---------- Jarvis X: traces / cost ----------
+  // ---------- Marcus X: traces / cost ----------
   async addTrace(trace) {
     const db = this._read();
     const row = { created_at: new Date().toISOString(), ...trace };
@@ -466,7 +466,7 @@ export class LocalJsonStore {
       .reduce((sum, t) => sum + Number(t.cost_usd || 0), 0);
   }
 
-  // ---------- Jarvis X: goals / nudges ----------
+  // ---------- Marcus X: goals / nudges ----------
   async createGoal(goal) {
     const db = this._read();
     const row = { created_at: new Date().toISOString(), status: "active", ...goal };
@@ -528,7 +528,7 @@ export class LocalJsonStore {
     return this._read().nudges.filter((n) => new Date(n.created_at).getTime() >= since).length;
   }
 
-  // ---------- Jarvis X: skills ----------
+  // ---------- Marcus X: skills ----------
   async createSkill(skill) {
     const db = this._read();
     const row = { created_at: new Date().toISOString(), enabled: true, ...skill };
@@ -554,7 +554,7 @@ export class LocalJsonStore {
     return true;
   }
 
-  // ---------- Jarvis X: chat sessions ----------
+  // ---------- Marcus X: chat sessions ----------
   async createSession(session) {
     const db = this._read();
     const row = { created_at: new Date().toISOString(), messages: [], ...session };
@@ -895,7 +895,7 @@ export class SupabaseRestStore {
     }
   }
 
-  // ---------- Jarvis X: memory ----------
+  // ---------- Marcus X: memory ----------
   async createMemory(memory) {
     const rows = await this._safe(
       this._rest("jarvis_memories", { method: "POST", body: memory }),
@@ -975,7 +975,7 @@ export class SupabaseRestStore {
     return true;
   }
 
-  // ---------- Jarvis X: traces / cost ----------
+  // ---------- Marcus X: traces / cost ----------
   async addTrace(trace) {
     const rows = await this._safe(this._rest("jarvis_traces", { method: "POST", body: trace }), null);
     return rows?.[0] || trace;
@@ -1000,7 +1000,7 @@ export class SupabaseRestStore {
     return Number(rows?.[0]?.sum || 0);
   }
 
-  // ---------- Jarvis X: goals / nudges ----------
+  // ---------- Marcus X: goals / nudges ----------
   async createGoal(goal) {
     const rows = await this._safe(this._rest("jarvis_goals", { method: "POST", body: goal }), null);
     return rows?.[0] || { status: "active", ...goal };
@@ -1065,7 +1065,7 @@ export class SupabaseRestStore {
     return rows.filter((n) => new Date(n.created_at).getTime() >= since).length;
   }
 
-  // ---------- Jarvis X: skills ----------
+  // ---------- Marcus X: skills ----------
   async createSkill(skill) {
     const rows = await this._safe(
       this._rest("jarvis_skills", {
@@ -1103,7 +1103,7 @@ export class SupabaseRestStore {
     return true;
   }
 
-  // ---------- Jarvis X: chat sessions ----------
+  // ---------- Marcus X: chat sessions ----------
   async createSession(session) {
     const rows = await this._safe(this._rest("jarvis_sessions", { method: "POST", body: session }), null);
     return rows?.[0] || { messages: [], ...session };

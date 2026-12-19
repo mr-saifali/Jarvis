@@ -112,7 +112,7 @@ test("Scheduler evaluates cron expressions and event rules accurately", () => {
 });
 
 test("API works end-to-end with LocalJsonStore including approval and simulator lock", async () => {
-  const tmpFile = path.join(os.tmpdir(), `jarvis-test-${Date.now()}.json`);
+  const tmpFile = path.join(os.tmpdir(), `marcus-test-${Date.now()}.json`);
   const store = new LocalJsonStore(tmpFile);
   const handler = createApiHandler(() => store);
 
@@ -120,6 +120,9 @@ test("API works end-to-end with LocalJsonStore including approval and simulator 
     const health = await invokeHandler(handler, { method: "GET", url: "/api/health" });
     assert.equal(health.status, 200);
     assert.equal(health.data.ok, true);
+    assert.equal(health.data.service, "jarvis-brain");
+    assert.equal(health.data.marcusX, true);
+    assert.equal("jarvisX" in health.data, false);
 
     // Sensitive command awaits approval
     const cmdRes = await invokeHandler(handler, {
@@ -157,7 +160,7 @@ test("API works end-to-end with LocalJsonStore including approval and simulator 
 });
 
 test("API authenticates real Android devices via pairing token", async () => {
-  const tmpFile = path.join(os.tmpdir(), `jarvis-auth-${Date.now()}.json`);
+  const tmpFile = path.join(os.tmpdir(), `marcus-auth-${Date.now()}.json`);
   const store = new LocalJsonStore(tmpFile);
   const handler = createApiHandler(() => store);
 
@@ -262,7 +265,7 @@ test("API works against mocked Supabase PostgREST backend", async () => {
 });
 
 test("Operator and device boundaries; concurrent polls and retried acknowledgements", async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-boundary-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "marcus-boundary-"));
   t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
   const store = new LocalJsonStore(path.join(dir, "db"));
   const handler = createApiHandler(() => store);
@@ -291,7 +294,7 @@ test("Operator and device boundaries; concurrent polls and retried acknowledgeme
 
 test("Concurrent ticks claim one overdue occurrence and sensitive automations await approval", async t => {
   const {tickScheduler, evaluateRules} = await import("../src/engine.mjs");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-tick-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "marcus-tick-"));
   t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
   const store = new LocalJsonStore(path.join(dir, "db"));
   const automation = {name:"Message", actions:[{type:"send_message"}], target_device_id:"sim-pixel-9"};
@@ -303,7 +306,7 @@ test("Concurrent ticks claim one overdue occurrence and sensitive automations aw
 });
 
 test("Malformed local database is preserved", async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-corrupt-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "marcus-corrupt-"));
   t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
   const file = path.join(dir, "db");
   fs.writeFileSync(file, "truncated");

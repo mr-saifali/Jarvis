@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Model registry, pricing and provider configuration.
+ * MARCUS X — Model registry, pricing and provider configuration.
  *
  * Sab kuch env-driven hai: koi key repo/APK me nahi. Jo bhi provider available ho
  * (Anthropic / OpenAI / Google / Meta / OpenRouter-compatible), uska ID yahan daal do.

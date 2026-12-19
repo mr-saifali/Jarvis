@@ -1,5 +1,5 @@
 /**
- * J.A.R.V.I.S. — Live Page Inspector
+ * MARCUS — Live Page Inspector
  * Kisi bhi web page ko live inspect karo:
  * - Structure nikalo (headings, links, images, forms)
  * - Text content extract karo

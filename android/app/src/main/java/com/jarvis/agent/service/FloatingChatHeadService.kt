@@ -23,7 +23,7 @@ import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.jarvis.agent.data.JarvisLogStore
+import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfileStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,10 +32,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Floating Chat Head — Camera-sized pill + Voice Jarvis interface
+ * Floating Chat Head — Camera-sized pill + Voice Marcus interface
  *
  * - 12dp circular pill (punch-hole camera size)
- * - Tap → Voice overlay opens (sunne + bolne wala Jarvis)
+ * - Tap → Voice overlay opens (sunne + bolne wala Marcus)
  * - Speech recognition → send to Brain → TTS speak response
  * - Draggable anywhere on screen
  * - Auto-close after inactivity
@@ -100,7 +100,7 @@ class FloatingChatHeadService : Service() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        JarvisVoiceEngine.init(applicationContext)
+        MarcusVoiceEngine.init(applicationContext)
         createBubble()
         createVoiceOverlay()
     }
@@ -119,7 +119,7 @@ class FloatingChatHeadService : Service() {
 
         // Tiny "J" indicator
         val bubbleContainer = FrameLayout(this).apply {
-            contentDescription = "Open JARVIS voice interface"
+            contentDescription = "Open MARCUS voice interface"
             addView(bubbleView)
             val jText = TextView(this@FloatingChatHeadService).apply {
                 text = "J"
@@ -199,7 +199,7 @@ class FloatingChatHeadService : Service() {
 
         // Header
         val header = TextView(this).apply {
-            text = "J.A.R.V.I.S."
+            text = "MARCUS"
             setTextColor(ARC_CYAN)
             textSize = 12f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -451,7 +451,7 @@ class FloatingChatHeadService : Service() {
 
         scope.launch {
             try {
-                val outcome = JarvisCommandProcessor(applicationContext).process(command)
+                val outcome = MarcusCommandProcessor(applicationContext).process(command)
                 launch(Dispatchers.Main) {
                     statusText.text = outcome.statusLabel
                     statusText.setTextColor(
@@ -466,7 +466,7 @@ class FloatingChatHeadService : Service() {
                     scheduleAutoClose()
                 }
             } catch (e: Exception) {
-                JarvisLogStore.append("Floating command failed: ${e.message}")
+                MarcusLogStore.append("Floating command failed: ${e.message}")
                 launch(Dispatchers.Main) {
                     statusText.text = "NOT CONFIRMED"
                     statusText.setTextColor(0xFFFF4D6A.toInt())

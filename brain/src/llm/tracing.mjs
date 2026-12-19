@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Tracing, cost accounting and budget guard.
+ * MARCUS X — Tracing, cost accounting and budget guard.
  * Har model call record hota hai; store.addTrace available ho to persist, warna memory me.
  */
 import crypto from "node:crypto";

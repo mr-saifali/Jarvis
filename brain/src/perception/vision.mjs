@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Perception: screenshot/photo ko structured screen-state me badlo.
+ * MARCUS X — Perception: screenshot/photo ko structured screen-state me badlo.
  * Model env-driven hai (default GPT-6 Astra vision). Koi model na ho to caller
  * deterministic fallback use kare — kabhi bhi andha nahi chalta.
  */

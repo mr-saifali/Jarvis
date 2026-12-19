@@ -1,7 +1,7 @@
 import {parseWorkflow, selectBranch} from './conditional-workflow.mjs';
 import {parseLibraryCommand,applyLibraryCommand} from './automation-library.mjs';
 /**
- * J.A.R.V.I.S. Execution Engine (Simulator + Cloud Vault + Scheduler + Event Rules)
+ * MARCUS Execution Engine (Simulator + Cloud Vault + Scheduler + Event Rules)
  */
 import { assistantPlan, dailyBriefing } from "./assistant.mjs";
 import { makeId } from "./store.mjs";
@@ -11,7 +11,7 @@ import { planHybrid } from "./agent/planner.mjs";
 import { verifyActions, verificationSummary } from "./agent/verify.mjs";
 import { remember } from "./memory/index.mjs";
 import { llmConfig } from "./llm/index.mjs";
-import { handleDirectJarvisRequest, stripWakeWord } from "./jarvis-request.mjs";
+import { handleDirectMarcusRequest, stripWakeWord } from "./marcus-request.mjs";
 
 const CLOUD_ONLY_TYPES = new Set(["summarize_notifications", "save_to_vault"]);
 
@@ -58,11 +58,11 @@ export async function executeActionsForDevice(store, device, actions) {
 
     if (action.type === "save_to_vault") {
       const destination = action.destination || "Notion";
-      const title = action.title || "Jarvis Cloud Note";
+      const title = action.title || "Marcus Cloud Note";
       const content =
         summaryBuffer ||
         action.content ||
-        `Saved by Jarvis at ${new Date().toISOString()}`;
+        `Saved by Marcus at ${new Date().toISOString()}`;
       await store.createVaultEntry({
         id: makeId("vault"),
         destination,
@@ -103,7 +103,7 @@ export async function executeActionsForDevice(store, device, actions) {
           screenMessages.push({
             id: makeId("msg"),
             app: action.app || "WhatsApp",
-            from: "You (Jarvis)",
+            from: "You (Marcus)",
             to: action.recipient || "Contact",
             text: action.message || "",
             at: new Date().toISOString()
@@ -218,12 +218,12 @@ export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "au
   const prompt = stripWakeWord(rawPrompt);
   if (!prompt) {
     const device = await resolveTargetDevice(store, deviceId).catch(() => null);
-    const direct = await handleDirectJarvisRequest(store, { prompt: rawPrompt, settings, device, operator, source, deviceId });
+    const direct = await handleDirectMarcusRequest(store, { prompt: rawPrompt, settings, device, operator, source, deviceId });
     if (direct) return direct;
-    throw Object.assign(new Error("Say a command after “Jarvis”, for example: Jarvis, status report."), { status: 400 });
+    throw Object.assign(new Error("Say a command after “Marcus”, for example: Marcus, status report."), { status: 400 });
   }
   const directDevice = await resolveTargetDevice(store, deviceId).catch(() => null);
-  const direct = await handleDirectJarvisRequest(store, { prompt, settings, device: directDevice, operator, source, deviceId });
+  const direct = await handleDirectMarcusRequest(store, { prompt, settings, device: directDevice, operator, source, deviceId });
   if (direct) return direct;
   const recipe = parseLibraryCommand(prompt);
   if (recipe) {
@@ -250,7 +250,7 @@ export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "au
   if (source === "device" && plan.kind !== "command" && !reminder) throw new Error("Only own-device reminders may be scheduled from a phone");
   if (reminder && deviceId === "auto") deviceId = (await resolveTargetDevice(store, deviceId)).id;
 
-  // Jarvis X: novel/compound immediate requests ko agent lo (deterministic fallback intact).
+  // Marcus X: novel/compound immediate requests ko agent lo (deterministic fallback intact).
   if (plan.kind === "command" && llmConfig().enabled) {
     const fallbackIntent = plan.actions.some((a) => a.label?.startsWith("Execute intent:"));
     const agentMode = process.env.JARVIS_AGENT_MODE || "auto";
@@ -335,7 +335,7 @@ export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "au
 }
 
 /**
- * Jarvis X agent path: model plan (validated) → memory → approval → execution.
+ * Marcus X agent path: model plan (validated) → memory → approval → execution.
  * Deterministic planner isolated nahi hota; ye sirf novel/compound requests ke liye hai.
  */
 export async function dispatchAgentCommand(store, { prompt, deviceId = "auto", source = "user", sessionId = null, planner = null, deterministic = null }) {

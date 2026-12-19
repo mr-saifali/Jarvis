@@ -1,4 +1,4 @@
-// J.A.R.V.I.S. — Google Gemini Provider (Flash / Pro)
+// MARCUS — Google Gemini Provider (Flash / Pro)
 // Speed tasks, fallback, already integrated for workflows
 const PROVIDER = 'gemini';
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';

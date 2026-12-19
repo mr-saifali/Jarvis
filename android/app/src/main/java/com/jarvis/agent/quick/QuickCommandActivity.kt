@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.agent.HudColors
-import com.jarvis.agent.service.JarvisCommandProcessor
+import com.jarvis.agent.service.MarcusCommandProcessor
 import kotlinx.coroutines.launch
 
 class QuickCommandActivity : ComponentActivity() {
@@ -53,7 +53,7 @@ class QuickCommandActivity : ComponentActivity() {
                         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("J.A.R.V.I.S. // QUICK COMMAND", style = MaterialTheme.typography.titleLarge, color = HudColors.ArcCyan)
+                        Text("MARCUS // QUICK COMMAND", style = MaterialTheme.typography.titleLarge, color = HudColors.ArcCyan)
                         Text(
                             "LOCAL FIRST  •  SENSITIVE ACTIONS NEED APPROVAL",
                             fontFamily = FontFamily.Monospace,
@@ -77,7 +77,7 @@ class QuickCommandActivity : ComponentActivity() {
                                 try {
                                     dictate.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                                         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                        .putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to JARVIS"))
+                                        .putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to MARCUS"))
                                 } catch (_: ActivityNotFoundException) {
                                     result = "Voice input unavailable. Type your command instead."
                                 }
@@ -85,10 +85,10 @@ class QuickCommandActivity : ComponentActivity() {
                             Button(enabled = !busy && text.isNotBlank(), onClick = {
                                 val prompt = text.trim()
                                 busy = true
-                                result = "JARVIS is processing…"
+                                result = "MARCUS is processing…"
                                 lifecycleScope.launch {
                                     try {
-                                        val outcome = JarvisCommandProcessor(applicationContext).process(prompt)
+                                        val outcome = MarcusCommandProcessor(applicationContext).process(prompt)
                                         result = "${outcome.statusLabel}\n${outcome.message}"
                                         text = ""
                                     } catch (_: Exception) {

@@ -6,23 +6,23 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.jarvis.agent.data.JarvisApiClient
-import com.jarvis.agent.data.JarvisConfig
+import com.jarvis.agent.data.MarcusApiClient
+import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.OperatorProfileStore
 import com.jarvis.agent.service.DeviceActionExecutor
 import com.jarvis.agent.service.PhoneStateMonitor
 import java.util.concurrent.TimeUnit
 
-class JarvisHeartbeatWorker(
+class MarcusHeartbeatWorker(
     context: Context,
     params: WorkerParameters
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
         return try {
-            val config = JarvisConfig(applicationContext)
+            val config = MarcusConfig(applicationContext)
             if (config.pairingPaused) return Result.success()
-            val client = JarvisApiClient(config)
+            val client = MarcusApiClient(config)
             val executor = DeviceActionExecutor(applicationContext)
             val commands = client.sendHeartbeat(
                 PhoneStateMonitor.telemetryJson(applicationContext),
@@ -44,7 +44,7 @@ class JarvisHeartbeatWorker(
 
     companion object {
         fun schedule(context: Context) {
-            val req = PeriodicWorkRequestBuilder<JarvisHeartbeatWorker>(15, TimeUnit.MINUTES).build()
+            val req = PeriodicWorkRequestBuilder<MarcusHeartbeatWorker>(15, TimeUnit.MINUTES).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 "jarvis_periodic_heartbeat",
                 ExistingPeriodicWorkPolicy.KEEP,

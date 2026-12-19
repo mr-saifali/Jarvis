@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Memory extraction.
+ * MARCUS X — Memory extraction.
  * Model available ho to Opus facts nikalta hai; warna deterministic patterns.
  * Kabhi bhi poori user text seedha memory nahi banti — facts extract hote hain.
  */

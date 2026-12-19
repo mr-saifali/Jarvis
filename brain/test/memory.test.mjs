@@ -8,7 +8,7 @@ import { remember, recall, forget, buildContext, memorySummary, MemoryEngine, ME
 import { extractFactsDeterministic } from "../src/memory/extract.mjs";
 
 function fixture(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), "jarvis-memory-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "marcus-memory-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return new LocalJsonStore(path.join(dir, "state.json"));
 }

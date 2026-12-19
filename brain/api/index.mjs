@@ -1,6 +1,6 @@
 import {catalog} from '../src/automation-library.mjs';
 /**
- * J.A.R.V.I.S. Brain Serverless & HTTP API Handler
+ * MARCUS Brain Serverless & HTTP API Handler
  * Runs both as Vercel Serverless Function (/api/index.mjs) and inside src/server.mjs
  */
 import { createStoreFromEnv, defaultSimulatorDevice, makeId } from "../src/store.mjs";
@@ -24,7 +24,7 @@ import { getAgent, getToolRegistry, getSafetyGuard, SAFETY_LEVELS } from "../src
 import { executeWithToolCalling, listAgentTools } from "../src/agent/tool-agent.mjs";
 import { inspectPage, getLinks, getImages, getPageText, getElementInfo, getForms, getPageMeta, getPageStructure, comparePages, monitorPage, runInspectTool, INSPECT_TOOLS } from "../src/agent/inspect.mjs";
 import { resolveUrl, openInBrowser, searchAndOpen, findOnPage, scrollPage, browserNavigate, manageTabs, getHistory, getBookmarks, addBookmark, removeBookmark, searchHistory, runBrowserTool, BROWSER_TOOLS } from "../src/agent/browser-control.mjs";
-// Jarvis X base: memory API, chat sessions, proactive, perception, skills, LLM facade
+// Marcus X base: memory API, chat sessions, proactive, perception, skills, LLM facade
 import { remember, forget, memorySummary } from "../src/memory/index.mjs";
 import { chat } from "../src/chat/index.mjs";
 import { routeAndExecute, detectIntent } from "../src/chat/action-router.mjs";
@@ -38,7 +38,7 @@ import { aiSkills, runCode, analyzeSentiment, getTTSConfig, generateName, romanN
 import { productivitySkills, createEmailDraft, planDay, trackHealth, planWorkout, planStudy, findRecipe, generateInvoice, planTrip } from "../src/skills/productivity-skills.mjs";
 import { maskedConfig, budgetStatus, llmConfig } from "../src/llm/index.mjs";
 import { listAbilities, abilitySummary, getAbility, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
-import { sanitizeOperatorProfile } from "../src/persona/jarvis-persona.mjs";
+import { sanitizeOperatorProfile } from "../src/persona/marcus-persona.mjs";
 
 // Deploy verification ke liye — /api/health (public) ye version dikhata hai.
 const BRAIN_VERSION = "1.2.0";
@@ -259,7 +259,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
           ok: true,
           service: "jarvis-brain",
           version: BRAIN_VERSION,
-          jarvisX: true,
+          marcusX: true,
           runtime: process.env.VERCEL ? "vercel" : "node",
           supabase: hasSupabase,
           storage: store.mode,
@@ -630,7 +630,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         return sendJson(res, 200, { ok: true, notification: notif, triggered });
       }
 
-      // ---------------- Jarvis X: agent ----------------
+      // ---------------- Marcus X: agent ----------------
       if (method === "POST" && pathname === "/api/agent") {
         const body = await readBody(req);
         const prompt = String(body.prompt || "").trim();
@@ -660,7 +660,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         }
       }
 
-      // ---------------- Jarvis X: session chat (multi-turn + memory) ----------------
+      // ---------------- Marcus X: session chat (multi-turn + memory) ----------------
       if (method === "POST" && pathname === "/api/chat/session") {
         const body = await readBody(req);
         const result = await routeAndExecute(store, {
@@ -674,7 +674,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         return sendJson(res, 200, { ok: true, ...result });
       }
 
-      // ---------------- Jarvis X: memory ----------------
+      // ---------------- Marcus X: memory ----------------
       if (method === "GET" && pathname === "/api/memory") {
         const [memories, summary] = await Promise.all([
           store.listMemories(100, identity),
@@ -706,7 +706,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         return sendJson(res, 200, { ok: true, ...result });
       }
 
-      // ---------------- Jarvis X: models / budget / traces ----------------
+      // ---------------- Marcus X: models / budget / traces ----------------
       if (method === "GET" && pathname === "/api/models") {
         const cfg = llmConfig();
         const budget = await budgetStatus(store, cfg, new Date());
@@ -717,7 +717,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         return sendJson(res, 200, { ok: true, traces });
       }
 
-      // ---------------- Jarvis X: goals / proactive ----------------
+      // ---------------- Marcus X: goals / proactive ----------------
       if (method === "GET" && pathname === "/api/goals") {
         return sendJson(res, 200, { ok: true, goals: await store.listGoals() });
       }
@@ -748,7 +748,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         return sendJson(res, 200, { ok: true, ...result, device: device.id });
       }
 
-      // ---------------- Jarvis X: skills ----------------
+      // ---------------- Marcus X: skills ----------------
       if (method === "GET" && pathname === "/api/skills") {
         const installed = await store.listSkills();
         return sendJson(res, 200, { ok: true, skills: listSkillManifests(), installed });
@@ -764,7 +764,7 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         return sendJson(res, 200, { ok: true, ...result });
       }
 
-      // ---------------- Jarvis X: perception ----------------
+      // ---------------- Marcus X: perception ----------------
       if (method === "POST" && pathname === "/api/perception/describe") {
         const body = await readBody(req);
         try {

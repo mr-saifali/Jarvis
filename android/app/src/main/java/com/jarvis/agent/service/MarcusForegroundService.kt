@@ -18,9 +18,9 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
-import com.jarvis.agent.data.JarvisApiClient
-import com.jarvis.agent.data.JarvisConfig
-import com.jarvis.agent.data.JarvisLogStore
+import com.jarvis.agent.data.MarcusApiClient
+import com.jarvis.agent.data.MarcusConfig
+import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfileStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +32,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-class JarvisForegroundService : Service() {
+class MarcusForegroundService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollJob: Job? = null
@@ -44,7 +44,7 @@ class JarvisForegroundService : Service() {
         private const val NOTIF_ID = 101
 
         fun start(context: Context) {
-            val intent = Intent(context, JarvisForegroundService::class.java)
+            val intent = Intent(context, MarcusForegroundService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -55,22 +55,22 @@ class JarvisForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        JarvisVoiceEngine.init(applicationContext)
+        MarcusVoiceEngine.init(applicationContext)
         createNotificationChannel()
-        startForeground(NOTIF_ID, commandNotification("Expand and tap Ask Jarvis to give a command"))
+        startForeground(NOTIF_ID, commandNotification("Expand and tap Ask Marcus to give a command"))
     }
 
     private fun commandNotification(message: String): Notification {
         // Inline replies need a mutable PendingIntent; bind it to this non-exported service.
-        val intent = Intent(this, JarvisForegroundService::class.java).setAction(ASK)
+        val intent = Intent(this, MarcusForegroundService::class.java).setAction(ASK)
         val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
         val pending = PendingIntent.getService(this, 1, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutable)
-        val action = NotificationCompat.Action.Builder(android.R.drawable.ic_btn_speak_now, "Ask Jarvis", pending)
+        val action = NotificationCompat.Action.Builder(android.R.drawable.ic_btn_speak_now, "Ask Marcus", pending)
             .addRemoteInput(RemoteInput.Builder(INPUT).setLabel("Type a command").build())
             .setAuthenticationRequired(true).build()
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("J.A.R.V.I.S. command bar")
+            .setContentTitle("MARCUS command bar")
             .setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setVisibility(NotificationCompat.VISIBILITY_SECRET).setOnlyAlertOnce(true)
             .setOngoing(true).addAction(action).build()
@@ -89,7 +89,7 @@ class JarvisForegroundService : Service() {
                 input.length !in 1..1000 -> status("Enter a command between 1 and 1000 characters.")
                 else -> scope.launch {
                     try {
-                        val outcome = JarvisCommandProcessor(applicationContext).process(input)
+                        val outcome = MarcusCommandProcessor(applicationContext).process(input)
                         status("${outcome.statusLabel}: ${outcome.message}".take(500))
                     } catch (_: Exception) {
                         status("Could not confirm submission. Check connection and command history before retrying.")
@@ -104,12 +104,12 @@ class JarvisForegroundService : Service() {
     }
 
     private fun startPolling() {
-        val config = JarvisConfig(applicationContext)
-        val client = JarvisApiClient(config)
+        val config = MarcusConfig(applicationContext)
+        val client = MarcusApiClient(config)
         val executor = DeviceActionExecutor(applicationContext)
 
         pollJob = scope.launch {
-            JarvisLogStore.append("Foreground bridge online -> ${config.brainUrl}")
+            MarcusLogStore.append("Foreground bridge online -> ${config.brainUrl}")
             while (isActive) {
                 if (config.pairingPaused) { delay(3_000L); continue }
                 var sleepMs = 3_000L
@@ -118,15 +118,15 @@ class JarvisForegroundService : Service() {
                     val caps = collectCapabilities()
                     val commands = client.sendHeartbeat(telemetry, caps, OperatorProfileStore(applicationContext).profile)
                     for (cmd in commands) {
-                        JarvisLogStore.append("Executing: ${cmd.prompt}")
+                        MarcusLogStore.append("Executing: ${cmd.prompt}")
                         val (status, resultActions) = executor.executeActions(cmd.actions, config.voiceFeedback)
-                        JarvisLogStore.append("Ack ${cmd.id}: ${cmd.ackMessage}")
+                        MarcusLogStore.append("Ack ${cmd.id}: ${cmd.ackMessage}")
                         client.ackCommand(cmd.id, status, cmd.ackMessage, resultActions)
                     }
                 } catch (_: com.jarvis.agent.data.PairingRequired) {
                     status("Pairing required. Open Setup and tap Save & Connect.")
                 } catch (e: Exception) {
-                    JarvisLogStore.append("Heartbeat error: ${e.message}")
+                    MarcusLogStore.append("Heartbeat error: ${e.message}")
                     sleepMs = 8_000L
                 }
                 delay(sleepMs)
@@ -144,7 +144,7 @@ class JarvisForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Jarvis Background Service",
+                "Marcus Background Service",
                 NotificationManager.IMPORTANCE_LOW
             )
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

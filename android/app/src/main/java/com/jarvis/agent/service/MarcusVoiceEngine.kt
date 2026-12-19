@@ -2,11 +2,11 @@ package com.jarvis.agent.service
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
-import com.jarvis.agent.data.JarvisLogStore
+import com.jarvis.agent.data.MarcusLogStore
 import java.util.Locale
 
 /** Android TTS with initialization queuing, locale fallback and explicit interruption support. */
-object JarvisVoiceEngine {
+object MarcusVoiceEngine {
     private data class PendingSpeech(val text: String, val language: String)
 
     private val lock = Any()
@@ -21,7 +21,7 @@ object JarvisVoiceEngine {
             try {
                 tts = TextToSpeech(appContext) { status ->
                     if (status != TextToSpeech.SUCCESS) {
-                        JarvisLogStore.append("TTS initialization failed with status $status")
+                        MarcusLogStore.append("TTS initialization failed with status $status")
                         return@TextToSpeech
                     }
                     val engine = synchronized(lock) { tts } ?: return@TextToSpeech
@@ -36,7 +36,7 @@ object JarvisVoiceEngine {
                 }
             } catch (e: Exception) {
                 tts = null
-                JarvisLogStore.append("TTS unavailable: ${e.message}")
+                MarcusLogStore.append("TTS unavailable: ${e.message}")
             }
         }
     }
@@ -53,7 +53,7 @@ object JarvisVoiceEngine {
                     pending.add(PendingSpeech(clean, languageTag))
                     if (pending.size > 3) pending.removeAt(0)
                 }
-                JarvisLogStore.append("TTS queued while initializing: \"$clean\"")
+                MarcusLogStore.append("TTS queued while initializing: \"$clean\"")
                 return
             }
             speakNow(engine, clean, languageTag)
@@ -71,8 +71,8 @@ object JarvisVoiceEngine {
         }
         engine.setPitch(0.94f)
         engine.setSpeechRate(1.0f)
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_${System.currentTimeMillis()}")
-        JarvisLogStore.append("JARVIS spoke: \"$text\"")
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "marcus_${System.currentTimeMillis()}")
+        MarcusLogStore.append("MARCUS spoke: \"$text\"")
     }
 
     fun stop(context: Context) {
@@ -80,7 +80,7 @@ object JarvisVoiceEngine {
             pending.clear()
             tts?.stop()
         }
-        JarvisLogStore.append("JARVIS voice interrupted")
+        MarcusLogStore.append("MARCUS voice interrupted")
     }
 
     fun shutdown() {

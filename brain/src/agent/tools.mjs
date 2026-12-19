@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Tool registry.
+ * MARCUS X — Tool registry.
  * Model sirf in tools me se choose kar sakta hai; har tool ka schema, risk aur
  * deterministic validator hai. Model kabhi bhi arbitrary action nahi bhej sakta.
  */
@@ -75,7 +75,7 @@ const DEFINITIONS = {
     build: (a) => {
       const time = str(a.time, 5);
       if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(time)) throw bad("Alarm time must be HH:MM (24h).");
-      return base("set_alarm", `Alarm: ${time}`, { time, alarmLabel: str(a.label, 80) || "Jarvis Alarm" }, true);
+      return base("set_alarm", `Alarm: ${time}`, { time, alarmLabel: str(a.label, 80) || "Marcus Alarm" }, true);
     }
   },
   set_timer: {
@@ -85,7 +85,7 @@ const DEFINITIONS = {
     idempotent: false,
     build: (a) => {
       const seconds = num(a.seconds, 1, 86400, 60);
-      return base("set_timer", `Timer: ${seconds}s`, { seconds, timerLabel: str(a.label, 80) || "Jarvis Timer" }, true);
+      return base("set_timer", `Timer: ${seconds}s`, { seconds, timerLabel: str(a.label, 80) || "Marcus Timer" }, true);
     }
   },
   notify: {
@@ -96,11 +96,11 @@ const DEFINITIONS = {
     build: (a) => {
       const message = str(a.message, 300);
       if (!message) throw bad("notify needs a message.");
-      return base("notify", `Notify: ${message}`, { message, title: str(a.title, 80) || "J.A.R.V.I.S." });
+      return base("notify", `Notify: ${message}`, { message, title: str(a.title, 80) || "MARCUS" });
     }
   },
   speak_tts: {
-    description: "Speak text aloud with Jarvis voice.",
+    description: "Speak text aloud with Marcus voice.",
     parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     risk: "safe",
     idempotent: false,
@@ -133,7 +133,7 @@ const DEFINITIONS = {
     parameters: { type: "object", properties: { message: { type: "string" } } },
     risk: "safe",
     idempotent: false,
-    build: (a) => base("ring_phone", "Ring phone", { message: str(a.message, 200) || "Jarvis is locating your phone" })
+    build: (a) => base("ring_phone", "Ring phone", { message: str(a.message, 200) || "Marcus is locating your phone" })
   },
   set_battery_saver: {
     description: "Open Android battery-saver settings for a manual toggle; ordinary apps cannot reliably switch it silently.",
@@ -254,14 +254,14 @@ const DEFINITIONS = {
     build: () => base("summarize_notifications", "Summarize notifications")
   },
   save_to_vault: {
-    description: "Save a note to the Jarvis cloud vault. Requires approval before private content is stored.",
+    description: "Save a note to the Marcus cloud vault. Requires approval before private content is stored.",
     parameters: { type: "object", properties: { title: { type: "string" }, content: { type: "string" } }, required: ["title"] },
     risk: "sensitive",
     idempotent: true,
     build: (a) => base("save_to_vault", `Save to vault: ${str(a.title, 120)}`, {
       title: str(a.title, 120),
       content: str(a.content, 2000),
-      destination: "Jarvis"
+      destination: "Marcus"
     })
   },
   // --- sensitive: hamesha confirmation ---

@@ -3,6 +3,8 @@ package com.jarvis.agent
 import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -50,23 +52,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.jarvis.agent.abilities.AbilityCatalog
-import com.jarvis.agent.data.JarvisApiClient
-import com.jarvis.agent.data.JarvisConfig
-import com.jarvis.agent.data.JarvisLogStore
+import com.jarvis.agent.data.MarcusApiClient
+import com.jarvis.agent.data.MarcusConfig
+import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfile
 import com.jarvis.agent.data.OperatorProfileStore
 import com.jarvis.agent.service.DeviceActionExecutor
 import com.jarvis.agent.service.FloatingChatHeadService
-import com.jarvis.agent.service.JarvisAccessibilityService
-import com.jarvis.agent.service.JarvisForegroundService
-import com.jarvis.agent.service.JarvisNotificationService
-import com.jarvis.agent.service.JarvisVoiceEngine
-import com.jarvis.agent.service.JarvisCommandProcessor
+import com.jarvis.agent.service.MarcusAccessibilityService
+import com.jarvis.agent.service.MarcusForegroundService
+import com.jarvis.agent.service.MarcusNotificationService
+import com.jarvis.agent.service.MarcusVoiceEngine
+import com.jarvis.agent.service.MarcusCommandProcessor
 import com.jarvis.agent.service.CommandOutcome
 import com.jarvis.agent.service.CommandState
 import com.jarvis.agent.service.PhoneStateMonitor
 import com.jarvis.agent.service.StarkPhoneState
-import com.jarvis.agent.worker.JarvisHeartbeatWorker
+import com.jarvis.agent.worker.MarcusHeartbeatWorker
 import com.jarvis.agent.chat.ChatScreen
 import com.jarvis.agent.dashboard.DashboardScreen
 import com.jarvis.agent.tools.QuickToolsScreen
@@ -80,7 +82,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // ═══════════════════════════════════════════════════════
-// J.A.R.V.I.S. — Obsidian Void & Liquid Glass HUD
+// MARCUS — Obsidian Void & Liquid Glass HUD
 // Arc Reactor Cyan + Titanium Gold
 // ═══════════════════════════════════════════════════════
 
@@ -102,9 +104,9 @@ object HudColors {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val config = JarvisConfig(applicationContext)
-        JarvisVoiceEngine.init(applicationContext)
-        JarvisHeartbeatWorker.schedule(applicationContext)
+        val config = MarcusConfig(applicationContext)
+        MarcusVoiceEngine.init(applicationContext)
+        MarcusHeartbeatWorker.schedule(applicationContext)
 
         setContent {
             MaterialTheme(
@@ -117,7 +119,7 @@ class MainActivity : ComponentActivity() {
                     onSurface = HudColors.IceWhite
                 )
             ) {
-                JarvisHudScreen(config = config)
+                MarcusHudScreen(config = config)
             }
         }
     }
@@ -218,7 +220,7 @@ fun ArcReactorCore(size: Int = 120, onTap: (() -> Unit)? = null) {
             .size(size.dp)
             .clip(CircleShape)
             .then(if (coreTap != null) Modifier.clickable(onClick = coreTap) else Modifier)
-            .semantics { contentDescription = if (coreTap != null) "Speak to JARVIS" else "JARVIS reactor" }
+            .semantics { contentDescription = if (coreTap != null) "Speak to MARCUS" else "MARCUS reactor" }
             .background(
                 Brush.radialGradient(
                     listOf(
@@ -272,22 +274,23 @@ fun ArcReactorCore(size: Int = 120, onTap: (() -> Unit)? = null) {
 // ═══ MAIN HUD SCREEN ═══
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun JarvisHudScreen(config: JarvisConfig) {
+fun MarcusHudScreen(config: MarcusConfig) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val logs by JarvisLogStore.logs.collectAsState()
+    val logs by MarcusLogStore.logs.collectAsState()
 
     var brainUrl by remember { mutableStateOf(config.brainUrl) }
     var pairingToken by remember { mutableStateOf(config.pairingToken) }
+    var showPairingToken by rememberSaveable { mutableStateOf(false) }
     var voiceFeedback by remember { mutableStateOf(config.voiceFeedback) }
     var localFirst by remember { mutableStateOf(config.localFirst) }
     val profileStore = remember { OperatorProfileStore(context) }
     var operatorProfile by remember { mutableStateOf(profileStore.profile) }
     val abilityCatalog = remember { AbilityCatalog(context) }
-    val commandProcessor = remember { JarvisCommandProcessor(context) }
+    val commandProcessor = remember { MarcusCommandProcessor(context) }
     var section by rememberSaveable { mutableStateOf(if (config.pairingToken.isBlank()) "Setup" else "Core") }
     var commandText by remember { mutableStateOf("") }
-    var statusText by remember { mutableStateOf("Local JARVIS core ready") }
+    var statusText by remember { mutableStateOf("Local MARCUS core ready") }
     var outcome by remember { mutableStateOf<CommandOutcome?>(null) }
     var busy by remember { mutableStateOf(false) }
     var permTick by remember { mutableStateOf(0) }
@@ -299,6 +302,16 @@ fun JarvisHudScreen(config: JarvisConfig) {
             delay(5_000L)
             phoneState = PhoneStateMonitor.collect(context)
         }
+    }
+
+    fun copyCredential(label: String, value: String, confirmation: String) {
+        if (value.isBlank()) {
+            statusText = "$label is empty."
+            return
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+        statusText = confirmation
     }
 
     fun submitCommand(raw: String) {
@@ -313,9 +326,9 @@ fun JarvisHudScreen(config: JarvisConfig) {
                 statusText = result.message
                 if (result.state != CommandState.ERROR) commandText = ""
             } catch (e: Exception) {
-                JarvisLogStore.append("Command processor error: ${e.message}")
+                MarcusLogStore.append("Command processor error: ${e.message}")
                 val error = CommandOutcome(
-                    "JARVIS could not confirm that command. Check command history before retrying.",
+                    "MARCUS could not confirm that command. Check command history before retrying.",
                     CommandState.ERROR,
                     operatorProfile
                 )
@@ -332,7 +345,7 @@ fun JarvisHudScreen(config: JarvisConfig) {
     ) {
         permTick++
         phoneState = PhoneStateMonitor.collect(context)
-        JarvisLogStore.append("Updated runtime permissions")
+        MarcusLogStore.append("Updated runtime permissions")
     }
 
     val voiceLauncher = rememberLauncherForActivityResult(
@@ -346,7 +359,7 @@ fun JarvisHudScreen(config: JarvisConfig) {
                 .orEmpty()
             if (spoken.isNotEmpty()) {
                 commandText = spoken
-                JarvisLogStore.append("Voice heard: \"$spoken\"")
+                MarcusLogStore.append("Voice heard: \"$spoken\"")
                 submitCommand(spoken)
             }
         }
@@ -357,12 +370,12 @@ fun JarvisHudScreen(config: JarvisConfig) {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, operatorProfile.language)
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to JARVIS...")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to MARCUS...")
             }
             voiceLauncher.launch(intent)
         } catch (e: Exception) {
             statusText = "Voice input unavailable: ${e.message}. Type your command instead."
-            JarvisLogStore.append("Voice input unavailable: ${e.message}")
+            MarcusLogStore.append("Voice input unavailable: ${e.message}")
         }
     }
 
@@ -418,7 +431,7 @@ fun JarvisHudScreen(config: JarvisConfig) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(vertical = 16.dp)
             ) {
-                // ── JARVIS COMMAND CENTER ──
+                // ── MARCUS COMMAND CENTER ──
                 if (section == "Core") {
                     item("core") {
                         StarkOverview(
@@ -431,7 +444,7 @@ fun JarvisHudScreen(config: JarvisConfig) {
                             onProfileChange = {
                                 operatorProfile = it
                                 profileStore.profile = it
-                                JarvisLogStore.append("Operator profile updated")
+                                MarcusLogStore.append("Operator profile updated")
                             },
                             abilityCounts = abilityCatalog.counts,
                             commandText = commandText,
@@ -440,8 +453,8 @@ fun JarvisHudScreen(config: JarvisConfig) {
                             busy = busy,
                             onSubmit = ::submitCommand,
                             onVoice = ::launchVoice,
-                            onReplay = { JarvisVoiceEngine.speak(context, it.message, operatorProfile.language) },
-                            onStopVoice = { JarvisVoiceEngine.stop(context) },
+                            onReplay = { MarcusVoiceEngine.speak(context, it.message, operatorProfile.language) },
+                            onStopVoice = { MarcusVoiceEngine.stop(context) },
                             onOpenAbilities = { section = "Abilities" },
                             onOpenSetup = { section = "Setup" }
                         )
@@ -567,10 +580,44 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                 ),
                                 shape = RoundedCornerShape(12.dp)
                             )
+                            Text(
+                                "FULL PHONE ID // COPY FOR DEVICE MAPPING",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                letterSpacing = 1.sp,
+                                color = HudColors.MutedSlate
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = config.deviceId,
+                                    modifier = Modifier.weight(1f),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 13.sp,
+                                    color = HudColors.IceWhite
+                                )
+                                HudButton(
+                                    text = "COPY ID",
+                                    onClick = {
+                                        copyCredential(
+                                            "Marcus Phone ID",
+                                            config.deviceId,
+                                            "Full Phone ID copied."
+                                        )
+                                    }
+                                )
+                            }
                             OutlinedTextField(
                                 value = pairingToken, onValueChange = { pairingToken = it },
                                 label = { Text("Pairing Token", color = HudColors.MutedSlate, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
-                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                visualTransformation = if (showPairingToken) {
+                                    androidx.compose.ui.text.input.VisualTransformation.None
+                                } else {
+                                    androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                },
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = HudColors.ArcCyan, unfocusedBorderColor = HudColors.GlassBorder,
@@ -578,6 +625,32 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                     cursorColor = HudColors.ArcCyan, focusedLabelColor = HudColors.ArcCyan
                                 ),
                                 shape = RoundedCornerShape(12.dp)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HudButton(
+                                    text = if (showPairingToken) "HIDE TOKEN" else "SHOW TOKEN",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { showPairingToken = !showPairingToken }
+                                )
+                                HudButton(
+                                    text = "COPY TOKEN",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        copyCredential(
+                                            "Marcus Pairing Token",
+                                            pairingToken,
+                                            "Pairing token copied. Keep it private."
+                                        )
+                                    }
+                                )
+                            }
+                            Text(
+                                "Token sirf apne device par dikhayein/copy karein. Chat, screenshot ya public form me share na karein.",
+                                fontSize = 11.sp,
+                                color = HudColors.AmberWarning
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("ANDROID TEXT-TO-SPEECH", fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 1.sp, color = HudColors.IceWhite)
@@ -608,18 +681,18 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                     try {
                                         val latest = PhoneStateMonitor.collect(context)
                                         phoneState = latest
-                                        JarvisApiClient(config).registerDevice(
+                                        MarcusApiClient(config).registerDevice(
                                             PhoneStateMonitor.telemetryJson(latest),
                                             PhoneStateMonitor.capabilitiesJson(latest),
                                             operatorProfile
                                         )
-                                        JarvisForegroundService.start(context)
+                                        MarcusForegroundService.start(context)
                                         statusText = "Device registered and telemetry accepted. Heartbeat acknowledgement is tracked separately."
-                                        JarvisLogStore.append("Registered with $brainUrl")
-                                        if (voiceFeedback) JarvisVoiceEngine.speak(context, "Jarvis registered, ${operatorProfile.name}. Phone telemetry was accepted.")
+                                        MarcusLogStore.append("Registered with $brainUrl")
+                                        if (voiceFeedback) MarcusVoiceEngine.speak(context, "Marcus registered, ${operatorProfile.name}. Phone telemetry was accepted.")
                                     } catch (e: Exception) {
                                         statusText = "Connection not confirmed: ${e.message}"
-                                        JarvisLogStore.append("Pair error: ${e.message}")
+                                        MarcusLogStore.append("Pair error: ${e.message}")
                                     }
                                 }
                             })
@@ -657,8 +730,8 @@ fun JarvisHudScreen(config: JarvisConfig) {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) list.add(Manifest.permission.POST_NOTIFICATIONS)
                                 runtimePermsLauncher.launch(list.toTypedArray())
                             }
-                            HudPermRow("Accessibility Service", JarvisAccessibilityService.isReady()) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                            HudPermRow("Notification Access", JarvisNotificationService.isReady()) { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                            HudPermRow("Accessibility Service", MarcusAccessibilityService.isReady()) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                            HudPermRow("Notification Access", MarcusNotificationService.isReady()) { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                             HudPermRow("Unrestricted Battery", batteryUnrestricted) {
                                 val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply { data = Uri.parse("package:${context.packageName}") }
                                 context.startActivity(intent)
@@ -689,7 +762,7 @@ fun JarvisHudScreen(config: JarvisConfig) {
 
 // ═══ TOP HUD HEADER ═══
 @Composable
-fun HudHeader(config: JarvisConfig, statusText: String, chatHeadActive: Boolean, localOnline: Boolean = true) {
+fun HudHeader(config: MarcusConfig, statusText: String, chatHeadActive: Boolean, localOnline: Boolean = true) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -701,7 +774,7 @@ fun HudHeader(config: JarvisConfig, statusText: String, chatHeadActive: Boolean,
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             ArcReactorCore(size = 36)
             Column {
-                Text("JARVIS", fontWeight = FontWeight.Black, fontSize = 18.sp, letterSpacing = 4.sp, color = HudColors.IceWhite)
+                Text("MARCUS", fontWeight = FontWeight.Black, fontSize = 18.sp, letterSpacing = 4.sp, color = HudColors.IceWhite)
                 Text("PERSONAL ASSISTANT OS", fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 2.sp, color = HudColors.MutedSlate)
             }
         }

@@ -1,4 +1,4 @@
-// J.A.R.V.I.S. — Context Builder
+// MARCUS — Context Builder
 // Assembles comprehensive context for LLM: system prompt + memories + recent turns + device state + time profile
 import { getZonedParts } from '../scheduler.mjs';
 
@@ -251,7 +251,7 @@ export class ContextBuilder {
   async buildQuick(userMessage, deviceId = 'auto') {
     const messages = [];
 
-    const systemPrompt = `You are J.A.R.V.I.S., an AI assistant for an Android device. Current device: ${deviceId}. Respond concisely.`;
+    const systemPrompt = `You are MARCUS, an AI assistant for an Android device. Current device: ${deviceId}. Respond concisely.`;
     messages.push({ role: 'system', content: systemPrompt });
     messages.push({ role: 'user', content: userMessage });
 
@@ -285,7 +285,7 @@ export class ContextBuilder {
 }
 
 // Default system prompt template
-const DEFAULT_SYSTEM_PROMPT = `You are J.A.R.V.I.S. (Just A Rather Very Intelligent System), a personal AI assistant for the user's Android device.
+const DEFAULT_SYSTEM_PROMPT = `You are MARCUS, a personal AI assistant for the user's Android device.
 
 You are running as a cloud brain connected to the user's phone. You can:
 - Execute phone commands (open apps, send messages, control settings, etc.)

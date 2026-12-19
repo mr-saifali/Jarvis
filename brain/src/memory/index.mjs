@@ -1,5 +1,5 @@
 /**
- * JARVIS X — Memory API: remember / recall / forget / context builder.
+ * MARCUS X — Memory API: remember / recall / forget / context builder.
  * Merged PR #13 ka MemoryEngine bhi yahan re-export hota hai.
  */
 import { makeId } from "../store.mjs";

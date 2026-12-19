@@ -1,4 +1,4 @@
--- J.A.R.V.I.S. Users table for authentication
+-- MARCUS Users table for authentication
 -- Run this in Supabase SQL Editor
 
 CREATE TABLE IF NOT EXISTS public.jarvis_users (
