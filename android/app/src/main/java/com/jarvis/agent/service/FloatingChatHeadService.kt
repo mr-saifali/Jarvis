@@ -1,97 +1,131 @@
 package com.jarvis.agent.service
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
+import android.content.pm.PackageManager
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
-import android.os.Handler
-import android.os.Looper
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.util.TypedValue
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.animation.LinearInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.jarvis.agent.ExecutionStore
+import com.jarvis.agent.MainActivity
+import com.jarvis.agent.R
+import com.jarvis.agent.commandActionOutcome
+import com.jarvis.agent.data.MarcusApiClient
+import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfileStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-/**
- * Floating Chat Head — Camera-sized pill + Voice Marcus interface
- *
- * - 12dp circular pill (punch-hole camera size)
- * - Tap → Voice overlay opens (sunne + bolne wala Marcus)
- * - Speech recognition → send to Brain → TTS speak response
- * - Draggable anywhere on screen
- * - Auto-close after inactivity
- */
+/** User-initiated, cutout-aware Marcus pill and live task nudge. */
 class FloatingChatHeadService : Service() {
-
     private lateinit var windowManager: WindowManager
-    private lateinit var bubbleView: View
-    private lateinit var voiceOverlay: View
-    private lateinit var params: WindowManager.LayoutParams
-    private lateinit var overlayParams: WindowManager.LayoutParams
+    private lateinit var bubbleContainer: FrameLayout
+    private lateinit var bubbleParams: WindowManager.LayoutParams
+    private lateinit var nudgeView: LinearLayout
+    private lateinit var nudgeParams: WindowManager.LayoutParams
+    private lateinit var pillState: TextView
+    private lateinit var statusDot: View
+    private lateinit var statusText: TextView
+    private lateinit var taskText: TextView
+    private lateinit var responseText: TextView
+    private lateinit var inputText: EditText
+    private lateinit var confirmationPanel: LinearLayout
+    private lateinit var confirmationText: TextView
+    private lateinit var confirmAction: TextView
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var speechRecognizer: SpeechRecognizer? = null
     private var overlayOpen = false
     private var dragging = false
+    private var busy = false
     private var startX = 0f
     private var startY = 0f
     private var initialX = 0
     private var initialY = 0
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val handler = Handler(Looper.getMainLooper())
-    private var autoCloseRunnable: Runnable? = null
-
-    // Voice components
-    private var speechRecognizer: SpeechRecognizer? = null
-
-    // Overlay UI references
-    private lateinit var statusText: TextView
-    private lateinit var responseText: TextView
-    private lateinit var reactorView: View
-    private var reactorAnimator: android.animation.ValueAnimator? = null
+    private var safeLeft = 0
+    private var safeTop = 0
+    private var safeRight = 0
+    private var safeBottom = 0
+    private var latestEntryId: String? = null
+    private var latestOutcome: CommandOutcome? = null
+    private var pendingAction: Boolean? = null
 
     companion object {
-        // Camera-sized pill (punch-hole camera ~10-12dp)
-        private const val PILL_SIZE_DP = 14
-        private const val OVERLAY_WIDTH_DP = 300
-        private const val OVERLAY_HEIGHT_DP = 380
-        private const val AUTO_CLOSE_MS = 15000L
+        private const val CHANNEL_ID = "jarvis_floating_pill_channel"
+        private const val NOTIFICATION_ID = 142
+        private const val ACTION_STOP = "com.jarvis.agent.STOP_FLOATING_PILL"
+        private const val CARBON = 0xFF09090B.toInt()
+        private const val GRAPHITE = 0xFF101115.toInt()
+        private const val RECESSED = 0xFF0B0C0F.toInt()
+        private const val CHAMPAGNE = 0xFFC9A86A.toInt()
+        private const val CHAMPAGNE_DIM = 0xFF8A7147.toInt()
+        private const val SOFT_BRASS = 0xFFE5D3B3.toInt()
+        private const val IVORY = 0xFFF3EFE6.toInt()
+        private const val ASH = 0xFF948F86.toInt()
+        private const val MUTED = 0xFF5C5852.toInt()
+        private const val SAGE = 0xFF5B9A7E.toInt()
+        private const val AMBER = 0xFFD4884A.toInt()
+        private const val OXIDE = 0xFFB85448.toInt()
+        private const val HAIRLINE = 0xFF29262A.toInt()
 
-        // Obsidian Void theme
-        private const val VOID_BLACK = 0xFF030508.toInt()
-        private const val ARC_CYAN = 0xFF00E5FF.toInt()
-        private const val ARC_CYAN_DIM = 0xFF0088AA.toInt()
-        private const val TITANIUM_GOLD = 0xFFF5C451.toInt()
-        private const val ICE_WHITE = 0xFFF2F8FF.toInt()
-        private const val MUTED_SLATE = 0xFF6C8198.toInt()
-        private const val SUCCESS_NEON = 0xFF00FF88.toInt()
+        private val _running = MutableStateFlow(false)
+        val running: StateFlow<Boolean> = _running
 
-        fun start(context: Context) {
-            val intent = Intent(context, FloatingChatHeadService::class.java)
-            context.startService(intent)
+        fun start(context: Context): Boolean {
+            if (!Settings.canDrawOverlays(context)) {
+                MarcusLogStore.append("Floating pill not started: overlay permission is missing")
+                return false
+            }
+            return try {
+                val intent = Intent(context, FloatingChatHeadService::class.java)
+                ContextCompat.startForegroundService(context, intent)
+                true
+            } catch (e: Exception) {
+                MarcusLogStore.append("Floating pill start rejected: ${e.message}")
+                false
+            }
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, FloatingChatHeadService::class.java)
-            context.stopService(intent)
+            context.stopService(Intent(context, FloatingChatHeadService::class.java))
         }
     }
 
@@ -100,413 +134,601 @@ class FloatingChatHeadService : Service() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        createNotificationChannel()
+        startForeground(NOTIFICATION_ID, buildNotification())
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
         MarcusVoiceEngine.init(applicationContext)
-        createBubble()
-        createVoiceOverlay()
+        try {
+            createBubble()
+            createNudge()
+            observeExecution()
+            _running.value = true
+        } catch (e: Exception) {
+            MarcusLogStore.append("Floating pill view failed: ${e.message}")
+            stopSelf()
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP || !Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun createBubble() {
-        // Camera-sized circular pill
-        bubbleView = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(VOID_BLACK)
-                setStroke(dp(2), ARC_CYAN)
-            }
-            elevation = dp(4).toFloat()
+        val pillWidth = dp(164)
+        val pillHeight = dp(44)
+        bubbleContainer = FrameLayout(this).apply {
+            contentDescription = "Open Marcus controls"
+            background = drawable(RECESSED, dp(22).toFloat(), HAIRLINE)
+            elevation = dp(3).toFloat()
+            setPadding(dp(10), 0, dp(12), 0)
         }
-
-        // Tiny "J" indicator
-        val bubbleContainer = FrameLayout(this).apply {
-            contentDescription = "Open MARCUS voice interface"
-            addView(bubbleView)
-            val jText = TextView(this@FloatingChatHeadService).apply {
-                text = "J"
-                setTextColor(ARC_CYAN)
-                textSize = 8f
-                gravity = Gravity.CENTER
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-            }
-            addView(jText, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            ).apply { gravity = Gravity.CENTER })
+        val mark = TextView(this).apply {
+            text = "M"
+            setTextColor(SOFT_BRASS)
+            textSize = 23f
+            typeface = font(R.font.instrument_serif)
+            gravity = Gravity.CENTER
         }
+        bubbleContainer.addView(mark, FrameLayout.LayoutParams(dp(30), ViewGroup.LayoutParams.MATCH_PARENT))
+        statusDot = View(this).apply { background = drawable(SAGE, dp(4).toFloat()) }
+        bubbleContainer.addView(statusDot, FrameLayout.LayoutParams(dp(6), dp(6)).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            leftMargin = dp(34)
+        })
+        val labels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(46), 0, 0, 0)
+        }
+        labels.addView(TextView(this).apply {
+            text = "Marcus"
+            setTextColor(IVORY)
+            textSize = 13f
+            typeface = font(R.font.geist)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        pillState = TextView(this).apply {
+            text = "ON DEVICE"
+            setTextColor(ASH)
+            textSize = 7f
+            typeface = font(R.font.ibm_plex_mono)
+            letterSpacing = 0.08f
+        }
+        labels.addView(pillState, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        bubbleContainer.addView(labels, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        val pillSize = dp(PILL_SIZE_DP)
-        params = WindowManager.LayoutParams(
-            pillSize,
-            pillSize,
+        bubbleParams = WindowManager.LayoutParams(
+            pillWidth,
+            pillHeight,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (resources.displayMetrics.widthPixels / 2) - (pillSize / 2)
-            y = dp(80)
+            x = (displayWidth() - pillWidth) / 2
+            y = dp(8)
+            if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
-
-        // Touch: drag + tap
         bubbleContainer.setOnTouchListener { _, event ->
-            when (event.action) {
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dragging = false
                     startX = event.rawX
                     startY = event.rawY
-                    initialX = params.x
-                    initialY = params.y
+                    initialX = bubbleParams.x
+                    initialY = bubbleParams.y
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - startX
                     val dy = event.rawY - startY
-                    if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
-                        dragging = true
-                    }
+                    if (Math.abs(dx) > dp(5) || Math.abs(dy) > dp(5)) dragging = true
                     if (dragging) {
-                        params.x = initialX + dx.toInt()
-                        params.y = initialY + dy.toInt()
-                        windowManager.updateViewLayout(bubbleContainer, params)
+                        bubbleParams.x = initialX + dx.toInt()
+                        bubbleParams.y = initialY + dy.toInt()
+                        constrainBubble()
+                        runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!dragging) {
-                        toggleVoiceOverlay()
-                    }
+                    if (!dragging) expandNudge() else constrainBubble()
                     true
                 }
+                MotionEvent.ACTION_CANCEL -> { dragging = false; true }
                 else -> false
             }
         }
-
-        windowManager.addView(bubbleContainer, params)
+        windowManager.addView(bubbleContainer, bubbleParams)
+        observeInsets(bubbleContainer, false)
+        bubbleParams.y = safeTop + dp(8)
+        constrainBubble()
+        runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
     }
 
-    private fun createVoiceOverlay() {
-        val overlay = LinearLayout(this).apply {
+    private fun createNudge() {
+        nudgeView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = dp(24).toFloat()
-                setColor(0xF0030508.toInt())
-                setStroke(dp(1), 0x2900E5FF.toInt())
-            }
-            elevation = dp(24).toFloat()
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-
-        // Header
-        val header = TextView(this).apply {
-            text = "MARCUS"
-            setTextColor(ARC_CYAN)
-            textSize = 12f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            letterSpacing = 0.3f
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(4))
-        }
-        overlay.addView(header)
-
-        val subheader = TextView(this).apply {
-            text = "VOICE INTERFACE"
-            setTextColor(MUTED_SLATE)
-            textSize = 8f
-            typeface = android.graphics.Typeface.MONOSPACE
-            letterSpacing = 0.2f
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(16))
-        }
-        overlay.addView(subheader)
-
-        // Arc Reactor (animated circle)
-        reactorView = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0x1A00E5FF.toInt())
-                setStroke(dp(3), ARC_CYAN)
-            }
+            background = drawable(GRAPHITE, dp(18).toFloat(), HAIRLINE)
             elevation = dp(8).toFloat()
+            setPadding(dp(16), dp(16), dp(16), dp(16))
         }
-        val reactorContainer = FrameLayout(this).apply {
-            addView(reactorView, FrameLayout.LayoutParams(dp(80), dp(80)).apply {
-                gravity = Gravity.CENTER
-            })
-            // Inner glow
-            val innerGlow = View(this@FloatingChatHeadService).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(0x4400E5FF.toInt())
-                }
+        nudgeView.addView(TextView(this).apply {
+            text = "Marcus · live nudge"
+            setTextColor(SOFT_BRASS)
+            textSize = 18f
+            typeface = font(R.font.instrument_serif)
+        }, matchWidth())
+        nudgeView.addView(TextView(this).apply {
+            text = "SESSION RECEIPTS · NOT REMOTE HISTORY"
+            setTextColor(MUTED)
+            textSize = 8f
+            typeface = font(R.font.ibm_plex_mono)
+            setPadding(0, dp(3), 0, dp(10))
+        }, matchWidth())
+        taskText = textView("No task in this session", IVORY, 13f, R.font.geist, 3)
+        nudgeView.addView(taskText, matchWidth().apply { bottomMargin = dp(8) })
+        statusText = textView("Voice, text and approval controls", ASH, 10f, R.font.ibm_plex_mono, 2)
+        nudgeView.addView(statusText, matchWidth().apply { bottomMargin = dp(6) })
+        responseText = textView("Only returned states and artifacts appear here.", ASH, 12f, R.font.geist, 6)
+        nudgeView.addView(responseText, matchWidth().apply { bottomMargin = dp(12) })
+
+        val voice = actionButton("Voice")
+        voice.setOnClickListener { startListening() }
+        val approval = actionButton("Approval")
+        approval.setOnClickListener {
+            val outcome = latestOutcome
+            if (outcome?.state == CommandState.APPROVAL && outcome.commandId.isNotBlank()) {
+                showConfirmation(true)
+            } else {
+                statusText.text = "No approval is waiting in this app session."
+                statusText.setTextColor(ASH)
             }
-            addView(innerGlow, FrameLayout.LayoutParams(dp(40), dp(40)).apply {
-                gravity = Gravity.CENTER
-            })
-            // Center dot
-            val centerDot = View(this@FloatingChatHeadService).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(ARC_CYAN)
-                }
+        }
+        nudgeView.addView(buttonRow(voice, approval), matchWidth().apply { bottomMargin = dp(8) })
+
+        inputText = EditText(this).apply {
+            hint = "Type a request…"
+            setHintTextColor(MUTED)
+            setTextColor(IVORY)
+            setTextSize(13f)
+            typeface = font(R.font.geist)
+            background = drawable(RECESSED, dp(12).toFloat(), HAIRLINE)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            maxLines = 2
+            isSingleLine = false
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, action, _ ->
+                if (action == EditorInfo.IME_ACTION_SEND) {
+                    submitInput("Text")
+                    true
+                } else false
             }
-            addView(centerDot, FrameLayout.LayoutParams(dp(12), dp(12)).apply {
-                gravity = Gravity.CENTER
-            })
         }
-        val reactorLP = LinearLayout.LayoutParams(dp(80), dp(80)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = dp(16)
-        }
-        overlay.addView(reactorContainer, reactorLP)
+        nudgeView.addView(inputText, matchWidth().apply { bottomMargin = dp(8) })
+        val send = actionButton("Send", primary = true)
+        send.setOnClickListener { submitInput("Text") }
+        val console = actionButton("Open Console")
+        console.setOnClickListener { openConsole() }
+        nudgeView.addView(buttonRow(send, console), matchWidth().apply { bottomMargin = dp(8) })
 
-        // Status text
-        statusText = TextView(this).apply {
-            text = "TAP TO SPEAK"
-            setTextColor(ARC_CYAN)
-            textSize = 10f
-            typeface = android.graphics.Typeface.MONOSPACE
-            letterSpacing = 0.15f
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(8))
-        }
-        overlay.addView(statusText)
-
-        // Response text
-        responseText = TextView(this).apply {
-            text = ""
-            setTextColor(ICE_WHITE)
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(16))
-            maxLines = 6
-        }
-        overlay.addView(responseText)
-
-        // Tap reactor to speak
-        reactorContainer.setOnClickListener {
-            startListening()
-        }
-
-        // Close button
-        val closeBtn = TextView(this).apply {
-            text = "✕ CLOSE"
-            setTextColor(MUTED_SLATE)
-            textSize = 9f
-            typeface = android.graphics.Typeface.MONOSPACE
-            letterSpacing = 0.15f
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(0x1100E5FF.toInt())
-                setStroke(dp(1), 0x2900E5FF.toInt())
+        val cancel = actionButton("Cancel queued")
+        cancel.setOnClickListener {
+            val outcome = latestOutcome
+            if ((outcome?.state == CommandState.APPROVAL || outcome?.state == CommandState.QUEUED) && outcome.commandId.isNotBlank()) {
+                showConfirmation(false)
+            } else {
+                statusText.text = "Only an awaiting or queued command can be cancelled."
+                statusText.setTextColor(ASH)
             }
-            setPadding(dp(16), dp(8), dp(16), dp(8))
         }
-        closeBtn.setOnClickListener { collapseOverlay() }
-        val closeLP = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        overlay.addView(closeBtn, closeLP)
+        val close = actionButton("Close")
+        close.setOnClickListener { collapseNudge() }
+        nudgeView.addView(buttonRow(cancel, close), matchWidth())
 
-        voiceOverlay = overlay
-        overlayParams = WindowManager.LayoutParams(
-            dp(OVERLAY_WIDTH_DP),
-            dp(OVERLAY_HEIGHT_DP),
+        confirmationPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = drawable(RECESSED, dp(12).toFloat(), CHAMPAGNE_DIM)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            visibility = View.GONE
+        }
+        confirmationText = textView("", IVORY, 12f, R.font.geist, 5)
+        confirmationPanel.addView(confirmationText, matchWidth().apply { bottomMargin = dp(8) })
+        confirmAction = actionButton("Confirm", primary = true)
+        confirmAction.setOnClickListener {
+            val approve = pendingAction ?: return@setOnClickListener
+            confirmationPanel.visibility = View.GONE
+            resolveLatest(approve)
+        }
+        val dismiss = actionButton("Back")
+        dismiss.setOnClickListener {
+            pendingAction = null
+            confirmationPanel.visibility = View.GONE
+        }
+        confirmationPanel.addView(buttonRow(confirmAction, dismiss), matchWidth())
+        nudgeView.addView(confirmationPanel, matchWidth().apply { topMargin = dp(10) })
+
+        nudgeParams = WindowManager.LayoutParams(
+            nudgeWidth(),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(60)
+            y = safeTop + dp(8)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
     }
 
-    private fun toggleVoiceOverlay() {
-        if (overlayOpen) {
-            collapseOverlay()
-        } else {
-            expandOverlay()
+    private fun observeExecution() {
+        scope.launch {
+            ExecutionStore.entries.collect { entries ->
+                val latest = entries.firstOrNull()
+                latestEntryId = latest?.id
+                latestOutcome = latest?.outcome
+                updateLatestReceipt()
+            }
         }
     }
 
-    private fun expandOverlay() {
+    private fun updateLatestReceipt() {
+        val outcome = latestOutcome
+        val entry = ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }
+        if (entry != null) taskText.text = entry.prompt
+        if (outcome != null) {
+            statusText.text = outcome.statusLabel
+            responseText.text = outcome.message
+            val color = when (outcome.state) {
+                CommandState.LOCAL_ANSWER, CommandState.BRAIN_ANSWER -> CHAMPAGNE
+                CommandState.LOCAL_EXECUTED, CommandState.COMPLETED -> SAGE
+                CommandState.QUEUED, CommandState.APPROVAL -> AMBER
+                CommandState.CANCELLED -> ASH
+                CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.ERROR -> OXIDE
+            }
+            statusText.setTextColor(color)
+            statusDot.background = drawable(color, dp(4).toFloat())
+            pillState.text = when (outcome.state) {
+                CommandState.QUEUED -> "QUEUED"
+                CommandState.APPROVAL -> "APPROVAL"
+                CommandState.LOCAL_EXECUTED, CommandState.COMPLETED -> "RECEIPT"
+                CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.ERROR -> "ATTENTION"
+                else -> "ON DEVICE"
+            }
+            pillState.setTextColor(color)
+        } else if (entry != null) {
+            statusText.text = "Processor started · no result yet"
+            responseText.text = "Waiting for an actual processor receipt."
+            pillState.text = "WORKING"
+            pillState.setTextColor(CHAMPAGNE)
+        }
+    }
+
+    private fun expandNudge() {
+        if (overlayOpen) return
         overlayOpen = true
+        confirmationPanel.visibility = View.GONE
+        pendingAction = null
+        updateLatestReceipt()
+        bubbleContainer.visibility = View.GONE
+        nudgeParams.width = nudgeWidth()
+        nudgeParams.y = safeTop + dp(8)
         try {
-            windowManager.addView(voiceOverlay, overlayParams)
-            voiceOverlay.scaleX = 0.7f
-            voiceOverlay.scaleY = 0.7f
-            voiceOverlay.alpha = 0f
-            voiceOverlay.animate()
-                .scaleX(1f).scaleY(1f).alpha(1f)
-                .setDuration(300)
-                .setInterpolator(AccelerateDecelerateInterpolator())
+            windowManager.addView(nudgeView, nudgeParams)
+            nudgeView.alpha = 0f
+            nudgeView.scaleX = 0.96f
+            nudgeView.scaleY = 0.96f
+            nudgeView.animate()
+                .alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(280)
+                .setInterpolator(OvershootInterpolator(1.1f))
                 .start()
-            startReactorAnimation()
-            statusText.text = "TAP REACTOR TO SPEAK"
-            responseText.text = ""
-        } catch (e: Exception) { /* already added */ }
-        scheduleAutoClose()
+            observeInsets(nudgeView, true)
+            updateLatestReceipt()
+        } catch (e: Exception) {
+            overlayOpen = false
+            bubbleContainer.visibility = View.VISIBLE
+            statusText.text = "Nudge could not open: ${e.message}"
+        }
     }
 
-    private fun collapseOverlay() {
+    private fun collapseNudge() {
+        if (!overlayOpen) return
         overlayOpen = false
-        cancelAutoClose()
         stopListening()
-        stopReactorAnimation()
-        voiceOverlay.animate()
-            .scaleX(0.7f).scaleY(0.7f).alpha(0f)
-            .setDuration(200)
-            .setInterpolator(AccelerateDecelerateInterpolator())
+        pendingAction = null
+        confirmationPanel.visibility = View.GONE
+        nudgeView.animate()
+            .alpha(0f).scaleX(0.97f).scaleY(0.97f)
+            .setDuration(180)
             .withEndAction {
-                try { windowManager.removeView(voiceOverlay) } catch (e: Exception) {}
+                runCatching { windowManager.removeView(nudgeView) }
+                bubbleContainer.visibility = View.VISIBLE
             }
             .start()
     }
 
-    private fun startReactorAnimation() {
-        reactorAnimator?.cancel()
-        reactorAnimator = android.animation.ValueAnimator.ofFloat(0f, 360f).apply {
-            duration = 4000
-            repeatCount = android.animation.ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener { anim ->
-                val rotation = anim.animatedValue as Float
-                reactorView.rotation = rotation
-                // Pulse effect
-                val pulse = 0.8f + 0.2f * Math.sin(Math.toRadians(rotation.toDouble())).toFloat()
-                reactorView.alpha = pulse
+    private fun submitInput(source: String) {
+        val command = inputText.text?.toString()?.trim().orEmpty()
+        if (command.isBlank()) {
+            statusText.text = "Enter a request first."
+            return
+        }
+        if (busy) return
+        inputText.setText("")
+        submit(command, source)
+    }
+
+    private fun submit(command: String, source: String) {
+        if (busy) return
+        busy = true
+        val id = ExecutionStore.begin(command, AutonomyMode.AUTO, "Floating $source")
+        latestEntryId = id
+        latestOutcome = null
+        statusText.text = "Processor started · no result yet"
+        statusText.setTextColor(CHAMPAGNE)
+        taskText.text = command
+        responseText.text = "Waiting for an actual processor receipt."
+        scope.launch {
+            try {
+                val outcome = MarcusCommandProcessor(applicationContext).process(command, speakResponse = true)
+                ExecutionStore.complete(id, outcome)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                MarcusLogStore.append("Floating command failed: ${e.message}")
+                val profile = OperatorProfileStore(applicationContext).profile
+                ExecutionStore.complete(id, CommandOutcome("Could not confirm the request. Check history before retrying.", CommandState.ERROR, profile))
+            } finally {
+                busy = false
             }
-            start()
         }
     }
 
-    private fun stopReactorAnimation() {
-        reactorAnimator?.cancel()
-        reactorAnimator = null
+    private fun showConfirmation(approve: Boolean) {
+        val outcome = latestOutcome ?: return
+        pendingAction = approve
+        confirmationText.text = if (approve) {
+            "Approve this exact command?\n\n${ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }?.prompt.orEmpty()}\n\nA queued result is not execution proof."
+        } else {
+            "Cancel this awaiting or queued command?\n\n${ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }?.prompt.orEmpty()}"
+        }
+        confirmAction.text = if (approve) "Approve & run" else "Cancel command"
+        confirmationPanel.visibility = View.VISIBLE
+    }
+
+    private fun resolveLatest(approve: Boolean) {
+        val id = latestEntryId ?: return
+        val commandId = latestOutcome?.commandId.orEmpty()
+        if (commandId.isBlank() || busy) return
+        busy = true
+        val action = if (approve) "Approval" else "Cancellation"
+        ExecutionStore.event(id, "$action requested", "Waiting for the authenticated Brain response; no outcome is assumed.")
+        statusText.text = "$action submitted; waiting for confirmation…"
+        scope.launch {
+            try {
+                val client = MarcusApiClient(MarcusConfig(applicationContext))
+                val response = if (approve) client.approveCommand(commandId) else client.cancelCommand(commandId)
+                val outcome = commandActionOutcome(response, OperatorProfileStore(applicationContext).profile, approve)
+                ExecutionStore.replaceOutcome(id, outcome, "$action result")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ExecutionStore.event(id, "$action not confirmed", "Check command history before retrying. The previous receipt is preserved.")
+                statusText.text = "$action could not be confirmed."
+                statusText.setTextColor(OXIDE)
+            } finally {
+                busy = false
+            }
+        }
     }
 
     private fun startListening() {
-        statusText.text = "LISTENING..."
-        statusText.setTextColor(TITANIUM_GOLD)
-        responseText.text = ""
-
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            statusText.text = "VOICE NOT AVAILABLE"
-            statusText.setTextColor(0xFFFF4D6A.toInt())
+        if (busy) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            statusText.text = "Microphone permission is missing. Open Console → Headquarters → Setup."
+            statusText.setTextColor(AMBER)
             return
         }
-
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
-        speechRecognizer?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: android.os.Bundle?) {}
-            override fun onBeginningOfSpeech() {
-                statusText.text = "SPEAK NOW..."
-            }
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {
-                statusText.text = "PROCESSING..."
-            }
-            override fun onError(error: Int) {
-                statusText.text = "TAP TO RETRY"
-                statusText.setTextColor(ARC_CYAN)
-            }
-            override fun onResults(results: android.os.Bundle?) {
-                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val spoken = matches?.firstOrNull()?.trim()
-                if (!spoken.isNullOrEmpty()) {
-                    processVoiceCommand(spoken)
-                } else {
-                    statusText.text = "DIDN'T CATCH THAT"
-                    statusText.setTextColor(0xFFFF4D6A.toInt())
-                }
-            }
-            override fun onPartialResults(partialResults: android.os.Bundle?) {}
-            override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
-        })
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, OperatorProfileStore(applicationContext).profile.language)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            statusText.text = "Voice recognition is unavailable on this device. Type instead."
+            statusText.setTextColor(AMBER)
+            return
         }
-        speechRecognizer?.startListening(intent)
-        scheduleAutoClose()
+        stopListening()
+        statusText.text = "Listening…"
+        statusText.setTextColor(CHAMPAGNE)
+        responseText.text = ""
+        try {
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+                setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onBeginningOfSpeech() { statusText.text = "Speak now…" }
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() { statusText.text = "Processing voice…" }
+                    override fun onError(error: Int) {
+                        statusText.text = "Voice recognition stopped (error $error). Tap Voice to retry."
+                        statusText.setTextColor(OXIDE)
+                    }
+                    override fun onResults(results: Bundle?) {
+                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                        if (spoken.isNotEmpty()) submit(spoken, "Voice") else {
+                            statusText.text = "No speech was returned. Type instead."
+                            statusText.setTextColor(AMBER)
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, OperatorProfileStore(applicationContext).profile.language)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                startListening(intent)
+            }
+        } catch (e: Exception) {
+            statusText.text = "Voice could not start: ${e.message}. Type instead."
+            statusText.setTextColor(OXIDE)
+            stopListening()
+        }
     }
 
     private fun stopListening() {
-        speechRecognizer?.cancel()
-        speechRecognizer?.destroy()
+        runCatching { speechRecognizer?.cancel() }
+        runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
     }
 
-    private fun processVoiceCommand(command: String) {
-        statusText.text = "THINKING..."
-        statusText.setTextColor(TITANIUM_GOLD)
-        responseText.text = "\"$command\""
+    private fun openConsole() {
+        val intent = Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.OPEN_CONSOLE, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        runCatching { startActivity(intent) }
+        collapseNudge()
+    }
 
-        scope.launch {
-            try {
-                val outcome = MarcusCommandProcessor(applicationContext).process(command)
-                launch(Dispatchers.Main) {
-                    statusText.text = outcome.statusLabel
-                    statusText.setTextColor(
-                        when (outcome.state) {
-                            CommandState.LOCAL_ANSWER, CommandState.BRAIN_ANSWER,
-                            CommandState.LOCAL_EXECUTED, CommandState.COMPLETED -> SUCCESS_NEON
-                            CommandState.QUEUED, CommandState.APPROVAL -> TITANIUM_GOLD
-                            CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.ERROR -> 0xFFFF4D6A.toInt()
-                        }
-                    )
-                    responseText.text = outcome.message
-                    scheduleAutoClose()
-                }
-            } catch (e: Exception) {
-                MarcusLogStore.append("Floating command failed: ${e.message}")
-                launch(Dispatchers.Main) {
-                    statusText.text = "NOT CONFIRMED"
-                    statusText.setTextColor(0xFFFF4D6A.toInt())
-                    responseText.text = "Check command history before retrying."
-                    scheduleAutoClose()
-                }
+    private fun observeInsets(view: View, nudge: Boolean) {
+        ViewCompat.setOnApplyWindowInsetsListener(view) { v, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.statusBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.navigationBars()
+            )
+            safeLeft = insets.left
+            safeTop = insets.top
+            safeRight = insets.right
+            safeBottom = insets.bottom
+            if (nudge && overlayOpen) {
+                nudgeParams.width = nudgeWidth()
+                nudgeParams.y = safeTop + dp(8)
+                runCatching { windowManager.updateViewLayout(nudgeView, nudgeParams) }
+            } else if (!overlayOpen && ::bubbleParams.isInitialized) {
+                constrainBubble()
+                runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
             }
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(view)
+    }
+
+    private fun constrainBubble() {
+        if (!::bubbleParams.isInitialized) return
+        val width = bubbleParams.width
+        val height = bubbleParams.height
+        val minX = safeLeft + dp(6)
+        val maxX = (displayWidth() - safeRight - width - dp(6)).coerceAtLeast(minX)
+        val minY = safeTop + dp(6)
+        val maxY = (displayHeight() - safeBottom - height - dp(6)).coerceAtLeast(minY)
+        bubbleParams.x = bubbleParams.x.coerceIn(minX, maxX)
+        bubbleParams.y = bubbleParams.y.coerceIn(minY, maxY)
+    }
+
+    private fun nudgeWidth(): Int = (displayWidth() - safeLeft - safeRight - dp(24)).coerceAtMost(dp(340)).coerceAtLeast(dp(260))
+    private fun displayWidth(): Int = resources.displayMetrics.widthPixels
+    private fun displayHeight(): Int = resources.displayMetrics.heightPixels
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun drawable(color: Int, radius: Float, stroke: Int? = null) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radius
+        if (stroke != null) setStroke(dp(1), stroke)
+    }
+
+    private fun font(resource: Int): Typeface = ResourcesCompat.getFont(this, resource) ?: Typeface.DEFAULT
+
+    private fun textView(text: String, color: Int, size: Float, fontResource: Int, maxLines: Int) = TextView(this).apply {
+        this.text = text
+        setTextColor(color)
+        textSize = size
+        typeface = font(fontResource)
+        this.maxLines = maxLines
+        ellipsize = TextUtils.TruncateAt.END
+        setLineSpacing(0f, 1.15f)
+    }
+
+    private fun actionButton(text: String, primary: Boolean = false) = TextView(this).apply {
+        this.text = text
+        gravity = Gravity.CENTER
+        setTextColor(if (primary) CARBON else SOFT_BRASS)
+        textSize = 10f
+        typeface = font(R.font.ibm_plex_mono_medium)
+        background = drawable(if (primary) CHAMPAGNE else RECESSED, dp(11).toFloat(), if (primary) null else HAIRLINE)
+        setPadding(dp(8), dp(10), dp(8), dp(10))
+        minHeight = dp(40)
+        isClickable = true
+        isFocusable = true
+    }
+
+    private fun buttonRow(vararg buttons: TextView) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        buttons.forEachIndexed { index, button ->
+            addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (index > 0) leftMargin = dp(8)
+            })
         }
     }
 
-    private fun scheduleAutoClose() {
-        cancelAutoClose()
-        autoCloseRunnable = Runnable {
-            if (overlayOpen) collapseOverlay()
+    private fun matchWidth() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL_ID, "Marcus Floating Pill", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "User-initiated floating Marcus controls"
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
-        handler.postDelayed(autoCloseRunnable!!, AUTO_CLOSE_MS)
     }
 
-    private fun cancelAutoClose() {
-        autoCloseRunnable?.let { handler.removeCallbacks(it) }
-        autoCloseRunnable = null
+    private fun buildNotification(): Notification {
+        val consoleIntent = Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.OPEN_CONSOLE, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val console = PendingIntent.getActivity(this, 42, consoleIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(
+            this,
+            43,
+            Intent(this, FloatingChatHeadService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_ask_marcus)
+            .setContentTitle("Marcus floating pill")
+            .setContentText("Active while Android allows this foreground service. Open Console for full receipts.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("User-initiated overlay. Android may restrict or stop background work; voice and actions still require their normal permissions and approvals."))
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(console)
+            .addAction(0, "Open Console", console)
+            .addAction(0, "Stop", stop)
+            .build()
     }
-
-    private fun dp(value: Int): Int =
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            resources.displayMetrics
-        ).toInt()
 
     override fun onDestroy() {
-        super.onDestroy()
-        cancelAutoClose()
+        _running.value = false
         stopListening()
-        stopReactorAnimation()
+        MarcusVoiceEngine.stop(applicationContext)
         scope.cancel()
-        try { windowManager.removeView(voiceOverlay) } catch (e: Exception) {}
-        try {
-            val parent = bubbleView.parent as? View
-            parent?.let { windowManager.removeView(it) }
-        } catch (e: Exception) {}
+        if (::windowManager.isInitialized) {
+            if (::nudgeView.isInitialized) runCatching { windowManager.removeView(nudgeView) }
+            if (::bubbleContainer.isInitialized) runCatching { windowManager.removeView(bubbleContainer) }
+        }
+        super.onDestroy()
     }
 }

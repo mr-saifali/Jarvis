@@ -26,15 +26,15 @@ import com.jarvis.agent.data.OperatorProfileStore
 import kotlinx.coroutines.launch
 
 // HUD colors
-private val VoidBlack = Color(0xFF030508)
-private val GlassSurface = Color(0xB00B111A)
-private val GlassBorder = Color(0x2900E5FF)
-private val ArcCyan = Color(0xFF00E5FF)
-private val ArcCyanDim = Color(0xFF0088AA)
-private val TitaniumGold = Color(0xFFF5C451)
-private val IceWhite = Color(0xFFF2F8FF)
-private val MutedSlate = Color(0xFF6C8198)
-private val SuccessNeon = Color(0xFF00FF88)
+private val Carbon = Color(0xFF09090B)
+private val Graphite = Color(0xFF101115)
+private val Hairline = Color(0x33C9A86A)
+private val Champagne = Color(0xFFC9A86A)
+private val ChampagneDim = Color(0xFF8A7147)
+private val SoftBrass = Color(0xFFE5D3B3)
+private val Ivory = Color(0xFFF3EFE6)
+private val Ash = Color(0xFF948F86)
+private val Sage = Color(0xFF5B9A7E)
 
 data class ChatMessage(
     val role: String, // "user" | "marcus" | "system"
@@ -72,7 +72,7 @@ fun ChatScreen(config: MarcusConfig) {
                     modifier = Modifier
                         .size(8.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(ArcCyan)
+                        .background(Champagne)
                         .shadow(4.dp, RoundedCornerShape(4.dp))
                 )
                 Text(
@@ -80,7 +80,7 @@ fun ChatScreen(config: MarcusConfig) {
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     letterSpacing = 1.5.sp,
-                    color = ArcCyan,
+                    color = Champagne,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -90,7 +90,7 @@ fun ChatScreen(config: MarcusConfig) {
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     letterSpacing = 1.5.sp,
-                    color = TitaniumGold
+                    color = SoftBrass
                 )
             }
         }
@@ -113,14 +113,14 @@ fun ChatScreen(config: MarcusConfig) {
                     fontFamily = FontFamily.Monospace,
                     fontSize = 14.sp,
                     letterSpacing = 3.sp,
-                    color = ArcCyan,
+                    color = Champagne,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     "Ask questions or submit phone commands.\nAbility limits and approval states stay visible with each response.",
                     fontSize = 13.sp,
-                    color = MutedSlate,
+                    color = Ash,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     lineHeight = 20.sp
                 )
@@ -194,9 +194,9 @@ fun ChatBubble(msg: ChatMessage) {
     val isUser = msg.role == "user"
     val isSystem = msg.role == "system"
     val actionColor = when (msg.actionResult.lowercase()) {
-        "completed" -> SuccessNeon
-        "failed", "error", "blocked", "cancelled" -> Color(0xFFFF4D6A)
-        else -> TitaniumGold
+        "completed" -> Sage
+        "failed", "error", "blocked", "cancelled" -> Color(0xFFB85448)
+        else -> SoftBrass
     }
 
     Column(
@@ -214,9 +214,9 @@ fun ChatBubble(msg: ChatMessage) {
             fontSize = 8.sp,
             letterSpacing = 2.sp,
             color = when {
-                isUser -> ArcCyan
-                isSystem -> MutedSlate
-                else -> TitaniumGold
+                isUser -> Champagne
+                isSystem -> Ash
+                else -> SoftBrass
             },
             modifier = Modifier.padding(bottom = 4.dp, start = 4.dp, end = 4.dp)
         )
@@ -235,17 +235,17 @@ fun ChatBubble(msg: ChatMessage) {
                 )
                 .background(
                     when {
-                        isUser -> ArcCyan.copy(alpha = 0.15f)
-                        isSystem -> Color(0x33FF4D6A)
-                        else -> GlassSurface
+                        isUser -> Champagne.copy(alpha = 0.15f)
+                        isSystem -> Color(0x33B85448)
+                        else -> Graphite
                     }
                 )
                 .border(
                     1.dp,
                     when {
-                        isUser -> ArcCyan.copy(alpha = 0.3f)
-                        isSystem -> Color(0x55FF4D6A)
-                        else -> GlassBorder
+                        isUser -> Champagne.copy(alpha = 0.3f)
+                        isSystem -> Color(0x55B85448)
+                        else -> Hairline
                     },
                     RoundedCornerShape(
                         topStart = 16.dp,
@@ -259,7 +259,7 @@ fun ChatBubble(msg: ChatMessage) {
             Text(
                 text = msg.text,
                 fontSize = 14.sp,
-                color = if (isSystem) Color(0xFFFF8FA0) else IceWhite,
+                color = if (isSystem) Color(0xFFB85448) else Ivory,
                 lineHeight = 20.sp
             )
         }
@@ -293,7 +293,7 @@ fun ChatBubble(msg: ChatMessage) {
                 fontFamily = FontFamily.Monospace,
                 fontSize = 8.sp,
                 letterSpacing = 1.5.sp,
-                color = ArcCyanDim,
+                color = ChampagneDim,
                 modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp)
             )
         }
@@ -312,7 +312,7 @@ fun TypingIndicator() {
                 modifier = Modifier
                     .size(8.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(ArcCyan.copy(alpha = 0.5f + i * 0.15f))
+                    .background(Champagne.copy(alpha = 0.5f + i * 0.15f))
             )
         }
         Text(
@@ -320,7 +320,7 @@ fun TypingIndicator() {
             fontFamily = FontFamily.Monospace,
             fontSize = 10.sp,
             letterSpacing = 1.sp,
-            color = MutedSlate
+            color = Ash
         )
     }
 }
@@ -345,19 +345,19 @@ fun ChatInputBar(
             placeholder = {
                 Text(
                     "Ask Marcus anything...",
-                    color = MutedSlate,
+                    color = Ash,
                     fontSize = 14.sp
                 )
             },
             modifier = Modifier.weight(1f),
             enabled = enabled,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = ArcCyan,
-                unfocusedBorderColor = GlassBorder,
-                focusedTextColor = IceWhite,
-                unfocusedTextColor = IceWhite,
-                cursorColor = ArcCyan,
-                disabledTextColor = MutedSlate
+                focusedBorderColor = Champagne,
+                unfocusedBorderColor = Hairline,
+                focusedTextColor = Ivory,
+                unfocusedTextColor = Ivory,
+                cursorColor = Champagne,
+                disabledTextColor = Ash
             ),
             shape = RoundedCornerShape(24.dp),
             singleLine = true
@@ -368,11 +368,11 @@ fun ChatInputBar(
                 .shadow(8.dp, RoundedCornerShape(24.dp))
                 .clip(RoundedCornerShape(24.dp))
                 .background(
-                    if (enabled && value.isNotBlank()) ArcCyan else GlassSurface
+                    if (enabled && value.isNotBlank()) Champagne else Graphite
                 )
                 .border(
                     1.dp,
-                    if (enabled && value.isNotBlank()) ArcCyan else GlassBorder,
+                    if (enabled && value.isNotBlank()) Champagne else Hairline,
                     RoundedCornerShape(24.dp)
                 )
                 .clickable(enabled = enabled && value.isNotBlank(), onClick = onSend),
@@ -381,7 +381,7 @@ fun ChatInputBar(
             Text(
                 "➤",
                 fontSize = 18.sp,
-                color = if (enabled && value.isNotBlank()) VoidBlack else MutedSlate
+                color = if (enabled && value.isNotBlank()) Carbon else Ash
             )
         }
     }
@@ -393,15 +393,15 @@ fun ChatSuggestionChip(text: String, onClick: (String) -> Unit) {
         modifier = Modifier
             .shadow(4.dp, RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
-            .background(GlassSurface)
-            .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
+            .background(Graphite)
+            .border(1.dp, Hairline, RoundedCornerShape(20.dp))
             .clickable { onClick(text) }
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
         Text(
             text,
             fontSize = 13.sp,
-            color = ArcCyan,
+            color = Champagne,
             fontFamily = FontFamily.Monospace
         )
     }

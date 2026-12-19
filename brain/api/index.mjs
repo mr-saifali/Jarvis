@@ -323,7 +323,9 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
       const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/memory", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
-      if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityAllowed.includes(pathname))) return denied();
+      const identityCommandAction = /^\/api\/commands\/[^/]+\/(approve|cancel)$/.test(pathname);
+      const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction;
+      if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityRouteAllowed)) return denied();
 
       // Shared, honest capability matrix used by the dashboard and Android app.
       if (method === "GET" && pathname === "/api/abilities") {
@@ -409,18 +411,30 @@ export function createApiHandler(storeFactory = () => createStoreFromEnv(process
         return sendJson(res, 200, { ok: true, ...result });
       }
 
-      // Approve sensitive command
+      // Approve sensitive command. A device token may act only on its own commands.
       const approveMatch = pathname.match(/^\/api\/commands\/([^/]+)\/approve$/);
       if (method === "POST" && approveMatch) {
-        const updated = await approveCommand(store, decodeURIComponent(approveMatch[1]));
+        const commandId = decodeURIComponent(approveMatch[1]);
+        if (identity) {
+          const existing = await store.getCommand(commandId);
+          if (!existing) return sendJson(res, 404, { ok: false, error: "Command not found" });
+          if (existing.device_id !== identity) return sendJson(res, 403, { ok: false, error: "This device does not own the command" });
+        }
+        const updated = await approveCommand(store, commandId);
         if (!updated) return sendJson(res, 404, { ok: false, error: "Command not found" });
         return sendJson(res, 200, { ok: true, command: updated });
       }
 
-      // Cancel command
+      // Cancel command, with the same device-ownership boundary.
       const cancelMatch = pathname.match(/^\/api\/commands\/([^/]+)\/cancel$/);
       if (method === "POST" && cancelMatch) {
-        const updated = await cancelCommand(store, decodeURIComponent(cancelMatch[1]));
+        const commandId = decodeURIComponent(cancelMatch[1]);
+        if (identity) {
+          const existing = await store.getCommand(commandId);
+          if (!existing) return sendJson(res, 404, { ok: false, error: "Command not found" });
+          if (existing.device_id !== identity) return sendJson(res, 403, { ok: false, error: "This device does not own the command" });
+        }
+        const updated = await cancelCommand(store, commandId);
         if (!updated) return sendJson(res, 404, { ok: false, error: "Command not found" });
         return sendJson(res, 200, { ok: true, command: updated });
       }

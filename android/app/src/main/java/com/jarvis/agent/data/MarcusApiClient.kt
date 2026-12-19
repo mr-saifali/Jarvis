@@ -10,6 +10,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 data class BrainCommand(
     val id: String,
@@ -163,6 +164,19 @@ class MarcusApiClient(private val config: MarcusConfig) {
             postJson("/api/commands/ack", JSONObject(json as String))
             config.clearAck(key)
         }
+    }
+
+    suspend fun approveCommand(commandId: String): JSONObject = withContext(Dispatchers.IO) {
+        postJson("/api/commands/${commandPathId(commandId)}/approve", JSONObject())
+    }
+
+    suspend fun cancelCommand(commandId: String): JSONObject = withContext(Dispatchers.IO) {
+        postJson("/api/commands/${commandPathId(commandId)}/cancel", JSONObject())
+    }
+
+    private fun commandPathId(commandId: String): String {
+        require(commandId.isNotBlank() && commandId.length <= 160) { "A valid command ID is required" }
+        return URLEncoder.encode(commandId, "UTF-8").replace("+", "%20")
     }
 
     suspend fun postNotification(app: String, sender: String, text: String) =

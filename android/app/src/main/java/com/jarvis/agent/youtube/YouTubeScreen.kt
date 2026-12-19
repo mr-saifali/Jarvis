@@ -30,13 +30,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-private val VoidBlack = Color(0xFF030508)
-private val GlassSurface = Color(0xB00B111A)
-private val GlassBorder = Color(0x2900E5FF)
-private val ArcCyan = Color(0xFF00E5FF)
-private val YouTubeRed = Color(0xFFFF0000)
-private val IceWhite = Color(0xFFF2F8FF)
-private val MutedSlate = Color(0xFF6C8198)
+private val Carbon = Color(0xFF09090B)
+private val Graphite = Color(0xFF101115)
+private val Hairline = Color(0x33C9A86A)
+private val Champagne = Color(0xFFC9A86A)
+private val YouTubeRed = Color(0xFFB85448)
+private val Ivory = Color(0xFFF3EFE6)
+private val Ash = Color(0xFF948F86)
 
 data class YouTubeResult(
     val title: String,
@@ -68,7 +68,7 @@ fun YouTubeScreen(config: MarcusConfig) {
                 Text("▶️", fontSize = 24.sp)
                 Column {
                     Text("YOUTUBE PLAYER", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp, color = YouTubeRed, fontWeight = FontWeight.Bold)
-                    Text("Search & play any video", fontSize = 13.sp, color = MutedSlate)
+                    Text("Search & play any video", fontSize = 13.sp, color = Ash)
                 }
             }
         }
@@ -83,11 +83,11 @@ fun YouTubeScreen(config: MarcusConfig) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search YouTube...", color = MutedSlate, fontSize = 14.sp) },
+                    placeholder = { Text("Search YouTube...", color = Ash, fontSize = 14.sp) },
                     modifier = Modifier.weight(1f),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = YouTubeRed, unfocusedBorderColor = GlassBorder,
-                        focusedTextColor = IceWhite, unfocusedTextColor = IceWhite, cursorColor = YouTubeRed
+                        focusedBorderColor = YouTubeRed, unfocusedBorderColor = Hairline,
+                        focusedTextColor = Ivory, unfocusedTextColor = Ivory, cursorColor = YouTubeRed
                     ),
                     shape = RoundedCornerShape(24.dp),
                     singleLine = true
@@ -97,8 +97,8 @@ fun YouTubeScreen(config: MarcusConfig) {
                         .size(48.dp)
                         .shadow(8.dp, RoundedCornerShape(24.dp))
                         .clip(RoundedCornerShape(24.dp))
-                        .background(if (searchQuery.isNotBlank()) YouTubeRed else GlassSurface)
-                        .border(1.dp, if (searchQuery.isNotBlank()) YouTubeRed else GlassBorder, RoundedCornerShape(24.dp))
+                        .background(if (searchQuery.isNotBlank()) YouTubeRed else Graphite)
+                        .border(1.dp, if (searchQuery.isNotBlank()) YouTubeRed else Hairline, RoundedCornerShape(24.dp))
                         .clickable(enabled = searchQuery.isNotBlank()) {
                             isLoading = true
                             error = ""
@@ -127,12 +127,12 @@ fun YouTubeScreen(config: MarcusConfig) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(GlassSurface)
-                            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+                            .background(Graphite)
+                            .border(1.dp, Hairline, RoundedCornerShape(16.dp))
                             .clickable { searchQuery = s }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text(s, fontSize = 11.sp, color = ArcCyan, fontFamily = FontFamily.Monospace)
+                        Text(s, fontSize = 11.sp, color = Champagne, fontFamily = FontFamily.Monospace)
                     }
                 }
             }
@@ -148,7 +148,7 @@ fun YouTubeScreen(config: MarcusConfig) {
                 ) {
                     CircularProgressIndicator(color = YouTubeRed, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text("Searching YouTube...", fontSize = 13.sp, color = MutedSlate, fontFamily = FontFamily.Monospace)
+                    Text("Searching YouTube...", fontSize = 13.sp, color = Ash, fontFamily = FontFamily.Monospace)
                 }
             }
         }
@@ -157,9 +157,9 @@ fun YouTubeScreen(config: MarcusConfig) {
         if (error.isNotEmpty()) {
             item {
                 Box(
-                    modifier = Modifier.fillMaxWidth().background(Color(0x33FF4D6A), RoundedCornerShape(12.dp)).padding(12.dp)
+                    modifier = Modifier.fillMaxWidth().background(Color(0x33B85448), RoundedCornerShape(12.dp)).padding(12.dp)
                 ) {
-                    Text(error, fontSize = 12.sp, color = Color(0xFFFF8FA0), fontFamily = FontFamily.Monospace)
+                    Text(error, fontSize = 12.sp, color = Color(0xFFB85448), fontFamily = FontFamily.Monospace)
                 }
             }
         }
@@ -187,8 +187,8 @@ fun YouTubeScreen(config: MarcusConfig) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text("▶️", fontSize = 48.sp)
-                    Text("Search for videos", fontSize = 16.sp, color = IceWhite, fontWeight = FontWeight.Medium)
-                    Text("Type a query and hit search,\nor tap a suggestion above", fontSize = 13.sp, color = MutedSlate, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text("Search for videos", fontSize = 16.sp, color = Ivory, fontWeight = FontWeight.Medium)
+                    Text("Type a query and hit search,\nor tap a suggestion above", fontSize = 13.sp, color = Ash, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }
@@ -202,8 +202,8 @@ fun YouTubeVideoCard(video: YouTubeResult, onClick: () -> Unit) {
             .fillMaxWidth()
             .shadow(4.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
-            .background(GlassSurface)
-            .border(1.dp, GlassBorder, RoundedCornerShape(14.dp))
+            .background(Graphite)
+            .border(1.dp, Hairline, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -214,15 +214,15 @@ fun YouTubeVideoCard(video: YouTubeResult, onClick: () -> Unit) {
             modifier = Modifier
                 .size(80.dp, 48.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0x33FF0000)),
+                .background(Color(0x33B85448)),
             contentAlignment = Alignment.Center
         ) {
             Text("▶️", fontSize = 20.sp)
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(video.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = IceWhite, maxLines = 2)
+            Text(video.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ivory, maxLines = 2)
             if (video.channel.isNotEmpty()) {
-                Text(video.channel, fontSize = 11.sp, color = MutedSlate, maxLines = 1)
+                Text(video.channel, fontSize = 11.sp, color = Ash, maxLines = 1)
             }
         }
         Text("OPEN ↗", fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = YouTubeRed)

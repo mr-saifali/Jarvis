@@ -14,7 +14,7 @@ import { stripWakeWord } from "../src/marcus-request.mjs";
 import { ABILITY_CATALOG, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
 
 process.env.JARVIS_OPERATOR_TOKEN = "test-operator";
-process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({ "pixel-real": "test-device" });
+process.env.JARVIS_DEVICE_TOKENS = JSON.stringify({ "pixel-real": "test-device", "pixel-other": "other-device" });
 
 function invokeHandler(handler, { method = "GET", url = "/api/health", headers = { authorization: "Bearer test-operator" }, body = null } = {}) {
   return new Promise((resolve, reject) => {
@@ -363,9 +363,18 @@ test("Device polling withholds sensitive commands until explicit approval", asyn
     actions: [{ type: "send_message", recipient: "Mom", message: "hello", status: "awaiting_approval" }],
     status: "awaiting_approval"
   });
+  const crossDevice = await invokeHandler(handler, {
+    method: "POST",
+    url: "/api/commands/cmd-awaiting-approval/approve",
+    headers: { "x-jarvis-token": "other-device" }
+  });
+  assert.equal(crossDevice.status, 403);
+  assert.equal((await store.getCommand("cmd-awaiting-approval")).status, "awaiting_approval");
+
   const approved = await invokeHandler(handler, {
     method: "POST",
-    url: "/api/commands/cmd-awaiting-approval/approve"
+    url: "/api/commands/cmd-awaiting-approval/approve",
+    headers: deviceHeaders
   });
   assert.equal(approved.status, 200);
   assert.equal(approved.data.command.status, "queued");

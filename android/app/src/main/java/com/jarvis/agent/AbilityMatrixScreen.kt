@@ -1,17 +1,33 @@
 package com.jarvis.agent
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,25 +52,21 @@ fun AbilityMatrixScreen(
 
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item("header") {
-            HudGlassCard(accent = HudColors.TitaniumGold) {
-                Text("STARK ABILITY MATRIX", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 1.6.sp, color = HudColors.TitaniumGold, fontWeight = FontWeight.Bold)
-                Text("${counts.total} detailed ability areas", style = MaterialTheme.typography.headlineSmall, color = HudColors.IceWhite, fontWeight = FontWeight.Bold)
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                LedgerSectionLabel("Ability index", "Searchable on-device catalog · expandable implementation details")
+                Text("What Marcus can actually do.", fontFamily = MarcusFonts.Editorial, fontSize = 32.sp, color = HudColors.Ivory)
                 Text(
-                    "An implementation label is not a promise that every phone, app, or provider supports it. Expand any entry for exact requirements and current phone warnings.",
-                    fontSize = 12.sp,
-                    color = HudColors.MutedSlate
+                    "${counts.total} entries · ${counts.ready} ready · ${counts.limited} limited · ${counts.api} API · ${counts.setup} setup · ${counts.voice} voice examples",
+                    fontFamily = MarcusFonts.Mono,
+                    fontSize = 9.sp,
+                    color = HudColors.Champagne,
+                    lineHeight = 15.sp
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DiagChip("READY", counts.ready.toString(), HudColors.SuccessNeon, Modifier.weight(1f))
-                    DiagChip("LIMITED", counts.limited.toString(), HudColors.TitaniumGold, Modifier.weight(1f))
-                    DiagChip("API", counts.api.toString(), HudColors.ArcCyan, Modifier.weight(1f))
-                    DiagChip("SETUP", counts.setup.toString(), HudColors.ErrorRed, Modifier.weight(1f))
-                }
-                Text("${counts.voice} entries include natural-language examples  //  Catalog stored on-device", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = HudColors.ArcCyan)
+                Text("A label is not a promise about every phone, target app or provider. Current warnings come from this handset's snapshot.", color = HudColors.Ash, fontSize = 12.sp, lineHeight = 18.sp)
             }
         }
         item("search") {
@@ -62,44 +74,39 @@ fun AbilityMatrixScreen(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Search abilities, commands, or permissions") },
+                label = { Text("Search abilities, commands or permissions") },
                 placeholder = { Text("Try brightness, WhatsApp, weather, OAuth…") },
                 singleLine = true,
-                shape = MaterialTheme.shapes.large,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = HudColors.ArcCyan,
-                    unfocusedBorderColor = HudColors.GlassBorder,
-                    cursorColor = HudColors.ArcCyan
-                )
+                shape = RoundedCornerShape(12.dp),
+                colors = MarcusFieldColors()
             )
         }
         item("categories") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 item {
-                    FilterChip(selected = category == null, onClick = { category = null }, label = { Text("All") })
+                    AbilityFilterChip("All", category == null) { category = null }
                 }
                 items(catalog.categories) { item ->
-                    FilterChip(selected = category == item, onClick = { category = if (category == item) null else item }, label = { Text(item, fontSize = 11.sp) })
+                    AbilityFilterChip(item, category == item) { category = if (category == item) null else item }
                 }
             }
         }
         item("legend") {
-            HudGlassCard {
-                Text("STATUS KEY", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = HudColors.ArcCyan)
-                Text("READY  Implementation exists; permissions and device support still apply.\nLIMITED  Android, provider, or verification limits apply.\nAPI  Named Brain API skill; not necessarily a voice command.\nSETUP  Connector, model, or device hook is not implemented yet.", fontSize = 11.sp, color = HudColors.MutedSlate, lineHeight = 18.sp)
-                TextButton(onClick = onOpenSetup, modifier = Modifier.align(Alignment.End)) { Text("OPEN CLEARANCE MATRIX →", color = HudColors.ArcCyan) }
+            Column(modifier = Modifier.fillMaxWidth().background(HudColors.Recessed, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("READY  Implementation exists; permissions and device support still apply.\nLIMITED  Android, provider or verification limits apply.\nAPI  Named Brain skill; not necessarily a voice command.\nSETUP  Connector, model or device hook is not implemented.", fontFamily = MarcusFonts.Mono, fontSize = 9.sp, color = HudColors.Ash, lineHeight = 15.sp)
+                TextButton(onClick = onOpenSetup, modifier = Modifier.align(Alignment.End)) { Text("Open Setup & access →", color = HudColors.Champagne) }
             }
         }
         if (filtered.isEmpty()) {
             item("empty") {
-                HudGlassCard {
-                    Text("No matching ability", style = MaterialTheme.typography.titleMedium, color = HudColors.IceWhite)
-                    Text("Clear the search or choose another category. The catalog does not invent unsupported abilities.", color = HudColors.MutedSlate)
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp).padding(vertical = 12.dp)) {
+                    Text("No matching ability", color = HudColors.Ivory, fontWeight = FontWeight.Medium)
+                    Text("Clear the search or choose another category. The catalog does not invent unsupported abilities.", color = HudColors.Ash, fontSize = 12.sp)
                 }
             }
         }
         items(filtered, key = { it.id }) { ability ->
-            AbilityCard(
+            AbilityLedgerRow(
                 ability = ability,
                 expanded = expandedId == ability.id,
                 attention = if (expandedId == ability.id) catalog.attentionRequired(ability, phoneState, brainConfigured) else emptyList(),
@@ -108,20 +115,34 @@ fun AbilityMatrixScreen(
             )
         }
         item("footer") {
-            Text(
-                "Sensitive actions are never executed by the local-first parser. Calls, SMS, messaging, deletions, and uncertain requests require the validated Brain path and explicit approval where marked.",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                color = HudColors.TitaniumGold,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(vertical = 8.dp)
-            )
+            Text("Sensitive actions keep their validated Brain path and explicit approval where marked. Calls, SMS, messaging and deletions never bypass those gates through local-first mode.", fontFamily = MarcusFonts.Mono, fontSize = 9.sp, color = HudColors.Muted, lineHeight = 15.sp)
         }
     }
 }
 
 @Composable
-private fun AbilityCard(
+private fun AbilityFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, fontSize = 11.sp) },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = HudColors.Champagne.copy(alpha = 0.13f),
+            selectedLabelColor = HudColors.SoftBrass,
+            containerColor = HudColors.Recessed,
+            labelColor = HudColors.Ash
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = HudColors.Hairline,
+            selectedBorderColor = HudColors.ChampagneDim
+        )
+    )
+}
+
+@Composable
+private fun AbilityLedgerRow(
     ability: Ability,
     expanded: Boolean,
     attention: List<String>,
@@ -129,58 +150,58 @@ private fun AbilityCard(
     onUseCommand: (String) -> Unit
 ) {
     val accent = abilityColor(ability.status)
-    HudGlassCard(modifier = Modifier.clickable(onClick = onToggle), accent = accent) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .tactileClickable(onClick = onToggle)
+            .padding(vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(ability.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = HudColors.IceWhite)
-                Text(ability.category.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.sp, color = HudColors.MutedSlate)
-            }
-            HudBadge(ability.status, accent)
-        }
-        Text(ability.description, fontSize = 13.sp, color = HudColors.IceWhite)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            HudBadge(ability.execution, HudColors.ArcCyan)
-            if (ability.voice) HudBadge("VOICE", HudColors.SuccessNeon)
-            if (ability.sensitive) HudBadge("SENSITIVE", HudColors.ErrorRed)
-        }
-        Text(if (expanded) "TAP TO COLLAPSE  ▲" else "DETAILS & EXAMPLES  ▼", fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = accent)
-
-        if (expanded) {
-            HorizontalDivider(color = HudColors.GlassBorder)
-            Text(ability.details, fontSize = 12.sp, color = HudColors.MutedSlate, lineHeight = 19.sp)
-            Text("REQUIREMENTS", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = HudColors.TitaniumGold)
-            ability.requirements.forEach { requirement ->
-                Text("• $requirement", fontSize = 12.sp, color = HudColors.IceWhite)
-            }
-            if (attention.isNotEmpty()) {
-                Text("CURRENT PHONE / SETUP WARNINGS", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = HudColors.AmberWarning)
-                attention.forEach { warning -> Text("• $warning", fontSize = 12.sp, color = HudColors.AmberWarning) }
-            } else {
-                Text(
-                    "No missing permission was detectable in this snapshot. Target-app, provider, and real-world effects are still verified at execution.",
-                    fontSize = 11.sp,
-                    color = HudColors.MutedSlate
-                )
-            }
-            Text("EXAMPLES", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = HudColors.ArcCyan)
-            ability.examples.forEach { example ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(example, modifier = Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = HudColors.IceWhite)
-                    if (ability.voice) {
-                        TextButton(onClick = { onUseCommand(example) }) { Text("USE", color = HudColors.ArcCyan) }
-                    }
+            Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.Top) {
+                androidx.compose.foundation.layout.Box(modifier = Modifier.size(7.dp).padding(top = 5.dp).background(accent, CircleShape))
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(ability.name, color = HudColors.Ivory, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(ability.category.uppercase(), fontFamily = MarcusFonts.Mono, fontSize = 8.sp, letterSpacing = 0.7.sp, color = HudColors.Muted)
                 }
             }
-            if (ability.sensitive) {
-                Text("Sensitive: review the recipient, content, and consequence. Explicit approval is required where marked; no delivery or real-world outcome is fabricated.", fontSize = 11.sp, color = HudColors.ErrorRed)
+            Text(ability.status.uppercase(), fontFamily = MarcusFonts.Mono, fontSize = 9.sp, color = accent, modifier = Modifier.padding(start = 8.dp))
+        }
+        Text(ability.description, color = HudColors.Ash, fontSize = 12.sp, lineHeight = 18.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(ability.execution.uppercase(), fontFamily = MarcusFonts.Mono, fontSize = 8.sp, color = HudColors.Champagne)
+            if (ability.voice) Text("VOICE", fontFamily = MarcusFonts.Mono, fontSize = 8.sp, color = HudColors.Sage)
+            if (ability.sensitive) Text("SENSITIVE", fontFamily = MarcusFonts.Mono, fontSize = 8.sp, color = HudColors.Oxide)
+            Text(if (expanded) "COLLAPSE ▲" else "DETAILS ▼", fontFamily = MarcusFonts.Mono, fontSize = 8.sp, color = HudColors.Muted)
+        }
+        if (expanded) {
+            Column(modifier = Modifier.fillMaxWidth().background(HudColors.Recessed, RoundedCornerShape(12.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(ability.details, color = HudColors.Ash, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("REQUIREMENTS", fontFamily = MarcusFonts.Mono, fontSize = 9.sp, color = HudColors.Champagne)
+                ability.requirements.forEach { requirement -> Text("• $requirement", color = HudColors.Ivory, fontSize = 12.sp, lineHeight = 18.sp) }
+                Text("CURRENT PHONE / SETUP", fontFamily = MarcusFonts.Mono, fontSize = 9.sp, color = HudColors.Amber)
+                if (attention.isNotEmpty()) {
+                    attention.forEach { warning -> Text("• $warning", color = HudColors.Amber, fontSize = 12.sp, lineHeight = 18.sp) }
+                } else {
+                    Text("No missing permission was detectable in this snapshot. Target-app, provider and real-world effects are still verified at execution.", color = HudColors.Ash, fontSize = 11.sp, lineHeight = 17.sp)
+                }
+                Text("EXAMPLES", fontFamily = MarcusFonts.Mono, fontSize = 9.sp, color = HudColors.Champagne)
+                ability.examples.forEach { example ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(example, modifier = Modifier.weight(1f), fontFamily = MarcusFonts.Mono, fontSize = 10.sp, color = HudColors.Ivory)
+                        if (ability.voice) TextButton(onClick = { onUseCommand(example) }) { Text("Use", color = HudColors.Champagne) }
+                    }
+                }
+                if (ability.sensitive) Text("Review recipient, content and consequence. Explicit approval is required where marked; delivery is never fabricated.", color = HudColors.Oxide, fontSize = 11.sp, lineHeight = 17.sp)
             }
         }
     }
+    HorizontalDivider(color = HudColors.Hairline)
 }
 
 private fun abilityColor(status: String): Color = when (status) {
-    "ready" -> HudColors.SuccessNeon
-    "limited" -> HudColors.TitaniumGold
-    "api" -> HudColors.ArcCyan
-    else -> HudColors.ErrorRed
+    "ready" -> HudColors.Sage
+    "limited" -> HudColors.Amber
+    "api" -> HudColors.Champagne
+    else -> HudColors.Oxide
 }

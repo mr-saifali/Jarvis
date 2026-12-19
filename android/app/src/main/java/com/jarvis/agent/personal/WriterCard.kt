@@ -23,12 +23,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val VoidBlack = Color(0xFF030508)
-private val GlassSurface = Color(0xB00B111A)
-private val GlassBorder = Color(0x2900E5FF)
-private val ArcCyan = Color(0xFF00E5FF)
-private val IceWhite = Color(0xFFF2F8FF)
-private val MutedSlate = Color(0xFF6C8198)
+private val Carbon = Color(0xFF09090B)
+private val Graphite = Color(0xFF101115)
+private val Hairline = Color(0x33C9A86A)
+private val Champagne = Color(0xFFC9A86A)
+private val Ivory = Color(0xFFF3EFE6)
+private val Ash = Color(0xFF948F86)
 
 @Composable
 internal fun WriterCard() {
@@ -78,24 +78,24 @@ internal fun WriterCard() {
             .fillMaxWidth()
             .shadow(8.dp, RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
-            .background(GlassSurface)
-            .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+            .background(Graphite)
+            .border(1.dp, Hairline, RoundedCornerShape(18.dp))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             "DRAFTER // AI",
             fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp,
-            color = ArcCyan,
-            modifier = Modifier.background(ArcCyan.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
+            color = Champagne,
+            modifier = Modifier.background(Champagne.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         )
-        Text("Notes, docs & messages", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = IceWhite)
+        Text("Notes, docs & messages", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Ivory)
 
         Button(
             onClick = { open = !open },
             modifier = Modifier.shadow(8.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)),
-            colors = ButtonDefaults.buttonColors(containerColor = ArcCyan, contentColor = VoidBlack),
+            colors = ButtonDefaults.buttonColors(containerColor = Champagne, contentColor = Carbon),
             shape = RoundedCornerShape(24.dp),
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
         ) {
@@ -105,34 +105,34 @@ internal fun WriterCard() {
         if (open) {
             OutlinedTextField(
                 title, { title = it.take(100) },
-                label = { Text("Title (optional)", color = MutedSlate, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                label = { Text("Title (optional)", color = Ash, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ArcCyan, unfocusedBorderColor = GlassBorder,
-                    focusedTextColor = IceWhite, unfocusedTextColor = IceWhite, cursorColor = ArcCyan
+                    focusedBorderColor = Champagne, unfocusedBorderColor = Hairline,
+                    focusedTextColor = Ivory, unfocusedTextColor = Ivory, cursorColor = Champagne
                 ), shape = RoundedCornerShape(12.dp)
             )
             OutlinedTextField(
                 body, { body = it.take(12000) },
-                label = { Text("Your note or message", color = MutedSlate, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                label = { Text("Your note or message", color = Ash, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
                 minLines = 3, modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ArcCyan, unfocusedBorderColor = GlassBorder,
-                    focusedTextColor = IceWhite, unfocusedTextColor = IceWhite, cursorColor = ArcCyan
+                    focusedBorderColor = Champagne, unfocusedBorderColor = Hairline,
+                    focusedTextColor = Ivory, unfocusedTextColor = Ivory, cursorColor = Champagne
                 ), shape = RoundedCornerShape(12.dp)
             )
             if (body.isBlank()) TextButton(onClick = { body = "Summary:\n\nKey points:\n• \n\nNext steps:\n• " }) {
-                Text("Start with meeting notes", color = ArcCyan, fontSize = 12.sp)
+                Text("Start with meeting notes", color = Champagne, fontSize = 12.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = body.isNotBlank(), onClick = { export(false) }) { Text("Save .txt", color = ArcCyan, fontSize = 12.sp) }
-                TextButton(enabled = body.isNotBlank(), onClick = { export(true) }) { Text("Save .docx", color = ArcCyan, fontSize = 12.sp) }
+                TextButton(enabled = body.isNotBlank(), onClick = { export(false) }) { Text("Save .txt", color = Champagne, fontSize = 12.sp) }
+                TextButton(enabled = body.isNotBlank(), onClick = { export(true) }) { Text("Save .docx", color = Champagne, fontSize = 12.sp) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = body.isNotBlank(), onClick = { share("com.whatsapp") }) { Text("WhatsApp", color = ArcCyan, fontSize = 12.sp) }
-                TextButton(enabled = body.isNotBlank(), onClick = { share("org.telegram.messenger") }) { Text("Telegram", color = ArcCyan, fontSize = 12.sp) }
+                TextButton(enabled = body.isNotBlank(), onClick = { share("com.whatsapp") }) { Text("WhatsApp", color = Champagne, fontSize = 12.sp) }
+                TextButton(enabled = body.isNotBlank(), onClick = { share("org.telegram.messenger") }) { Text("Telegram", color = Champagne, fontSize = 12.sp) }
             }
-            if (status.isNotEmpty()) Text(status, fontSize = 12.sp, color = MutedSlate, fontFamily = FontFamily.Monospace)
+            if (status.isNotEmpty()) Text(status, fontSize = 12.sp, color = Ash, fontFamily = FontFamily.Monospace)
         }
     }
 }

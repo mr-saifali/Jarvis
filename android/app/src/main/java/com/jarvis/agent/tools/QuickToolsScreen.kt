@@ -26,14 +26,14 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private val VoidBlack = Color(0xFF030508)
-private val GlassSurface = Color(0xB00B111A)
-private val GlassBorder = Color(0x2900E5FF)
-private val ArcCyan = Color(0xFF00E5FF)
-private val TitaniumGold = Color(0xFFF5C451)
-private val IceWhite = Color(0xFFF2F8FF)
-private val MutedSlate = Color(0xFF6C8198)
-private val SuccessNeon = Color(0xFF00FF88)
+private val Carbon = Color(0xFF09090B)
+private val Graphite = Color(0xFF101115)
+private val Hairline = Color(0x33C9A86A)
+private val Champagne = Color(0xFFC9A86A)
+private val SoftBrass = Color(0xFFE5D3B3)
+private val Ivory = Color(0xFFF3EFE6)
+private val Ash = Color(0xFF948F86)
+private val Sage = Color(0xFF5B9A7E)
 
 data class QuickTool(
     val id: String,
@@ -46,13 +46,13 @@ data class QuickTool(
 )
 
 val quickTools = listOf(
-    QuickTool("weather", "Weather", "🌤️", Color(0xFF4DAAFF), "/api/utility/weather"),
-    QuickTool("news", "News", "📰", Color(0xFFFF8C5A), "/api/utility/news"),
-    QuickTool("translate", "Translate", "🌍", Color(0xFF4DFFAA), "/api/utility/translate", "POST", "Text to translate"),
-    QuickTool("math", "Math Solver", "🧮", Color(0xFFB84DFF), "/api/utility/math", "POST", "Math problem"),
-    QuickTool("define", "Dictionary", "📖", Color(0xFFFFD700), "/api/utility/define", "POST", "Word to define"),
-    QuickTool("convert", "Converter", "💱", Color(0xFFFF4DAA), "/api/utility/convert", "POST", "Value to convert"),
-    QuickTool("fun", "Fun Zone", "🎭", Color(0xFF4DFFFF), "/api/utility/fun")
+    QuickTool("weather", "Weather", "🌤️", Color(0xFFC9A86A), "/api/utility/weather"),
+    QuickTool("news", "News", "📰", Color(0xFFD4884A), "/api/utility/news"),
+    QuickTool("translate", "Translate", "🌍", Color(0xFF5B9A7E), "/api/utility/translate", "POST", "Text to translate"),
+    QuickTool("math", "Math Solver", "🧮", Color(0xFF948F86), "/api/utility/math", "POST", "Math problem"),
+    QuickTool("define", "Dictionary", "📖", Color(0xFFE5D3B3), "/api/utility/define", "POST", "Word to define"),
+    QuickTool("convert", "Converter", "💱", Color(0xFFD4884A), "/api/utility/convert", "POST", "Value to convert"),
+    QuickTool("fun", "Fun Zone", "🎭", Color(0xFFE5D3B3), "/api/utility/fun")
 )
 
 @Composable
@@ -71,8 +71,8 @@ fun QuickToolsScreen(config: MarcusConfig) {
         // HEADER
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("QUICK TOOLS", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp, color = ArcCyan, fontWeight = FontWeight.Bold)
-                Text("Instant utilities at your fingertips", fontSize = 13.sp, color = MutedSlate)
+                Text("QUICK TOOLS", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp, color = Champagne, fontWeight = FontWeight.Bold)
+                Text("Instant utilities at your fingertips", fontSize = 13.sp, color = Ash)
             }
         }
 
@@ -103,25 +103,25 @@ fun QuickToolsScreen(config: MarcusConfig) {
                         .fillMaxWidth()
                         .shadow(8.dp, RoundedCornerShape(18.dp))
                         .clip(RoundedCornerShape(18.dp))
-                        .background(GlassSurface)
+                        .background(Graphite)
                         .border(1.dp, tool.color.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tool.icon, fontSize = 24.sp)
-                        Text(tool.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = IceWhite)
+                        Text(tool.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ivory)
                     }
 
                     if (tool.inputLabel.isNotEmpty()) {
                         OutlinedTextField(
                             value = inputText,
                             onValueChange = { inputText = it },
-                            label = { Text(tool.inputLabel, color = MutedSlate, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            label = { Text(tool.inputLabel, color = Ash, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = tool.color, unfocusedBorderColor = GlassBorder,
-                                focusedTextColor = IceWhite, unfocusedTextColor = IceWhite, cursorColor = tool.color
+                                focusedBorderColor = tool.color, unfocusedBorderColor = Hairline,
+                                focusedTextColor = Ivory, unfocusedTextColor = Ivory, cursorColor = tool.color
                             ),
                             shape = RoundedCornerShape(12.dp),
                             singleLine = true
@@ -145,7 +145,7 @@ fun QuickToolsScreen(config: MarcusConfig) {
                         },
                         enabled = !isLoading,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
-                        colors = ButtonDefaults.buttonColors(containerColor = tool.color, contentColor = VoidBlack),
+                        colors = ButtonDefaults.buttonColors(containerColor = tool.color, contentColor = Carbon),
                         shape = RoundedCornerShape(24.dp)
                     ) {
                         Text(if (isLoading) "LOADING..." else "RUN ${tool.name.uppercase()}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.5.sp)
@@ -155,11 +155,11 @@ fun QuickToolsScreen(config: MarcusConfig) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(VoidBlack.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                                .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+                                .background(Carbon.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                .border(1.dp, Hairline, RoundedCornerShape(12.dp))
                                 .padding(12.dp)
                         ) {
-                            Text(result, fontSize = 12.sp, color = SuccessNeon, fontFamily = FontFamily.Monospace, lineHeight = 18.sp)
+                            Text(result, fontSize = 12.sp, color = Sage, fontFamily = FontFamily.Monospace, lineHeight = 18.sp)
                         }
                     }
                 }
@@ -174,19 +174,19 @@ fun QuickToolCard(tool: QuickTool, isSelected: Boolean, modifier: Modifier = Mod
         modifier = modifier
             .shadow(4.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
-            .background(if (isSelected) tool.color.copy(alpha = 0.15f) else GlassSurface)
-            .border(1.dp, if (isSelected) tool.color else GlassBorder, RoundedCornerShape(14.dp))
+            .background(if (isSelected) tool.color.copy(alpha = 0.15f) else Graphite)
+            .border(1.dp, if (isSelected) tool.color else Hairline, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(tool.icon, fontSize = 28.sp)
-        Text(tool.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isSelected) tool.color else IceWhite)
+        Text(tool.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isSelected) tool.color else Ivory)
         if (tool.inputLabel.isNotEmpty()) {
-            Text("INPUT", fontFamily = FontFamily.Monospace, fontSize = 7.sp, letterSpacing = 1.5.sp, color = MutedSlate)
+            Text("INPUT", fontFamily = FontFamily.Monospace, fontSize = 7.sp, letterSpacing = 1.5.sp, color = Ash)
         } else {
-            Text("ONE-TAP", fontFamily = FontFamily.Monospace, fontSize = 7.sp, letterSpacing = 1.5.sp, color = MutedSlate)
+            Text("ONE-TAP", fontFamily = FontFamily.Monospace, fontSize = 7.sp, letterSpacing = 1.5.sp, color = Ash)
         }
     }
 }

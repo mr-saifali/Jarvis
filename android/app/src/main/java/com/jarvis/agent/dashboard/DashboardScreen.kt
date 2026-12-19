@@ -21,14 +21,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.agent.data.MarcusConfig
 
-private val VoidBlack = Color(0xFF030508)
-private val GlassSurface = Color(0xB00B111A)
-private val GlassBorder = Color(0x2900E5FF)
-private val ArcCyan = Color(0xFF00E5FF)
-private val TitaniumGold = Color(0xFFF5C451)
-private val IceWhite = Color(0xFFF2F8FF)
-private val MutedSlate = Color(0xFF6C8198)
-private val SuccessNeon = Color(0xFF00FF88)
+private val Carbon = Color(0xFF09090B)
+private val Graphite = Color(0xFF101115)
+private val Hairline = Color(0x33C9A86A)
+private val Champagne = Color(0xFFC9A86A)
+private val SoftBrass = Color(0xFFE5D3B3)
+private val Ivory = Color(0xFFF3EFE6)
+private val Ash = Color(0xFF948F86)
+private val Sage = Color(0xFF5B9A7E)
 
 data class Tool(
     val name: String,
@@ -178,18 +178,18 @@ fun DashboardScreen(config: MarcusConfig) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("AGENT DASHBOARD", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp, color = ArcCyan, fontWeight = FontWeight.Bold)
-                    Text("Tool index · shared requirements in Ability Matrix", fontSize = 13.sp, color = MutedSlate)
+                    Text("AGENT DASHBOARD", fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 2.sp, color = Champagne, fontWeight = FontWeight.Bold)
+                    Text("Tool index · shared requirements in Ability Matrix", fontSize = 13.sp, color = Ash)
                 }
                 Row(
                     modifier = Modifier
-                        .background(if (brainConfigured) SuccessNeon.copy(alpha = 0.1f) else GlassSurface, RoundedCornerShape(20.dp))
+                        .background(if (brainConfigured) Sage.copy(alpha = 0.1f) else Graphite, RoundedCornerShape(20.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (brainConfigured) SuccessNeon else TitaniumGold))
-                    Text(agentStatus, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = if (brainConfigured) SuccessNeon else MutedSlate)
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (brainConfigured) Sage else SoftBrass))
+                    Text(agentStatus, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = if (brainConfigured) Sage else Ash)
                 }
             }
         }
@@ -197,9 +197,9 @@ fun DashboardScreen(config: MarcusConfig) {
         // QUICK STATS
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard("TOOLS", toolCount, ArcCyan, Modifier.weight(1f))
-                StatCard("SKILLS", "${utilitySkills.size + aiSkills.size + phoneSkills.size + productivitySkills.size + webSkills.size}", TitaniumGold, Modifier.weight(1f))
-                StatCard("CATEGORIES", "8", SuccessNeon, Modifier.weight(1f))
+                StatCard("TOOLS", toolCount, Champagne, Modifier.weight(1f))
+                StatCard("SKILLS", "${utilitySkills.size + aiSkills.size + phoneSkills.size + productivitySkills.size + webSkills.size}", SoftBrass, Modifier.weight(1f))
+                StatCard("CATEGORIES", "8", Sage, Modifier.weight(1f))
             }
         }
 
@@ -211,12 +211,12 @@ fun DashboardScreen(config: MarcusConfig) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (isSelected) ArcCyan.copy(alpha = 0.2f) else GlassSurface)
-                            .border(1.dp, if (isSelected) ArcCyan else GlassBorder, RoundedCornerShape(16.dp))
+                            .background(if (isSelected) Champagne.copy(alpha = 0.2f) else Graphite)
+                            .border(1.dp, if (isSelected) Champagne else Hairline, RoundedCornerShape(16.dp))
                             .clickable { selectedCategory = cat }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Text(cat, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = if (isSelected) ArcCyan else MutedSlate)
+                        Text(cat, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = if (isSelected) Champagne else Ash)
                     }
                 }
             }
@@ -224,7 +224,7 @@ fun DashboardScreen(config: MarcusConfig) {
 
         // TOOLS COUNT
         item {
-            Text("CAPABILITIES // ${filteredTools.size} TOOLS", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = MutedSlate)
+            Text("CAPABILITIES // ${filteredTools.size} TOOLS", fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 1.5.sp, color = Ash)
         }
 
         // TOOL GRID
@@ -247,8 +247,8 @@ fun ToolCard(tool: Tool, modifier: Modifier = Modifier, expanded: Boolean = fals
         modifier = modifier
             .shadow(4.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
-            .background(GlassSurface)
-            .border(1.dp, if (tool.risk == "safe") GlassBorder else TitaniumGold.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+            .background(Graphite)
+            .border(1.dp, if (tool.risk == "safe") Hairline else SoftBrass.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -265,27 +265,27 @@ fun ToolCard(tool: Tool, modifier: Modifier = Modifier, expanded: Boolean = fals
                     fontSize = 7.sp,
                     letterSpacing = 1.sp,
                     color = when (tool.category) {
-                        "DEVICE" -> ArcCyan
-                        "INSPECT" -> SuccessNeon
-                        "BROWSER" -> TitaniumGold
-                        "UTILITY" -> Color(0xFFFF8C5A)
-                        "AI" -> Color(0xFFB84DFF)
-                        "PHONE" -> Color(0xFF4DAAFF)
-                        "PROD" -> Color(0xFFFF4DAA)
-                        "WEB" -> Color(0xFF4DFFAA)
-                        else -> MutedSlate
+                        "DEVICE" -> Champagne
+                        "INSPECT" -> Sage
+                        "BROWSER" -> SoftBrass
+                        "UTILITY" -> Color(0xFFD4884A)
+                        "AI" -> Color(0xFF948F86)
+                        "PHONE" -> Color(0xFFC9A86A)
+                        "PROD" -> Color(0xFFD4884A)
+                        "WEB" -> Color(0xFF5B9A7E)
+                        else -> Ash
                     },
                     modifier = Modifier
                         .background(
                             when (tool.category) {
-                                "DEVICE" -> ArcCyan.copy(alpha = 0.1f)
-                                "INSPECT" -> SuccessNeon.copy(alpha = 0.1f)
-                                "BROWSER" -> TitaniumGold.copy(alpha = 0.1f)
-                                "UTILITY" -> Color(0xFFFF8C5A).copy(alpha = 0.1f)
-                                "AI" -> Color(0xFFB84DFF).copy(alpha = 0.1f)
-                                "PHONE" -> Color(0xFF4DAAFF).copy(alpha = 0.1f)
-                                "PROD" -> Color(0xFFFF4DAA).copy(alpha = 0.1f)
-                                "WEB" -> Color(0xFF4DFFAA).copy(alpha = 0.1f)
+                                "DEVICE" -> Champagne.copy(alpha = 0.1f)
+                                "INSPECT" -> Sage.copy(alpha = 0.1f)
+                                "BROWSER" -> SoftBrass.copy(alpha = 0.1f)
+                                "UTILITY" -> Color(0xFFD4884A).copy(alpha = 0.1f)
+                                "AI" -> Color(0xFF948F86).copy(alpha = 0.1f)
+                                "PHONE" -> Color(0xFFC9A86A).copy(alpha = 0.1f)
+                                "PROD" -> Color(0xFFD4884A).copy(alpha = 0.1f)
+                                "WEB" -> Color(0xFF5B9A7E).copy(alpha = 0.1f)
                                 else -> Color.Transparent
                             },
                             RoundedCornerShape(4.dp)
@@ -294,10 +294,10 @@ fun ToolCard(tool: Tool, modifier: Modifier = Modifier, expanded: Boolean = fals
                 )
             }
         }
-        Text(tool.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IceWhite, fontFamily = FontFamily.Monospace, maxLines = 1)
-        Text(tool.desc, fontSize = 9.sp, color = MutedSlate, maxLines = if (expanded) 5 else 2, lineHeight = 12.sp)
+        Text(tool.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Ivory, fontFamily = FontFamily.Monospace, maxLines = 1)
+        Text(tool.desc, fontSize = 9.sp, color = Ash, maxLines = if (expanded) 5 else 2, lineHeight = 12.sp)
         if (expanded) {
-            Text("RISK: ${tool.risk.uppercase()}", fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.sp, color = if (tool.risk == "safe") SuccessNeon else TitaniumGold)
+            Text("RISK: ${tool.risk.uppercase()}", fontFamily = FontFamily.Monospace, fontSize = 8.sp, letterSpacing = 1.sp, color = if (tool.risk == "safe") Sage else SoftBrass)
         }
     }
 }
@@ -308,13 +308,13 @@ fun StatCard(label: String, value: String, color: Color, modifier: Modifier = Mo
         modifier = modifier
             .shadow(4.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
-            .background(GlassSurface)
+            .background(Graphite)
             .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = color)
-        Text(label, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = MutedSlate)
+        Text(label, fontFamily = FontFamily.Monospace, fontSize = 9.sp, letterSpacing = 1.5.sp, color = Ash)
     }
 }
