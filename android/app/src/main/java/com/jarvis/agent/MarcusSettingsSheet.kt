@@ -3,8 +3,11 @@ package com.jarvis.agent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,7 +34,6 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -88,9 +90,6 @@ fun MarcusSettingsSheet(
     onRequestPermissions: (Array<String>) -> Unit,
     onStatus: (String) -> Unit,
     onStopVoice: () -> Unit,
-    sandboxMode: Boolean,
-    sandboxStatusLabel: String,
-    onSandboxModeChange: (Boolean) -> Unit,
     onNewChat: () -> Unit
 ) {
     val palette = MarcusColors.current
@@ -129,11 +128,6 @@ fun MarcusSettingsSheet(
                     fontSize = 20.sp,
                     lineHeight = 26.sp,
                     fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    "Memory, automation and connections",
-                    color = palette.secondaryText,
-                    fontSize = 12.sp
                 )
             }
         }
@@ -191,48 +185,6 @@ fun MarcusSettingsSheet(
             ) {
                 Column {
                     Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Terminal,
-                            contentDescription = null,
-                            tint = palette.text,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
-                        ) {
-                            Text(
-                                "Terminal mode",
-                                color = palette.text,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                if (sandboxMode) {
-                                    sandboxStatusLabel
-                                } else {
-                                    "Run isolated Linux sandbox commands"
-                                },
-                                color = palette.secondaryText,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp
-                            )
-                        }
-                        Switch(
-                            checked = sandboxMode,
-                            onCheckedChange = onSandboxModeChange,
-                            enabled = !busy
-                        )
-                    }
-                    HorizontalDivider(
-                        color = palette.outline,
-                        modifier = Modifier.padding(start = 46.dp)
-                    )
-                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(enabled = !busy) { onNewChat() }
@@ -282,9 +234,19 @@ fun MarcusSettingsSheet(
         ) {
             MarcusSettingsPage.values().forEach { page ->
                 val active = page == selected
+                val pillContainer by animateColorAsState(
+                    targetValue = if (active) palette.accent else palette.surfaceVariant,
+                    animationSpec = tween(220),
+                    label = "tab-bg-${page.name}"
+                )
+                val pillContent by animateColorAsState(
+                    targetValue = if (active) palette.onAccent else palette.secondaryText,
+                    animationSpec = tween(220),
+                    label = "tab-fg-${page.name}"
+                )
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = if (active) palette.accent else palette.surfaceVariant,
+                    color = pillContainer,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { open(page) }
@@ -297,12 +259,12 @@ fun MarcusSettingsSheet(
                         Icon(
                             imageVector = page.icon,
                             contentDescription = null,
-                            tint = if (active) palette.onAccent else palette.secondaryText,
+                            tint = pillContent,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             page.label,
-                            color = if (active) palette.onAccent else palette.secondaryText,
+                            color = pillContent,
                             fontSize = 13.sp,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1
@@ -328,7 +290,13 @@ fun MarcusSettingsSheet(
 
         AnimatedContent(
             targetState = selected,
-            transitionSpec = { fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(180)) },
+            transitionSpec = {
+                val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                (fadeIn(animationSpec = tween(200)) +
+                    slideInHorizontally(animationSpec = tween(200)) { direction * it / 4 }) togetherWith
+                    (fadeOut(animationSpec = tween(160)) +
+                        slideOutHorizontally(animationSpec = tween(160)) { -direction * it / 4 })
+            },
             label = "settings-page",
             modifier = Modifier.weight(1f).fillMaxWidth()
         ) { page ->
@@ -348,7 +316,6 @@ fun MarcusSettingsSheet(
                     config = config,
                     phoneState = phoneState,
                     pairingPaused = pairingPaused,
-                    overlayRunning = overlayRunning,
                     operatorProfile = operatorProfile,
                     busy = busy,
                     onSaveConnection = onSaveConnection,
@@ -357,10 +324,8 @@ fun MarcusSettingsSheet(
                     onProfileChange = onProfileChange,
                     onVoiceFeedbackChange = onVoiceFeedbackChange,
                     onLocalFirstChange = onLocalFirstChange,
-                    onToggleOverlay = onToggleOverlay,
                     onRequestPermissions = onRequestPermissions,
-                    onStatus = onStatus,
-                    onStopVoice = onStopVoice
+                    onStatus = onStatus
                 )
                 MarcusSettingsPage.BRIEF -> BriefPage(
                     config = config,
@@ -370,6 +335,8 @@ fun MarcusSettingsSheet(
                 MarcusSettingsPage.ISLAND -> IslandPage(
                     config = config,
                     phoneState = phoneState,
+                    overlayRunning = overlayRunning,
+                    onToggleOverlay = onToggleOverlay,
                     onRequestPermissions = onRequestPermissions,
                     onStatus = onStatus,
                     onStopVoice = onStopVoice

@@ -311,6 +311,28 @@ const DEFINITIONS = {
       return base("make_call", `Call ${recipient}`, { recipient });
     }
   },
+  run_sandbox_command: {
+    description: "Run a Linux shell command or a short program inside an isolated ephemeral sandbox (a fresh machine per run, files never persist between runs, no network access, maximum 30 seconds). Use this when the user asks you to run code, execute a command or script, test a snippet, or check a result by actually running it. Requires approval before it runs.",
+    parameters: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "The exact shell command or program to execute." },
+        timeoutMs: { type: "integer", minimum: 1000, maximum: 30000, description: "Optional time limit in milliseconds (default 20000)." }
+      },
+      required: ["command"]
+    },
+    risk: "sensitive",
+    requiresConfirm: true,
+    idempotent: false,
+    build: (a) => {
+      const command = String(a.command ?? "").trim();
+      if (!command) throw bad("run_sandbox_command needs a command.");
+      if (command.length > 20000) throw bad("Sandbox command is too long (maximum 20000 characters).");
+      if (command.includes("\u0000")) throw bad("Sandbox command contains a NUL character.");
+      const timeoutMs = num(a.timeoutMs, 1000, 30000, 20000);
+      return base("run_sandbox_command", `Run in sandbox: ${command.slice(0, 60)}`, { command, timeoutMs });
+    }
+  },
   reply_notification: {
     description: "Reply to the latest notification from a sender. Requires approval.",
     parameters: { type: "object", properties: { app: { type: "string" }, sender: { type: "string" }, message: { type: "string" } }, required: ["message"] },

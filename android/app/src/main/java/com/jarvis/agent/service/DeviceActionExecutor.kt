@@ -22,6 +22,7 @@ import android.telephony.SmsManager
 import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfileStore
@@ -39,7 +40,7 @@ class DeviceActionExecutor(private val context: Context) {
             "send_message", "send_sms", "make_call", "reply_notification",
             "take_screenshot", "ui_tap", "ui_scroll", "lock_screen",
             "summarize_notifications", "save_to_vault", "delete_memory",
-            "delete_file", "delete_vault_entry"
+            "delete_file", "delete_vault_entry", "run_sandbox_command"
         )
     }
 
@@ -212,6 +213,7 @@ class DeviceActionExecutor(private val context: Context) {
                 "open_notifications" -> MarcusAccessibilityService.instance?.openNotificationsShade() ?: false
                 "send_sms" -> sendSms(action.optString("recipient", ""), action.optString("message", ""))
                 "make_call" -> makeCall(action.optString("recipient", ""))
+                "run_sandbox_command" -> runSandboxAction(action)
                 "reminder" -> com.jarvis.agent.worker.showReminder(context, action.optString("message", "Reminder"))
                 "notify" -> showNotification(action.optString("title", "MARCUS"), action.optString("message", ""))
                 "lock_screen" -> MarcusAccessibilityService.instance?.lockScreen() ?: false
@@ -226,6 +228,53 @@ class DeviceActionExecutor(private val context: Context) {
             MarcusLogStore.append("Action $type failed: ${e.message}")
             false
         }
+    }
+
+
+    /**
+     * Sandbox terminal tool: the Brain planned this exact command and the user
+     * approved it in chat. Runs one ephemeral command on the Brain sandbox
+     * and reports the real receipt. Success requires exit code 0 AND a
+     * confirmed cleanup; anything else is reported as not confirmed.
+     */
+    private suspend fun runSandboxAction(action: JSONObject): Boolean {
+        val command = action.optString("command", "").trim()
+        if (command.isEmpty() || command.length > 20_000) {
+            action.put("detail", "Sandbox command is missing or too long (max 20000 characters); nothing was run.")
+            return false
+        }
+        val timeoutMs = action.optInt("timeoutMs", 20_000).coerceIn(1_000, 30_000)
+        val receipt = try {
+            MarcusApiClient(MarcusConfig(context)).runSandboxTerminal(command, timeoutMs)
+        } catch (e: Exception) {
+            MarcusLogStore.append("Sandbox tool run could not be confirmed: ${e.message}")
+            action.put(
+                "detail",
+                "Sandbox run could not be confirmed (${e.message}). No success is assumed; " +
+                    "check the provider dashboard before retrying."
+            )
+            return false
+        }
+        val exitCode = receipt.optInt("exitCode", Int.MIN_VALUE)
+        val cleanup = receipt.optString("cleanup", "not reported").ifBlank { "not reported" }
+        val cleanupConfirmed = cleanup == "destroyed" || cleanup == "already_absent"
+        val ok = receipt.optBoolean("ok", false) && exitCode == 0 && cleanupConfirmed
+        val detail = buildString {
+            append("Sandbox exit code ")
+            append(if (exitCode == Int.MIN_VALUE) "not reported" else exitCode.toString())
+            append(" · cleanup: ").append(cleanup).append(".")
+            val stdout = receipt.optString("stdout", "").trim()
+            if (stdout.isNotBlank()) append("\n").append(stdout.take(2_000))
+            val stderr = receipt.optString("stderr", "").trim()
+            if (stderr.isNotBlank()) append("\nError output: ").append(stderr.take(500))
+            val error = receipt.optString("error", "").trim()
+            if (error.isNotBlank() && !ok) append("\n").append(error)
+            if (!ok && exitCode == 0) {
+                append("\nThe sandbox returned an incomplete receipt (cleanup not confirmed). No success is assumed.")
+            }
+        }
+        action.put("detail", detail)
+        return ok
     }
 
     private fun openApp(appName: String): Boolean {

@@ -18,7 +18,8 @@ const SENSITIVE_TYPES = new Set([
   "save_to_vault",
   "delete_memory",
   "delete_file",
-  "delete_vault_entry"
+  "delete_vault_entry",
+  "run_sandbox_command"
 ]);
 
 export function isSensitiveAction(action) {

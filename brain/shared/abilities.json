@@ -866,5 +866,19 @@
     "sensitive": false,
     "requirements": ["Paired Brain for cloud history", "Local log for on-phone activity"],
     "requirementKeys": ["brain"]
+  },
+  {
+    "id": "sandbox-terminal",
+    "name": "Sandbox terminal",
+    "category": "Code execution",
+    "description": "Run Linux shell commands and short programs in an isolated ephemeral sandbox when Marcus decides code execution is needed. You never open a terminal yourself: Marcus proposes the exact command and it runs only after you approve it in chat.",
+    "details": "Each run uses a fresh Docker or Daytona sandbox on the Brain server: files do not persist between runs, there is no network access, credentials are never forwarded, and runs stop after at most 30 seconds. A run counts as success only with exit code 0 and a confirmed cleanup receipt; anything else is reported as not confirmed.",
+    "examples": ["Run pwd and ls in the sandbox", "Execute this Python snippet and show me the output", "Check the Python version in your sandbox"],
+    "status": "ready",
+    "execution": "Brain sandbox (ephemeral)",
+    "voice": true,
+    "sensitive": true,
+    "requirements": ["Brain sandbox provider configured (Docker or Daytona)", "Your approval in chat before every run"],
+    "requirementKeys": []
   }
 ]
