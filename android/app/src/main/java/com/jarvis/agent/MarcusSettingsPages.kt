@@ -975,7 +975,7 @@ internal fun ConnectionsPage(
                         Text("Marcus nudge", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                         Text(
                             when {
-                                overlayRunning -> "Top-center pill active · tap to talk"
+                                overlayRunning -> "Camera-circle nudge active · tap to talk"
                                 phoneState.overlay -> "Permission granted · nudge stopped"
                                 else -> "Display-over-apps permission needed"
                             },
@@ -986,7 +986,7 @@ internal fun ConnectionsPage(
                     Switch(checked = overlayRunning, onCheckedChange = { onToggleOverlay() }, enabled = !busy)
                 }
                 Text(
-                    "Android can restrict or stop the foreground service. This is not a guaranteed 24/7 iPhone Dynamic Island.",
+                    "Tap the circle to expand and talk; replies use your Voice feedback setting. Cutout alignment and touch vary by OEM/status bar. This is tap-to-talk, not always-listening, and Android may stop the foreground service.",
                     color = MarcusColors.current.mutedText,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
