@@ -20,6 +20,7 @@ import com.jarvis.agent.service.MarcusForegroundService
 import com.jarvis.agent.service.MarcusVoiceEngine
 import com.jarvis.agent.service.PhoneStateMonitor
 import com.jarvis.agent.service.StarkPhoneState
+import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +52,10 @@ class MarcusStateHolder(
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    init {
+        ExecutionStore.init(appContext)
+    }
     private val commandProcessor = MarcusCommandProcessor(appContext)
     private val profileStore = OperatorProfileStore(appContext)
 
@@ -83,6 +88,17 @@ class MarcusStateHolder(
     private val _pendingApprovalId = MutableStateFlow<String?>(null)
     val pendingApprovalId: StateFlow<String?> = _pendingApprovalId.asStateFlow()
 
+    private val _queuedPrompt = MutableStateFlow<String?>(null)
+    val queuedPrompt: StateFlow<String?> = _queuedPrompt.asStateFlow()
+
+    private val seenEntrances = mutableSetOf<String>()
+
+    fun entranceSeen(key: String): Boolean = key in seenEntrances
+
+    fun markEntranceSeen(key: String) {
+        seenEntrances.add(key)
+    }
+
     private var activeJob: Job? = null
 
     fun close() {
@@ -95,7 +111,7 @@ class MarcusStateHolder(
     }
 
     fun updateCommandText(text: String) {
-        _commandText.value = text.take(1_000)
+        _commandText.value = text.take(4_000)
         _chatNotice.value = ""
     }
 
@@ -120,23 +136,120 @@ class MarcusStateHolder(
         if (_busy.value) return
         ExecutionStore.clear()
         _commandText.value = ""
+        _queuedPrompt.value = null
         _chatNotice.value = ""
         _pendingApprovalId.value = null
     }
 
     fun submitCommand(raw: String, source: String = "Text") {
-        val prompt = raw.trim()
-        if (prompt.isBlank() || _busy.value) return
+        val prompt = raw.trim().take(4_000)
+        if (prompt.isBlank()) return
+        if (_busy.value) {
+            _queuedPrompt.value = prompt
+            _commandText.value = ""
+            _chatNotice.value = "Queued — it will send when the current reply finishes."
+            return
+        }
         _commandText.value = ""
-        executeRequest(prompt.take(1_000), source)
+        executeRequest(prompt, source)
+    }
+
+    fun cancelQueued() {
+        if (_queuedPrompt.value != null) {
+            _queuedPrompt.value = null
+            _chatNotice.value = "Queued message removed."
+        }
+    }
+
+    private fun drainQueue() {
+        val next = _queuedPrompt.value ?: return
+        _queuedPrompt.value = null
+        _chatNotice.value = ""
+        submitCommand(next, "Queued")
+    }
+
+    /**
+     * Image turn: Brain describes the image first (vision route), then the
+     * question + perceived content go through the normal command path so the
+     * reply, receipts and retry all behave like a text turn. On any failure
+     * nothing is sent and the composer keeps the user's text.
+     */
+    fun submitWithImage(text: String, imageBase64: String) {
+        if (_busy.value || imageBase64.isBlank()) return
+        val question = text.trim().take(4_000).ifBlank { "What is in this image?" }
+        _busy.value = true
+        _chatNotice.value = "Reading image…"
+        var job: Job? = null
+        job = scope.launch {
+            try {
+                val describePrompt = "The user asks: $question\n\n" +
+                    "Extract all visible text exactly, name the app/screen, and list interactive elements."
+                val response = MarcusApiClient(config).describeImage(imageBase64, describePrompt)
+                val perceived = perceptionContextText(response)
+                _busy.value = false
+                _commandText.value = ""
+                _chatNotice.value = ""
+                val combined = "$question\n\n[Image perceived by Marcus]\n$perceived".take(4_000)
+                executeRequest(combined, "Image")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                MarcusLogStore.append("Image describe failed: ${e.message}")
+                _chatNotice.value = "Image could not be read: ${e.message}. Your text is still in the composer."
+            } finally {
+                // Only clear busy if this describe job still owns the flight
+                // (a successful handoff to executeRequest replaced activeJob).
+                if (activeJob === job) {
+                    activeJob = null
+                    _busy.value = false
+                }
+            }
+        }
+        activeJob = job
+    }
+
+    private fun perceptionContextText(response: JSONObject): String {
+        val state = response.optJSONObject("state")
+        if (state == null) {
+            val summary = response.optString("summary").trim()
+            return summary.ifBlank { "(image received, but no readable content was reported)" }
+        }
+        val parts = mutableListOf<String>()
+        val app = state.optString("app").trim()
+        if (app.isNotBlank()) parts += "App/screen: $app"
+        val visibleText = state.optString("text").trim()
+        if (visibleText.isNotBlank()) parts += "Visible text:\n$visibleText"
+        val elements = state.optJSONArray("elements")
+        if (elements != null && elements.length() > 0) {
+            val labels = mutableListOf<String>()
+            for (i in 0 until elements.length()) {
+                val el = elements.optJSONObject(i) ?: continue
+                val label = el.optString("label").trim()
+                if (label.isNotBlank()) labels += label
+            }
+            if (labels.isNotEmpty()) parts += "Elements: ${labels.joinToString(", ")}"
+        }
+        if (state.optBoolean("locked", false)) parts += "Note: screen looks locked/blank/secure."
+        return parts.joinToString("\n").take(2_500).ifBlank { "(no readable content reported)" }
     }
 
     fun onVoiceResult(spokenRaw: String) {
         val spoken = spokenRaw.trim()
         if (spoken.isEmpty()) return
-        _commandText.value = spoken.take(1_000)
-        MarcusLogStore.append("Voice heard: \"$spoken\"")
-        submitCommand(spoken, "Voice")
+        // Composer dictation fills the text for review; sending is the user's tap.
+        // (Island/wake voice keeps its own auto-submit flow in the service.)
+        _commandText.value = spoken.take(4_000)
+        MarcusLogStore.append("Voice heard (composer draft): \"$spoken\"")
+    }
+
+    /** Edit the latest prompt: drops that turn (and anything newer), refills the composer. */
+    fun editPrompt(entry: WorkbenchEntry) {
+        if (_busy.value) return
+        ExecutionStore.truncateFrom(entry.id)
+        _commandText.value = entry.prompt.take(4_000)
+        _queuedPrompt.value = null
+        _pendingApprovalId.value = null
+        _chatNotice.value = ""
     }
 
     private fun executeRequest(prompt: String, source: String = "Text") {
@@ -175,6 +288,7 @@ class MarcusStateHolder(
                 activeJob = null
                 _activeEntryId.value = null
                 _busy.value = false
+                drainQueue()
             }
         }
     }
@@ -255,6 +369,7 @@ class MarcusStateHolder(
             } finally {
                 _activeEntryId.value = null
                 _busy.value = false
+                drainQueue()
             }
         }
     }
@@ -361,6 +476,7 @@ class MarcusStateHolder(
     fun toggleOverlay() {
         if (FloatingChatHeadService.running.value) {
             FloatingChatHeadService.stop(appContext)
+            config.islandEnabled = false
             _settingsStatus.value = "Dynamic Island stopped."
             return
         }
@@ -377,6 +493,7 @@ class MarcusStateHolder(
             return
         }
         val started = FloatingChatHeadService.start(appContext)
+        config.islandEnabled = started
         _settingsStatus.value = if (started) {
             "Marcus nudge foreground start requested."
         } else {

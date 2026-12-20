@@ -76,7 +76,7 @@ class QuickCommandActivity : ComponentActivity() {
             val dictate = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { reply ->
                 if (reply.resultCode == Activity.RESULT_OK) {
                     reply.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let {
-                        text = it.take(1000)
+                        text = it.take(4000)
                     }
                 }
             }
@@ -116,7 +116,7 @@ class QuickCommandActivity : ComponentActivity() {
                         }
                         OutlinedTextField(
                             value = text,
-                            onValueChange = { text = it.take(1000) },
+                            onValueChange = { text = it.take(4000) },
                             enabled = !busy,
                             label = { Text("Message Marcus") },
                             placeholder = { Text("What should Marcus do on this phone?") },

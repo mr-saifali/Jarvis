@@ -132,6 +132,11 @@ class MarcusConfig(context: Context) {
         get() = prefs.getBoolean("island_wake_listening", false)
         set(value) = prefs.edit().putBoolean("island_wake_listening", value).apply()
 
+    /** Whether the Dynamic Island was left on — restored after reboot. */
+    var islandEnabled: Boolean
+        get() = prefs.getBoolean("island_enabled", false)
+        set(value) = prefs.edit().putBoolean("island_enabled", value).apply()
+
     /** One contextual spoken follow-up after silence in a deliberate voice session. */
     var proactiveVoice: Boolean
         get() = prefs.getBoolean("proactive_voice", true)

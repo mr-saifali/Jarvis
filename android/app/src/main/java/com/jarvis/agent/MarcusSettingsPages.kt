@@ -1,5 +1,9 @@
 package com.jarvis.agent
 
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
@@ -264,6 +268,13 @@ internal fun MemoryPage(
                 )
             }
             item { AgentStatus(status, statusError) }
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = ::refresh, enabled = !busy) {
+                        Text("Refresh", color = MarcusColors.current.accent, fontSize = 12.sp)
+                    }
+                }
+            }
             if (statusError) {
                 item {
                     TextButton(onClick = onOpenConnections) {
@@ -375,6 +386,7 @@ internal fun AutomationPage(
     val scope = rememberCoroutineScope()
     var automations by remember { mutableStateOf<List<AgentAutomationItem>>(emptyList()) }
     var prompt by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by rememberSaveable { mutableStateOf("") }
     var statusError by remember { mutableStateOf(false) }
@@ -463,6 +475,11 @@ internal fun AutomationPage(
 
     LaunchedEffect(Unit) { refresh() }
 
+    val filteredAutomations = if (query.isBlank()) automations
+    else automations.filter {
+        it.name.contains(query, ignoreCase = true) || it.detail.contains(query, ignoreCase = true)
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -504,6 +521,13 @@ internal fun AutomationPage(
                 }
             }
             item { AgentStatus(status, statusError) }
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = ::refresh, enabled = !busy) {
+                        Text("Refresh", color = MarcusColors.current.accent, fontSize = 12.sp)
+                    }
+                }
+            }
             if (statusError) {
                 item {
                     TextButton(onClick = onOpenConnections) {
@@ -511,8 +535,18 @@ internal fun AutomationPage(
                     }
                 }
             }
+            item {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Search automations") },
+                    colors = MarcusFieldColors()
+                )
+            }
             if (busy) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
-            items(items = automations, key = { "${it.kind}:${it.id}" }) { automation ->
+            items(items = filteredAutomations, key = { "${it.kind}:${it.id}" }) { automation ->
                 MarcusCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -538,10 +572,11 @@ internal fun AutomationPage(
                     }
                 }
             }
-            if (automations.isEmpty() && !busy) {
+            if (filteredAutomations.isEmpty() && !busy) {
                 item {
                     Text(
-                        "No automations on this phone yet. Create one above.",
+                        if (automations.isEmpty()) "No automations on this phone yet. Create one above."
+                        else "No matching automations.",
                         color = MarcusColors.current.secondaryText,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(vertical = 20.dp)
@@ -602,6 +637,7 @@ internal fun BriefPage(
     val scope = rememberCoroutineScope()
     var brief by rememberSaveable { mutableStateOf("") }
     var modelUsed by remember { mutableStateOf(false) }
+    var generatedAt by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by rememberSaveable { mutableStateOf("") }
     var statusError by remember { mutableStateOf(false) }
@@ -612,6 +648,7 @@ internal fun BriefPage(
         if (text.isEmpty()) throw IllegalStateException("Brain returned an empty brief.")
         brief = text
         modelUsed = response.optBoolean("modelUsed", false)
+        generatedAt = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
     }
 
     fun refresh() {
@@ -681,6 +718,13 @@ internal fun BriefPage(
                     color = MarcusColors.current.accent,
                                         fontSize = 11.sp
                 )
+                if (generatedAt.isNotBlank()) {
+                    Text(
+                        "Generated $generatedAt",
+                        color = MarcusColors.current.mutedText,
+                        fontSize = 11.sp
+                    )
+                }
                 MarcusButton(
                     "Refresh brief",
                     ::refresh,
@@ -818,6 +862,14 @@ internal fun ConnectionsPage(
                         if (brainUrl.isBlank() && pairingToken.isBlank()) "Remove pairing" else "Save connection",
                         {
                             val removing = brainUrl.isBlank() && pairingToken.isBlank()
+                            if (!removing) {
+                                val parsed = runCatching { java.net.URI(brainUrl.trim()) }.getOrNull()
+                                val schemeOk = parsed?.scheme == "http" || parsed?.scheme == "https"
+                                if (parsed == null || !schemeOk || parsed.host.isNullOrBlank()) {
+                                    onStatus("Enter a valid Brain URL (https://your-brain.example) or clear both fields to remove pairing.")
+                                    return@MarcusButton
+                                }
+                            }
                             onSaveConnection(brainUrl, pairingToken)
                             if (removing) brainUrl = MarcusConfig.DEFAULT_BRAIN_URL
                         },
