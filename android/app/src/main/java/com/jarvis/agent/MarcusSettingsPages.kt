@@ -246,7 +246,7 @@ internal fun MemoryPage(
                         enabled = enabled && !busy && draft.isNotBlank()
                     )
                     Text(
-                        "This form and explicit Remember requests are stored as written for this phone. Ordinary chat/session messages are not automatically saved.",
+                        "Only this form and explicit Remember requests are saved. Normal chat is not saved.",
                         color = MarcusColors.current.mutedText,
                         fontSize = 11.sp,
                         lineHeight = 16.sp
@@ -496,7 +496,7 @@ internal fun AutomationPage(
                         enabled = enabled && !busy && prompt.isNotBlank()
                     )
                     Text(
-                        "Phone access is limited to this device's validated safe actions. Messaging, calls, arbitrary UI and sensitive steps keep the existing approval/operator controls.",
+                        "Only validated safe actions run on this phone. Calls, messages and sensitive steps ask for approval first.",
                         color = MarcusColors.current.secondaryText,
                         fontSize = 11.sp,
                         lineHeight = 16.sp
@@ -993,15 +993,6 @@ private fun DeviceAccessSection(
 }
 
 
-@Composable
-private fun IslandDiagnosticRow(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, color = MarcusColors.current.mutedText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        Text(value, color = MarcusColors.current.text, fontSize = 13.sp, lineHeight = 18.sp)
-    }
-    HorizontalDivider(color = MarcusColors.current.outline)
-}
-
 /**
  * Dynamic Island diagnostics + calibration (Project Marcus 2.0, Parts 1 & 9).
  * Values are read live from the device (metrics, Display cutout, insets via the
@@ -1028,17 +1019,15 @@ internal fun IslandPage(
     }
     var offsetDp by remember { mutableFloatStateOf(config.dynamicIslandOffsetDp.toFloat()) }
     var wakeOn by remember { mutableStateOf(config.islandWakeListening) }
-    var proactiveOn by remember { mutableStateOf(config.proactiveVoice) }
-    var quietOn by remember { mutableStateOf(config.proactiveQuietHours) }
     var muted by remember { mutableStateOf(config.globalMicMuted) }
     var notifIntelOn by remember { mutableStateOf(config.notificationIntelligence) }
 
     val geo = collected.geometry
     val strategyLabel = when (geo.strategy) {
         DynamicIslandPositionManager.IslandStrategy.TOP_CUTOUT_OVERLAY ->
-            "Top overlay centred on the camera cutout (best effort)"
+            "Centred on camera cutout"
         DynamicIslandPositionManager.IslandStrategy.TOP_OVERLAY_BELOW_STATUS_BAR ->
-            "Fallback: flush below the status bar"
+            "Centred on status-bar row"
         DynamicIslandPositionManager.IslandStrategy.LIVE_UPDATE_ELIGIBLE ->
             "System Live Updates eligible"
     }
@@ -1072,40 +1061,10 @@ internal fun IslandPage(
                     MarcusSwitch(checked = overlayRunning, onCheckedChange = { onToggleOverlay() })
                 }
                 Text(
-                    "The capsule stays at the top of the screen for talk and status. Wake listening and voice controls are below.",
+                    "$strategyLabel · Offset ${offsetDp.roundToInt()}dp",
                     color = MarcusColors.current.mutedText,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
-                )
-            }
-        }
-        item {
-            MarcusCard {
-                Text("Live diagnostics", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                IslandDiagnosticRow("Device", "${collected.deviceModel} · Android API ${collected.sdkInt}")
-                IslandDiagnosticRow(
-                    "Screen",
-                    "${collected.displayWidthPx} × ${collected.displayHeightPx}px · density ${collected.density}x"
-                )
-                IslandDiagnosticRow("Status-bar inset (top)", "${collected.statusTopInsetPx}px")
-                IslandDiagnosticRow(
-                    "Camera cutout",
-                    collected.cutoutRect?.let { r ->
-                        "${r.left},${r.top} → ${r.right},${r.bottom}px (centred: ${geo.isCutoutCentered})"
-                    } ?: "None detected"
-                )
-                IslandDiagnosticRow("Pill top / compact width", "${geo.pillTopPx}px from top · ${geo.compactWidthPx}px wide")
-                IslandDiagnosticRow("Rendering strategy", strategyLabel)
-                MarcusSecondaryButton(
-                    text = "Refresh diagnostics",
-                    onClick = { refreshKey++ },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    "Rotate the phone and tap Refresh. Position must stay at the top centre.",
-                    color = MarcusColors.current.mutedText,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
                 )
             }
         }
@@ -1156,7 +1115,7 @@ internal fun IslandPage(
                 Text("Voice session", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 PreferenceRow(
                     "Wake listening",
-                    "Say “Hey Marcus” to start a voice session. Listening state shows on the capsule.",
+                    "Say “Hey Marcus” to start a voice session.",
                     wakeOn
                 ) { checked ->
                     if (checked && !Settings.canDrawOverlays(context)) {
@@ -1185,24 +1144,8 @@ internal fun IslandPage(
                     }
                 }
                 PreferenceRow(
-                    "Proactive voice",
-                    "One follow-up after 10 seconds of silence in an active voice session.",
-                    proactiveOn
-                ) { checked ->
-                    proactiveOn = checked
-                    config.proactiveVoice = checked
-                }
-                PreferenceRow(
-                    "Quiet hours (10pm–7am)",
-                    "No proactive follow-ups at night.",
-                    quietOn
-                ) { checked ->
-                    quietOn = checked
-                    config.proactiveQuietHours = checked
-                }
-                PreferenceRow(
                     "Global mute (emergency)",
-                    "Stops wake listening, voice capture and proactive speech immediately.",
+                    "Stops wake listening and voice capture immediately.",
                     muted
                 ) { checked ->
                     muted = checked
@@ -1243,17 +1186,6 @@ internal fun IslandPage(
                     color = MarcusColors.current.mutedText,
                     fontSize = 12.sp,
                     lineHeight = 17.sp
-                )
-            }
-        }
-        item {
-            MarcusCard {
-                Text("Positioning", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Android keeps overlays below system windows, so the capsule draws into the camera area where your device allows it, otherwise it sits flush below the status bar. Live coordinates and the active strategy are in Diagnostics above — the calibration slider fine-tunes it.",
-                    color = MarcusColors.current.secondaryText,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
                 )
             }
         }
