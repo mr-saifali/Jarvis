@@ -238,7 +238,7 @@ internal fun MemoryPage(
         ) {
             item { AgentPageTitle("Memory", "Tell Marcus about yourself. Explicit saves and agent-created memories appear here.") }
             item {
-                HudGlassCard {
+                MarcusCard {
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it.take(2000) },
@@ -246,10 +246,10 @@ internal fun MemoryPage(
                         enabled = enabled && !busy,
                         minLines = 3,
                         maxLines = 5,
-                        placeholder = { Text("For example: I prefer Hinglish and work from Patna.") },
+                        placeholder = { Text("For example: I work from Patna and prefer short morning briefs.") },
                         colors = MarcusFieldColors()
                     )
-                    HudButton(
+                    MarcusButton(
                         "Save memory",
                         ::save,
                         modifier = Modifier.fillMaxWidth(),
@@ -284,7 +284,7 @@ internal fun MemoryPage(
             }
             if (busy) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
             items(items = filtered, key = { it.id }) { memory ->
-                HudGlassCard {
+                MarcusCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -293,8 +293,7 @@ internal fun MemoryPage(
                         Text(
                             memory.source.ifBlank { "user" },
                             color = MarcusColors.current.accent,
-                            fontFamily = MarcusFonts.Mono,
-                            fontSize = 10.sp
+                                                        fontSize = 11.sp
                         )
                         TextButton(
                             onClick = { pendingDelete = memory },
@@ -303,7 +302,7 @@ internal fun MemoryPage(
                     }
                     Text(memory.text, color = MarcusColors.current.text, fontSize = 14.sp, lineHeight = 21.sp)
                     if (memory.createdAt.isNotBlank()) {
-                        Text(memory.createdAt.take(10), color = MarcusColors.current.mutedText, fontSize = 10.sp)
+                        Text(memory.createdAt.take(10), color = MarcusColors.current.mutedText, fontSize = 11.sp)
                     }
                 }
             }
@@ -483,7 +482,7 @@ internal fun AutomationPage(
         ) {
             item { AgentPageTitle("Automation", "Describe the work and time. Marcus will only create a validated schedule or rule it can actually store.") }
             item {
-                HudGlassCard {
+                MarcusCard {
                     OutlinedTextField(
                         value = prompt,
                         onValueChange = { prompt = it.take(1000) },
@@ -495,12 +494,12 @@ internal fun AutomationPage(
                         colors = MarcusFieldColors()
                     )
                     Text(
-                        "Examples: ‘In 30 minutes notify me to stretch’ · ‘Every day at 08:00 turn on DND’ · ‘Kal subah 8 baje yaad dilana: dawa leni hai’",
+                        "Examples: ‘In 30 minutes notify me to stretch’ · ‘Every day at 08:00 turn on DND’ · ‘When battery is low, warn me’",
                         color = MarcusColors.current.mutedText,
                         fontSize = 11.sp,
                         lineHeight = 16.sp
                     )
-                    HudButton(
+                    MarcusButton(
                         "Create automation",
                         ::create,
                         modifier = Modifier.fillMaxWidth(),
@@ -525,7 +524,7 @@ internal fun AutomationPage(
             }
             if (busy) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
             items(items = automations, key = { "${it.kind}:${it.id}" }) { automation ->
-                HudGlassCard {
+                MarcusCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(automation.name, color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
@@ -541,7 +540,7 @@ internal fun AutomationPage(
                         Text(
                             if (automation.enabled) "Enabled · next run is not execution proof" else "Disabled",
                             color = MarcusColors.current.mutedText,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = { pendingDelete = automation }, enabled = !busy) {
@@ -682,7 +681,7 @@ internal fun BriefPage(
     ) {
         item { AgentPageTitle("Daily brief", "A short report from this phone's reported battery, unread notifications and today's tasks.") }
         item {
-            HudGlassCard {
+            MarcusCard {
                 if (busy && brief.isBlank()) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
@@ -695,10 +694,9 @@ internal fun BriefPage(
                 Text(
                     if (modelUsed) "AI-polished from reported facts" else "Deterministic facts · no model used",
                     color = MarcusColors.current.accent,
-                    fontFamily = MarcusFonts.Mono,
-                    fontSize = 10.sp
+                                        fontSize = 11.sp
                 )
-                HudButton(
+                MarcusButton(
                     "Refresh brief",
                     ::refresh,
                     modifier = Modifier.fillMaxWidth(),
@@ -724,7 +722,7 @@ internal fun BriefPage(
             }
         }
         items(items = activity, key = { it.id }) { item ->
-            HudGlassCard {
+            MarcusCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         item.title,
@@ -755,7 +753,7 @@ internal fun BriefPage(
                 Text(
                     "${item.source.replace('_', ' ')} · ${item.createdAt}",
                     color = MarcusColors.current.mutedText,
-                    fontSize = 10.sp
+                    fontSize = 11.sp
                 )
             }
         }
@@ -769,7 +767,7 @@ internal fun BriefPage(
             }
         }
         item {
-            HudGlassCard {
+            MarcusCard {
                 Text("Optional daily nudge", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                 Text(
                     "Set an 08:00 notification reminder, then open Brief yourself for a fresh report. The reminder does not generate or deliver an AI brief in the background.",
@@ -777,7 +775,7 @@ internal fun BriefPage(
                     fontSize = 12.sp,
                     lineHeight = 18.sp
                 )
-                HudButton(
+                MarcusButton(
                     "Remind me daily at 08:00",
                     ::remindDaily,
                     modifier = Modifier.fillMaxWidth(),
@@ -866,7 +864,7 @@ internal fun ConnectionsPage(
         ) {
         item { AgentPageTitle("Connections", "Brain pairing, real phone permissions and clearly labelled app shortcuts.") }
         item {
-            HudGlassCard {
+            MarcusCard {
                 Text("Brain pairing", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                 Text(
                     if (pairingPaused) "Pairing needs attention" else "Credentials configured · Pair now verifies registration",
@@ -874,15 +872,15 @@ internal fun ConnectionsPage(
                     fontSize = 12.sp
                 )
                 Text("Device ID", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
-                Text(config.deviceId, color = MarcusColors.current.accentSoft, fontFamily = MarcusFonts.Mono, fontSize = 11.sp)
+                Text(config.deviceId, color = MarcusColors.current.accentSoft, fontSize = 11.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HudButton(
+                    MarcusButton(
                         "Download JSON",
                         onDownloadPairingJson,
                         modifier = Modifier.weight(1f),
                         enabled = !busy && config.pairingToken.isNotBlank()
                     )
-                    HudButton(
+                    MarcusButton(
                         "Pair now",
                         onPairNow,
                         modifier = Modifier.weight(1f),
@@ -922,7 +920,7 @@ internal fun ConnectionsPage(
                     TextButton(onClick = { showToken = !showToken }) {
                         Text(if (showToken) "Hide token" else "Show token", color = MarcusColors.current.secondaryText)
                     }
-                    HudButton(
+                    MarcusButton(
                         if (brainUrl.isBlank() && pairingToken.isBlank()) "Remove pairing" else "Save connection",
                         {
                             val removing = brainUrl.isBlank() && pairingToken.isBlank()
@@ -942,7 +940,7 @@ internal fun ConnectionsPage(
             }
         }
         item {
-            HudGlassCard {
+            MarcusCard {
                 Text("App shortcuts", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                 Text(
                     "Setup explains each app's availability and can open the installed app. It does not OAuth-connect an account or mark an app as connected. Real connectors appear here only after a server-side auth/API flow is configured.",
@@ -958,7 +956,7 @@ internal fun ConnectionsPage(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(shortcut.name, color = MarcusColors.current.text, fontSize = 13.sp)
-                            Text("Shortcut only · not connected", color = MarcusColors.current.mutedText, fontSize = 10.sp)
+                            Text("Shortcut only · not connected", color = MarcusColors.current.mutedText, fontSize = 11.sp)
                         }
                         TextButton(onClick = { selectedShortcut = shortcut }) {
                             Text("Setup", color = MarcusColors.current.accent, fontSize = 12.sp)
@@ -969,7 +967,7 @@ internal fun ConnectionsPage(
             }
         }
         item {
-            HudGlassCard {
+            MarcusCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Marcus nudge", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
@@ -1004,7 +1002,7 @@ internal fun ConnectionsPage(
         if (accessExpanded) {
             item { DeviceAccessSection(phoneState, onRequestPermissions, onStatus, context) }
             item {
-                HudGlassCard {
+                MarcusCard {
                     Text("Preferences", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                     PreferenceRow("Voice feedback", "Speak responses with Android text-to-speech", voiceFeedback) {
                         voiceFeedback = it
@@ -1018,7 +1016,7 @@ internal fun ConnectionsPage(
                 }
             }
             item {
-                HudGlassCard {
+                MarcusCard {
                     Text("Personal profile", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                     TextButton(onClick = { profileExpanded = !profileExpanded }) {
                         Text(if (profileExpanded) "Hide profile" else "Edit profile", color = MarcusColors.current.accent)
@@ -1108,10 +1106,10 @@ private fun ProfileFields(
     Text("Voice locale", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("en-IN", "en-GB", "en-US", "hi-IN").forEach { locale ->
-            HudButton(locale, { onChange(profile.copy(language = locale)) }, primary = profile.language == locale)
+            MarcusButton(locale, { onChange(profile.copy(language = locale)) }, primary = profile.language == locale)
         }
     }
-    HudButton("Save profile", onSave, enabled = !busy && profile.name.isNotBlank(), primary = true)
+    MarcusButton("Save profile", onSave, enabled = !busy && profile.name.isNotBlank(), primary = true)
 }
 
 @Composable
@@ -1121,33 +1119,33 @@ private fun DeviceAccessSection(
     onStatus: (String) -> Unit,
     context: Context
 ) {
-    HudGlassCard {
+    MarcusCard {
         Text("Device access", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
         Text("Granted rows open the relevant system settings for review", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
-        HudPermRow("SMS & phone call", state.sms && state.phone) {
+        DeviceAccessRow("SMS & phone call", state.sms && state.phone) {
             onRequestPermissions(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE))
         }
-        HudPermRow("Camera & flashlight", state.camera) { onRequestPermissions(arrayOf(Manifest.permission.CAMERA)) }
-        HudPermRow("Microphone", state.microphone) { onRequestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO)) }
-        HudPermRow("Posted notifications", state.notifications) {
+        DeviceAccessRow("Camera & flashlight", state.camera) { onRequestPermissions(arrayOf(Manifest.permission.CAMERA)) }
+        DeviceAccessRow("Microphone", state.microphone) { onRequestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO)) }
+        DeviceAccessRow("Posted notifications", state.notifications) {
             if (Build.VERSION.SDK_INT >= 33) onRequestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
             else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
         }
-        HudPermRow("Accessibility service", MarcusAccessibilityService.isReady()) {
+        DeviceAccessRow("Accessibility service", MarcusAccessibilityService.isReady()) {
             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        HudPermRow("Notification access", MarcusNotificationService.isReady()) {
+        DeviceAccessRow("Notification access", MarcusNotificationService.isReady()) {
             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
-        HudPermRow("Unrestricted battery", state.batteryUnrestricted) {
+        DeviceAccessRow("Unrestricted battery", state.batteryUnrestricted) {
             runCatching {
                 context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
             }.onFailure { onStatus("Battery settings are unavailable on this device: ${it.message}") }
         }
-        HudPermRow("Do Not Disturb access", state.dndAccess) {
+        DeviceAccessRow("Do Not Disturb access", state.dndAccess) {
             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
         }
-        HudPermRow("Modify system settings", state.brightnessAccess) {
+        DeviceAccessRow("Modify system settings", state.brightnessAccess) {
             context.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")))
         }
     }

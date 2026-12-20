@@ -82,6 +82,27 @@ object ExecutionStore {
     }
 }
 
+/**
+ * Plain-English status pill for a finished response.
+ * The technical [CommandOutcome.statusLabel] is intentionally not shown to the
+ * user any more; this mapping keeps the honest meaning (for example queued is
+ * never presented as done) in everyday words.
+ */
+internal fun friendlyStatusLabel(state: CommandState): String = when (state) {
+    CommandState.LOCAL_ANSWER -> "Answered on this phone"
+    CommandState.LOCAL_EXECUTED -> "Done — ran on this phone"
+    CommandState.LOCAL_FAILED -> "Needs attention"
+    CommandState.BRAIN_ANSWER -> "Answered"
+    CommandState.QUEUED -> "Queued — not done yet"
+    CommandState.APPROVAL -> "Waiting for your approval"
+    CommandState.CANCELLED -> "Cancelled"
+    CommandState.COMPLETED -> "Done"
+    CommandState.FAILED -> "Failed"
+    CommandState.SANDBOX_SUCCEEDED -> "Sandbox finished"
+    CommandState.SANDBOX_FAILED -> "Sandbox failed"
+    CommandState.ERROR -> "Not confirmed"
+}
+
 @Composable
 fun outcomeColor(state: CommandState): Color = when (state) {
     CommandState.LOCAL_ANSWER, CommandState.BRAIN_ANSWER -> MarcusColors.current.accent

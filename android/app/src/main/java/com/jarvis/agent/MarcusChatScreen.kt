@@ -1,48 +1,76 @@
 package com.jarvis.agent
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.agent.service.CommandOutcome
+import kotlinx.coroutines.launch
 
+/**
+ * Chat-first home screen (v3 clean redesign).
+ *
+ * One clear hierarchy: slim top bar (avatar + status, Terminal / New chat /
+ * Settings icon actions), messages, then a floating rounded composer with
+ * mic and send icon buttons. No text-only buttons, no giant warning blocks —
+ * sandbox state is a single slim strip and notices are dismissible banners.
+ */
 @Composable
 fun MarcusChatScreen(
     entries: List<WorkbenchEntry>,
@@ -59,46 +87,63 @@ fun MarcusChatScreen(
     onSubmit: (String) -> Unit,
     onVoice: () -> Unit,
     onOpenSettings: () -> Unit,
+    onNewChat: () -> Unit,
     onApprove: (WorkbenchEntry) -> Unit,
     onCancel: (WorkbenchEntry) -> Unit,
     onReplay: (CommandOutcome) -> Unit,
     onStopVoice: () -> Unit,
+    onDismissNotice: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // ExecutionStore is newest-first; reverse its monotonic insertion order for chat.
+    val palette = MarcusColors.current
+    // ExecutionStore is newest-first; reverse its insertion order for chat.
     val messages = remember(entries) { entries.reversed() }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val latest = messages.lastOrNull()
+    val showScrollButton by remember(listState) {
+        derivedStateOf { listState.canScrollForward }
+    }
 
-    LaunchedEffect(latest?.id, latest?.events?.size) {
+    LaunchedEffect(latest?.id, latest?.events?.size, messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
 
-    Column(modifier = modifier.background(MarcusColors.current.background)) {
-        ChatHeader(
-            pairingPaused,
-            onOpenSettings,
-            sandboxMode,
-            sandboxReady,
-            sandboxStatusLabel,
-            onSandboxModeChange,
-            busy
+    Column(modifier = modifier.background(palette.background)) {
+        ChatTopBar(
+            pairingPaused = pairingPaused,
+            sandboxMode = sandboxMode,
+            sandboxReady = sandboxReady,
+            busy = busy,
+            onSandboxModeChange = onSandboxModeChange,
+            onNewChat = onNewChat,
+            onOpenSettings = onOpenSettings
         )
-        HorizontalDivider(color = MarcusColors.current.outline)
+
+        if (sandboxMode) {
+            SandboxStrip(
+                ready = sandboxReady,
+                statusLabel = sandboxStatusLabel,
+                busy = busy,
+                onExit = { onSandboxModeChange(false) }
+            )
+        }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
                 EmptyChat(
-                    onSuggestion = onSubmit,
                     sandboxMode = sandboxMode,
-                    sandboxReady = sandboxReady
+                    sandboxReady = sandboxReady,
+                    busy = busy,
+                    onSuggestion = onSubmit,
+                    onOpenSettings = onOpenSettings
                 )
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     state = listState,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(26.dp)
                 ) {
                     items(items = messages, key = { it.id }) { entry ->
                         MarcusMessageBubble(
@@ -114,51 +159,42 @@ fun MarcusChatScreen(
                     }
                 }
             }
-        }
 
-        if (sandboxMode) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 72.dp)
-                    .verticalScroll(rememberScrollState())
-                    .background(MarcusColors.current.surfaceVariant)
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+            AnimatedVisibility(
+                visible = showScrollButton && messages.isNotEmpty(),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
             ) {
-                Text(
-                    "TERMINAL · $sandboxStatusLabel",
-                    color = MarcusColors.current.accent,
-                    fontFamily = MarcusFonts.Mono,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    if (sandboxReady) {
-                        "One-shot Linux commands with temporary guest files. Public internet is requested and deny rules are configured; live provider enforcement is not verified. Files do not persist between runs."
-                    } else {
-                        "Setup required / not connected. Configure the Brain provider and refresh this status before submitting a command. No persistent terminal, session, or files are provided."
-                    },
-                    color = MarcusColors.current.secondaryText,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = palette.surface,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.dp, palette.outline)
+                ) {
+                    IconButton(
+                        onClick = {
+                            scope.launch { listState.animateScrollToItem(messages.lastIndex) }
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = "Scroll to latest message",
+                            tint = palette.text,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             }
         }
+
         if (notice.isNotBlank()) {
-            Text(
-                notice,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 64.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 6.dp),
-                color = MarcusColors.current.warning,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
+            NoticeBanner(
+                text = notice,
+                onDismiss = onDismissNotice,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
         }
-        HorizontalDivider(color = MarcusColors.current.outline)
+
         ChatComposer(
             value = commandText,
             onValueChange = onCommandTextChange,
@@ -172,175 +208,282 @@ fun MarcusChatScreen(
 }
 
 @Composable
-private fun ChatHeader(
+private fun ChatTopBar(
     pairingPaused: Boolean,
-    onOpenSettings: () -> Unit,
     sandboxMode: Boolean,
     sandboxReady: Boolean,
-    sandboxStatusLabel: String,
+    busy: Boolean,
     onSandboxModeChange: (Boolean) -> Unit,
-    busy: Boolean
+    onNewChat: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+    val palette = MarcusColors.current
+    val statusText = when {
+        sandboxMode && sandboxReady -> "Terminal · configured"
+        sandboxMode -> "Terminal · not connected"
+        pairingPaused -> "Setup needed"
+        else -> "Ready"
+    }
+    val statusColor = when {
+        sandboxMode && sandboxReady -> palette.success
+        sandboxMode -> palette.warning
+        pairingPaused -> palette.warning
+        else -> palette.success
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        val compact = maxWidth < 430.dp
-        Column {
+        MarcusMonogram(size = 34)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 10.dp, end = 8.dp)
+                .tactileClickable(onClick = onOpenSettings),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                "Marcus",
+                color = palette.text,
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    MarcusMonogram(size = 38)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "Marcus",
-                            color = MarcusColors.current.text,
-                            fontFamily = MarcusFonts.Sans,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 20.sp
-                        )
-                        Text(
-                            when {
-                                sandboxMode -> sandboxStatusLabel
-                                pairingPaused -> "Setup needed"
-                                else -> "AI agent · Brain configured"
-                            },
-                            color = when {
-                                sandboxMode && !sandboxReady -> MarcusColors.current.warning
-                                sandboxMode -> MarcusColors.current.accent
-                                pairingPaused -> MarcusColors.current.warning
-                                else -> MarcusColors.current.secondaryText
-                            },
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-                if (!compact) {
-                    ChatHeaderActions(
-                        sandboxMode = sandboxMode,
-                        onSandboxModeChange = onSandboxModeChange,
-                        onOpenSettings = onOpenSettings,
-                        busy = busy,
-                        expand = false
-                    )
-                }
+                StatusDot(statusColor)
+                Text(statusText, color = palette.secondaryText, fontSize = 12.sp, maxLines = 1)
             }
-            if (compact) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ChatHeaderActions(
-                        sandboxMode = sandboxMode,
-                        onSandboxModeChange = onSandboxModeChange,
-                        onOpenSettings = onOpenSettings,
-                        busy = busy,
-                        expand = true
-                    )
-                }
+        }
+        MarcusIconButton(
+            icon = Icons.Filled.Terminal,
+            contentDescription = if (sandboxMode) "Back to chat" else "Terminal mode",
+            onClick = { onSandboxModeChange(!sandboxMode) },
+            enabled = !busy,
+            selected = sandboxMode
+        )
+        MarcusIconButton(
+            icon = Icons.Filled.Add,
+            contentDescription = "New chat",
+            onClick = onNewChat,
+            enabled = !busy
+        )
+        MarcusIconButton(
+            icon = Icons.Filled.Settings,
+            contentDescription = "Settings",
+            onClick = onOpenSettings,
+            enabled = !busy
+        )
+    }
+    HorizontalDivider(color = palette.outline)
+}
+
+@Composable
+private fun SandboxStrip(
+    ready: Boolean,
+    statusLabel: String,
+    busy: Boolean,
+    onExit: () -> Unit
+) {
+    val palette = MarcusColors.current
+    Surface(color = palette.surfaceVariant) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Terminal,
+                contentDescription = null,
+                tint = palette.text,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(statusLabel, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(
+                    if (ready) {
+                        "Fresh sandbox for every run · files do not persist between runs"
+                    } else {
+                        "Set up the sandbox provider on the Brain to run commands here"
+                    },
+                    color = palette.secondaryText,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 2
+                )
+            }
+            IconButton(onClick = onExit, enabled = !busy, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Exit terminal mode",
+                    tint = palette.secondaryText,
+                    modifier = Modifier.size(19.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun RowScope.ChatHeaderActions(
-    sandboxMode: Boolean,
-    onSandboxModeChange: (Boolean) -> Unit,
-    onOpenSettings: () -> Unit,
-    busy: Boolean,
-    expand: Boolean
-) {
-    TextButton(
-        onClick = { onSandboxModeChange(!sandboxMode) },
-        enabled = !busy,
-        modifier = if (expand) Modifier.weight(1f) else Modifier,
-        contentPadding = PaddingValues(horizontal = 4.dp)
-    ) {
-        Text(
-            if (sandboxMode) "Chat" else "Terminal",
-            color = MarcusColors.current.accent,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
-        )
-    }
-    TextButton(
-        onClick = onOpenSettings,
-        enabled = !busy,
-        modifier = if (expand) Modifier.weight(1f) else Modifier,
-        contentPadding = PaddingValues(horizontal = 4.dp)
-    ) {
-        Text("Settings", color = MarcusColors.current.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+private fun NoticeBanner(text: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    val palette = MarcusColors.current
+    Surface(shape = RoundedCornerShape(14.dp), color = palette.surfaceVariant, modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Warning,
+                contentDescription = null,
+                tint = palette.warning,
+                modifier = Modifier.size(18.dp).padding(top = 1.dp)
+            )
+            Text(
+                text,
+                modifier = Modifier.weight(1f),
+                color = palette.text,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Dismiss",
+                    tint = palette.secondaryText,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
     }
 }
 
+private data class Suggestion(val icon: ImageVector, val title: String, val subtitle: String, val prompt: String)
+
 @Composable
 private fun EmptyChat(
-    onSuggestion: (String) -> Unit,
     sandboxMode: Boolean,
-    sandboxReady: Boolean
+    sandboxReady: Boolean,
+    busy: Boolean,
+    onSuggestion: (String) -> Unit,
+    onOpenSettings: () -> Unit
 ) {
+    val palette = MarcusColors.current
+    val suggestions: List<Suggestion> = when {
+        sandboxMode && !sandboxReady -> emptyList()
+        sandboxMode -> listOf(
+            Suggestion(Icons.Filled.Terminal, "pwd && ls -la", "List files in the sandbox", "pwd && ls -la"),
+            Suggestion(Icons.Filled.Terminal, "find /tmp -maxdepth 2 -type f", "Find temporary files", "find /tmp -maxdepth 2 -type f"),
+            Suggestion(Icons.Filled.Terminal, "curl -I https://example.com", "Check the example site", "curl -I https://example.com")
+        )
+        else -> listOf(
+            Suggestion(Icons.Filled.AutoAwesome, "What can you do?", "See what Marcus can do for you", "What can you do?"),
+            Suggestion(Icons.Filled.WbSunny, "Daily briefing", "Today's report from this phone", "Give me today's briefing"),
+            Suggestion(Icons.Filled.Notifications, "Summarize my notifications", "Unread alerts from this phone", "Summarize my unread notifications"),
+            Suggestion(Icons.Filled.Schedule, "Remind me every day at 8:00 AM", "Drink water", "Every day at 08:00 notify me to drink water")
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        MarcusMonogram(size = 52)
+        MarcusMonogram(size = 56)
         Text(
             when {
-                sandboxMode && !sandboxReady -> "Terminal · Setup required"
-                sandboxMode -> "One-shot external Linux"
+                sandboxMode && !sandboxReady -> "Terminal is not connected"
+                sandboxMode -> "Run a sandbox command"
                 else -> "How can I help?"
             },
-            modifier = Modifier.padding(top = 16.dp),
-            color = MarcusColors.current.text,
-            fontSize = 22.sp,
+            modifier = Modifier.padding(top = 18.dp),
+            color = palette.text,
+            fontSize = 25.sp,
+            lineHeight = 31.sp,
             fontWeight = FontWeight.SemiBold
         )
         Text(
             when {
-                sandboxMode && !sandboxReady -> {
-                    "Not connected. Configure the Brain sandbox provider and reopen Terminal to refresh setup. Commands cannot be submitted in this state."
-                }
-                sandboxMode -> {
-                    "Review and confirm each command. Each run requests a fresh external VM; guest files do not persist. This is not an interactive session or a live internet/enforcement verification."
-                }
-                else -> "Ask a question, make a plan, or tell Marcus what to do."
+                sandboxMode && !sandboxReady -> "Configure the sandbox provider on the Brain, then reopen Terminal. Commands cannot run yet."
+                sandboxMode -> "Every run uses a fresh sandbox. Review and confirm each command before it runs."
+                else -> "Ask a question, plan your day, or tell Marcus what to do on this phone."
             },
-            modifier = Modifier.padding(top = 6.dp, bottom = 18.dp),
-            color = MarcusColors.current.secondaryText,
-            fontSize = 13.sp,
-            lineHeight = 19.sp
+            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
+            color = palette.secondaryText,
+            fontSize = 14.sp,
+            lineHeight = 21.sp
         )
-        val suggestions = if (sandboxMode && !sandboxReady) {
-            emptyList<String>()
-        } else if (sandboxMode) {
-            listOf("pwd && ls -la", "find /tmp -maxdepth 2 -type f", "curl -I https://example.com")
-        } else {
-            listOf(
-                "What can you do?",
-                "Aaj ki briefing",
-                "Every day at 08:00 notify me to drink water"
+
+        if (sandboxMode && !sandboxReady) {
+            SuggestionCard(
+                icon = Icons.Filled.Settings,
+                title = "Open Settings",
+                subtitle = "Connections and pairing for this phone",
+                enabled = !busy,
+                onClick = onOpenSettings
             )
-        }
-        suggestions.forEach { suggestion ->
-            OutlinedButton(
-                onClick = { onSuggestion(suggestion) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MarcusColors.current.accent)
-            ) {
-                Text(suggestion, fontSize = 12.sp)
+        } else {
+            suggestions.forEach { suggestion ->
+                SuggestionCard(
+                    icon = suggestion.icon,
+                    title = suggestion.title,
+                    subtitle = suggestion.subtitle,
+                    enabled = !busy,
+                    onClick = { onSuggestion(suggestion.prompt) }
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = MarcusColors.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.outline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .tactileClickable(enabled = enabled, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = palette.text, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(title, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(subtitle, color = palette.secondaryText, fontSize = 12.sp, maxLines = 1)
+            }
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.mutedText,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -355,149 +498,108 @@ private fun ChatComposer(
     sandboxMode: Boolean,
     sandboxReady: Boolean
 ) {
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+    val palette = MarcusColors.current
+    val terminalBlocked = sandboxMode && !sandboxReady
+    val canSend = !busy && value.isNotBlank() && !terminalBlocked
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        val compact = maxWidth < 380.dp
-        if (compact) {
-            Column {
-                ChatComposerInput(
-                    value = value,
-                    onValueChange = onValueChange,
-                    busy = busy,
-                    onSubmit = onSubmit,
-                    sandboxMode = sandboxMode,
-                    sandboxReady = sandboxReady,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    ChatComposerActions(
-                        value = value,
-                        busy = busy,
-                        onSubmit = onSubmit,
-                        onVoice = onVoice,
-                        sandboxMode = sandboxMode,
-                        sandboxReady = sandboxReady,
-                        compact = true
-                    )
-                }
-            }
-        } else {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = palette.surface,
+            shadowElevation = 3.dp,
+            border = BorderStroke(1.dp, palette.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-                ChatComposerInput(
+                TextField(
                     value = value,
                     onValueChange = onValueChange,
-                    busy = busy,
-                    onSubmit = onSubmit,
-                    sandboxMode = sandboxMode,
-                    sandboxReady = sandboxReady,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy && !terminalBlocked,
+                    placeholder = {
+                        Text(
+                            when {
+                                terminalBlocked -> "Terminal is not connected"
+                                sandboxMode -> "Linux command… (for example: pwd && ls -la)"
+                                else -> "Message Marcus…"
+                            },
+                            color = palette.mutedText,
+                            fontSize = 15.sp
+                        )
+                    },
+                    textStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = palette.text),
+                    maxLines = 5,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                        cursorColor = palette.text,
+                        focusedTextColor = palette.text,
+                        unfocusedTextColor = palette.text,
+                        disabledTextColor = palette.mutedText
+                    ),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = if (sandboxMode) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Send
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSend = { if (canSend) onSubmit(value) }
+                    )
                 )
-                ChatComposerActions(
-                    value = value,
-                    busy = busy,
-                    onSubmit = onSubmit,
-                    onVoice = onVoice,
-                    sandboxMode = sandboxMode,
-                    sandboxReady = sandboxReady,
-                    compact = false
-                )
-            }
-        }
-    }
-}
 
-@Composable
-private fun ChatComposerInput(
-    value: String,
-    onValueChange: (String) -> Unit,
-    busy: Boolean,
-    onSubmit: (String) -> Unit,
-    sandboxMode: Boolean,
-    sandboxReady: Boolean,
-    modifier: Modifier
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        enabled = !busy && (!sandboxMode || sandboxReady),
-        placeholder = {
-            Text(
                 when {
-                    sandboxMode && !sandboxReady -> "Terminal setup required / not connected"
-                    sandboxMode -> "Linux command… (for example: pwd && ls -la)"
-                    else -> "Message Marcus…"
-                },
-                color = MarcusColors.current.secondaryText
-            )
-        },
-        maxLines = 4,
-        shape = RoundedCornerShape(20.dp),
-        colors = MarcusFieldColors(),
-        keyboardOptions = KeyboardOptions(
-            capitalization = if (sandboxMode) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
-            imeAction = ImeAction.Send
-        ),
-        keyboardActions = KeyboardActions(
-            onSend = {
-                if (!busy && value.isNotBlank() && (!sandboxMode || sandboxReady)) onSubmit(value)
+                    busy -> Box(
+                        modifier = Modifier.size(48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = palette.text
+                        )
+                    }
+                    value.isBlank() && !sandboxMode -> MarcusIconButton(
+                        icon = Icons.Filled.Mic,
+                        contentDescription = "Voice input",
+                        onClick = onVoice,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                    else -> IconButton(
+                        onClick = { onSubmit(value) },
+                        enabled = canSend,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (canSend) palette.accent else palette.surfaceVariant)
+                            .padding(bottom = 0.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (sandboxMode) Icons.Filled.Terminal else Icons.AutoMirrored.Filled.Send,
+                            contentDescription = if (sandboxMode) "Run command" else "Send message",
+                            tint = if (canSend) palette.onAccent else palette.mutedText,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
-        )
-    )
-}
-
-@Composable
-private fun RowScope.ChatComposerActions(
-    value: String,
-    busy: Boolean,
-    onSubmit: (String) -> Unit,
-    onVoice: () -> Unit,
-    sandboxMode: Boolean,
-    sandboxReady: Boolean,
-    compact: Boolean
-) {
-    if (compact) Spacer(modifier = Modifier.weight(1f))
-    if (!sandboxMode) {
-        OutlinedButton(
-            onClick = onVoice,
-            enabled = !busy,
-            modifier = Modifier.size(48.dp),
-            shape = CircleShape,
-            contentPadding = PaddingValues(0.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MarcusColors.current.accent)
-        ) {
-            Text("Mic", fontFamily = MarcusFonts.Sans, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
-    }
-    Button(
-        onClick = { onSubmit(value) },
-        enabled = !busy && value.isNotBlank() && (!sandboxMode || sandboxReady),
-        modifier = Modifier.height(48.dp),
-        shape = RoundedCornerShape(16.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MarcusColors.current.accent,
-            contentColor = MarcusColors.current.onAccent,
-            disabledContainerColor = MarcusColors.current.surfaceVariant,
-            disabledContentColor = MarcusColors.current.mutedText
-        )
-    ) {
         Text(
-            when {
-                sandboxMode && !sandboxReady -> "Setup required"
-                sandboxMode -> "Run"
-                else -> "Send"
-            },
-            fontWeight = FontWeight.SemiBold
+            "Marcus can make mistakes. Review every action before approving it.",
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+            color = palette.mutedText,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }
 }

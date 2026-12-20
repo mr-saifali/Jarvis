@@ -84,6 +84,19 @@ To revoke cloud access, remove or replace the phone's `JARVIS_DEVICE_TOKENS` map
 
 ## 3. Build & Install the Native Android App (`android/`)
 
+### Android UI — v3.0 clean redesign (chat-first)
+
+The APK UI was fully rebuilt as a calm, chat-first app (no behavior/API changes):
+
+- **Home is the conversation**: slim top bar with status dot, Terminal toggle, New chat and Settings icon actions; user messages as soft bubbles, Marcus replies as plain text with an avatar, a plain-English status pill (queued/approval are never shown as "done"), compact action receipts, and copy/listen/stop-voice icon actions on the latest reply.
+- **Composer**: floating rounded bar with mic (empty state) and a filled send button, typing indicator while a command runs, scroll-to-latest button, and a dismissible notice banner. Terminal mode is a single slim status strip instead of a warning block; the sandbox confirmation dialog is unchanged.
+- **Settings** is a proper full-screen page (animated route from chat) with an appearance segmented control (System/Light/Dark) and icon tabs: Memory, Automation, Connections, Brief. All pairing, permission, profile and automation behaviour is unchanged.
+- **Logic**: all chat/settings state and command handling moved out of the old 700-line `MarcusApp` god-composable into `MarcusStateHolder` (StateFlows); composables only render state and host activity-result launchers. `ExecutionStore.clear()` powers New Chat.
+- **Design system**: `MarcusTheme` + `DesignSystem` (cards, primary/secondary buttons, icon buttons, inputs, status banners) on Material 3 with `material-icons-extended`. Legacy `Hud*` names remain as compatibility shims.
+- **Removed**: eight unreachable legacy screens (`DashboardScreen`, old `ChatScreen`, `BrowserScreen`, `MemoryScreen`, `SkillsScreen`, `QuickToolsScreen`, `YouTubeScreen`, `AbilityMatrixScreen`) that were superseded by chat + settings pages. Their underlying logic (ability catalog, personal desk parsers) is untouched.
+
+Because Android component class names were already changed in the Marcus rename, re-enable accessibility/notification access after installing if prompted.
+
 ### Option A: Android Studio
 1. Open `android/` in Android Studio.
 2. Build & install on your Android phone via USB/Wireless Debugging (`Build > Build APK(s)`).
