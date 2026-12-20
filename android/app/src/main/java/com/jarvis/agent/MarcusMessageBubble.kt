@@ -2,6 +2,7 @@ package com.jarvis.agent
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -41,13 +42,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jarvis.agent.service.CommandActionReceipt
 import com.jarvis.agent.service.CommandOutcome
 import com.jarvis.agent.service.CommandState
 import kotlinx.coroutines.delay
@@ -74,10 +78,18 @@ fun MarcusMessageBubble(
     onStopVoice: () -> Unit
 ) {
     val palette = MarcusColors.current
+    val density = LocalDensity.current
+    val liftPx = with(density) { 12.dp.toPx() }
+    val userEntrance = rememberEntranceAlpha("user-${entry.id}")
     Column(modifier = Modifier.fillMaxWidth()) {
         // User turn
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    this.alpha = userEntrance
+                    translationY = (1f - userEntrance) * liftPx
+                },
             horizontalAlignment = Alignment.End
         ) {
             Surface(
@@ -142,6 +154,22 @@ fun MarcusMessageBubble(
     }
 }
 
+/**
+ * One-shot entrance alpha for a message turn: fades/slides in when the turn
+ * first composes (and again when a pending turn resolves into an outcome).
+ */
+@Composable
+private fun rememberEntranceAlpha(key: Any?): Float {
+    var shown by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) { shown = true }
+    val alpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(durationMillis = 300),
+        label = "message-entrance"
+    )
+    return alpha
+}
+
 @Composable
 private fun AssistantBody(
     entry: WorkbenchEntry,
@@ -154,8 +182,15 @@ private fun AssistantBody(
     onStopVoice: () -> Unit
 ) {
     val outcome = entry.outcome
+    val density = LocalDensity.current
+    val liftPx = with(density) { 12.dp.toPx() }
+    val entrance = rememberEntranceAlpha("${entry.id}:${outcome?.state?.name ?: "pending"}")
+    val animatedModifier = Modifier.graphicsLayer {
+        this.alpha = entrance
+        translationY = (1f - entrance) * liftPx
+    }
     if (outcome == null) {
-        PendingContent(entry, isActive)
+        PendingContent(entry, isActive, animatedModifier)
     } else {
         OutcomeContent(
             entry = entry,
@@ -166,16 +201,17 @@ private fun AssistantBody(
             onApprove = onApprove,
             onCancel = onCancel,
             onReplay = onReplay,
-            onStopVoice = onStopVoice
+            onStopVoice = onStopVoice,
+            modifier = animatedModifier
         )
     }
 }
 
 @Composable
-private fun PendingContent(entry: WorkbenchEntry, isActive: Boolean) {
+private fun PendingContent(entry: WorkbenchEntry, isActive: Boolean, modifier: Modifier = Modifier) {
     val palette = MarcusColors.current
     Row(
-        modifier = Modifier.padding(top = 8.dp),
+        modifier = modifier.padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -251,12 +287,13 @@ private fun OutcomeContent(
     onApprove: (WorkbenchEntry) -> Unit,
     onCancel: (WorkbenchEntry) -> Unit,
     onReplay: (CommandOutcome) -> Unit,
-    onStopVoice: () -> Unit
+    onStopVoice: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = MarcusColors.current
     val latestEvent = entry.events.lastOrNull()
     Column(
-        modifier = Modifier.padding(top = 6.dp),
+        modifier = modifier.padding(top = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         StatusPill(outcome.state)
@@ -338,13 +375,21 @@ private fun StatusPill(state: CommandState) {
         CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.SANDBOX_FAILED, CommandState.ERROR ->
             palette.error.copy(alpha = 0.12f) to palette.error
     }
+    val waiting = state == CommandState.QUEUED || state == CommandState.APPROVAL
+    val pulseTransition = rememberInfiniteTransition(label = "status-pulse")
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 650), repeatMode = RepeatMode.Reverse),
+        label = "status-pulse-dot"
+    )
     Surface(shape = RoundedCornerShape(999.dp), color = container) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            StatusDot(content)
+            StatusDot(content.copy(alpha = if (waiting) pulseAlpha else 1f))
             Text(friendlyStatusLabel(state), color = content, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
     }
@@ -415,34 +460,57 @@ private fun ReceiptContent(outcome: CommandOutcome) {
         Text("Actions", color = palette.secondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         outcome.actionReceipts.forEachIndexed { index, receipt ->
             if (index > 0) HorizontalDivider(color = palette.outline)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                val (icon, tint) = receiptIcon(receipt.status)
-                Icon(
-                    imageVector = icon,
-                    contentDescription = receipt.receiptStatusLabel,
-                    tint = tint,
-                    modifier = Modifier.size(19.dp)
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(receipt.label, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    if (receipt.detail.isNotBlank()) {
-                        Text(receipt.detail, color = palette.secondaryText, fontSize = 12.sp, lineHeight = 18.sp)
-                    }
-                }
-                Text(
-                    receipt.receiptStatusLabel,
-                    color = tint,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+            ReceiptRow(receipt = receipt, index = index)
+        }
+    }
+}
+
+/** One reported action row; rows fade/slide in with a small stagger. */
+@Composable
+private fun ReceiptRow(receipt: CommandActionReceipt, index: Int) {
+    val density = LocalDensity.current
+    val liftPx = with(density) { 10.dp.toPx() }
+    var shown by remember(index, receipt.label, receipt.status) { mutableStateOf(false) }
+    LaunchedEffect(index, receipt.label, receipt.status) {
+        delay(index * 90L)
+        shown = true
+    }
+    val alpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(durationMillis = 260),
+        label = "receipt-entrance-$index"
+    )
+    Row(
+        modifier = Modifier.graphicsLayer {
+            this.alpha = alpha
+            translationY = (1f - alpha) * liftPx
+        },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        val palette = MarcusColors.current
+        val (icon, tint) = receiptIcon(receipt.status)
+        Icon(
+            imageVector = icon,
+            contentDescription = receipt.receiptStatusLabel,
+            tint = tint,
+            modifier = Modifier.size(19.dp)
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(receipt.label, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            if (receipt.detail.isNotBlank()) {
+                Text(receipt.detail, color = palette.secondaryText, fontSize = 12.sp, lineHeight = 18.sp)
             }
         }
+        Text(
+            receipt.receiptStatusLabel,
+            color = tint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 

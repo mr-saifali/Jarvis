@@ -204,7 +204,6 @@ fun MarcusApp(
                     onSandboxModeChange = stateHolder::setSandboxMode,
                     busy = busy,
                     activeEntryId = activeEntryId,
-                    pairingPaused = pairingPaused,
                     notice = chatNotice,
                     onSubmit = { stateHolder.submitCommand(it) },
                     onVoice = ::launchVoice,
@@ -213,7 +212,6 @@ fun MarcusApp(
                         stateHolder.refreshDeviceState()
                         routeName = MarcusRoute.SETTINGS.name
                     },
-                    onNewChat = stateHolder::newChat,
                     onApprove = stateHolder::requestApproval,
                     onCancel = { stateHolder.resolveCommand(it, approve = false) },
                     onReplay = stateHolder::replay,
@@ -241,7 +239,14 @@ fun MarcusApp(
                     onToggleOverlay = stateHolder::toggleOverlay,
                     onRequestPermissions = { runtimePermissionsLauncher.launch(it) },
                     onStatus = stateHolder::setSettingsStatus,
-                    onStopVoice = stateHolder::stopVoice
+                    onStopVoice = stateHolder::stopVoice,
+                    sandboxMode = sandboxMode,
+                    sandboxStatusLabel = sandboxStatusLabel,
+                    onSandboxModeChange = stateHolder::setSandboxMode,
+                    onNewChat = {
+                        stateHolder.newChat()
+                        routeName = MarcusRoute.CHAT.name
+                    }
                 )
             }
         }
