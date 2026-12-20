@@ -768,6 +768,8 @@ class FloatingChatHeadService : Service() {
         val startY = windowParams.y
         val compactRadius = 20f
         val expandedRadius = 26f
+        val fromRadius = liveRadiusDp
+        val toRadius = if (expanded) expandedRadius else compactRadius
         morphAnimator?.cancel()
         morphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = durationMs
@@ -780,16 +782,19 @@ class FloatingChatHeadService : Service() {
                 windowParams.y = (startY + (targetYPx - startY) * fraction).roundToInt()
                 runCatching { windowManager.updateViewLayout(rootView, windowParams) }
                 // Corner radius springs with the window: 20dp compact → 26dp expanded.
-                val targetRadius = if (expanded) expandedRadius else compactRadius
-                val fromRadius = if (expanded) compactRadius else expandedRadius
-                liveRadiusDp = (fromRadius + (targetRadius - fromRadius) * rawProgress)
+                liveRadiusDp = (fromRadius + (toRadius - fromRadius) * rawProgress)
                     .coerceIn(compactRadius, expandedRadius)
                 if (::capsule.isInitialized) {
                     capsule.background = capsuleBackground(liveRadiusDp)
                 }
                 if (::auraOrb.isInitialized) {
-                    // The orb tracks the spring: it fades in on expand and out on collapse.
-                    auraOrb.insetDp = kotlin.math.abs(targetRadius - liveRadiusDp)
+                    // The orb follows the spring: its corner radius tracks the
+                    // capsule's live radius, and it never jumps on refit morphs.
+                    auraOrb.insetDp = if (expanded) {
+                        (expandedRadius - liveRadiusDp).coerceIn(0f, 6f)
+                    } else {
+                        (liveRadiusDp - compactRadius).coerceIn(0f, 6f)
+                    }
                     auraOrb.invalidate()
                 }
             }
@@ -1864,7 +1869,7 @@ class FloatingChatHeadService : Service() {
             val strokeInset = 3f * density
             rect.set(strokeInset, strokeInset, w - strokeInset, h - strokeInset)
             val outerRadius = radius.coerceAtMost((h - strokeInset * 2) / 2f)
-            val segmentCount = 40
+            val segmentCount = 30
             val sweepStep = 360f / segmentCount
             for (segment in 0 until segmentCount) {
                 val angle = segment * sweepStep
