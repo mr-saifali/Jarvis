@@ -1,0 +1,109 @@
+# Dynamic Island — Diagnostic Report (Project Marcus 2.0)
+
+Audit date: 2026-12-20 · App version audited: 3.0.0 (`versionCode 12`→`13` during v3 redesign)
+Scope: `FloatingChatHeadService`, `FloatingNudgeGeometry`, overlay window setup, insets handling.
+
+## 1. What existed before
+
+- **Window type:** `TYPE_APPLICATION_OVERLAY` for both windows (correct for minSdk 24 via
+  API 26+; the app targets SDK 34 / compiles SDK 35).
+- **Collapsed "nudge":** 44dp touch container, 32dp disc centred inside it,
+  `Gravity.TOP | Gravity.START`, manually computed `x = (displayWidth - container)/2`, `y = 0`.
+- **Flags (collapsed):** `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL | FLAG_LAYOUT_NO_LIMITS`,
+  `layoutInDisplayCutoutMode = ALWAYS` (API 30+) / `SHORT_EDGES` (API 28–29) — these were already correct.
+- **Expanded panel:** `Gravity.TOP | Gravity.CENTER_HORIZONTAL`, `y = safeTop + 8dp`,
+  `FLAG_NOT_TOUCH_MODAL` only (needed for its EditText), `SHORT_EDGES` on all API 28+ (inconsistent with collapsed).
+- **Cutout detection:** only via `ViewCompat.setOnApplyWindowInsetsListener` attached
+  *after* `addView`, using `windowInsets.displayCutout?.boundingRects?.firstOrNull()`.
+- **Position math:** `FloatingNudgeGeometry.collapsedNudgeGeometry(...)`.
+
+## 2. Exact cause of the "pill sits too low" bug
+
+### Primary cause (proven from code): the fallback formula targets *below* the safe area
+
+```kotlin
+// FloatingNudgeGeometry.kt
+val centerY = cutoutCenterY?.coerceAtLeast(discRadius)
+    ?: (safeTop + discRadius + fallbackMargin)   // fallbackMargin = 4dp
+```
+
+When no cutout centre is known, the disc's centre is placed at
+`safeTop + 16dp + 4dp`, i.e. the visible disc **starts 4dp below the status-bar/cutout
+inset** and floats detached under the status bar — exactly the "inside the screen"
+appearance reported. `safeTop` itself is the union inset
+(`statusBars | displayCutout | navigationBars`), so even the best fallback was
+"below the bar", never "centred on the camera".
+
+### Why the cutout branch rarely won (proven from code + Android behaviour)
+
+1. **Late, view-only detection.** `positionBubbleAtCutout()` runs immediately after
+   `addView`, before any insets callback — with `cutoutCenterX/Y == null` and
+   `safeTop == 0`. It is only corrected when `OnApplyWindowInsetsListener` fires.
+2. **Overlay insets may never report the cutout.** For `TYPE_APPLICATION_OVERLAY`
+   windows (especially with `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`, where the window
+   is laid out over the cutout region), several OEM builds deliver
+   `displayCutout == null` / zero cutout insets to the overlay view. The code then
+   falls into the below-status-bar fallback forever. The synchronous source —
+   `DisplayManager.getDisplay(DEFAULT_DISPLAY).cutout` (API 28+) — was never read.
+3. **Unfiltered `firstOrNull()` rect.** The first bounding rect is not guaranteed to
+   be the top-centre camera (waterfall/edge cutouts, multiple sensors). No check that
+   the rect is top-centre before centring on it.
+
+### Contributing causes (proven from code)
+
+4. **No repositioning on configuration change.** `onConfigurationChanged` only
+   re-applied the theme. After rotation/fold/resize the pill kept a stale `x/y`
+   computed from the previous orientation (TEST C failure), and
+   `resources.displayMetrics` of a *Service* context is not a reliable source of the
+   current window metrics across rotation.
+5. **Manual centring with `Gravity.START`.** Centring was hand-computed from
+   `displayWidth()`; any stale width (rotation, multi-window, fold) mis-centres the pill.
+6. **Expanded panel double offset.** `y = safeTop + 8dp` adds the status/cutout inset
+   on top of a window whose own `layoutInDisplayCutoutMode` already constrains it,
+   pushing the panel further down; its cutout mode also differed from the collapsed pill.
+7. **No calibration offset exists**, so on devices where the fallback won, the user had
+   no way to nudge the pill up within permitted bounds.
+
+## 3. Android platform limits (what no app overlay can do)
+
+- `TYPE_APPLICATION_OVERLAY` windows are **below** critical system windows (status bar,
+  system UI). `FLAG_LAYOUT_IN_SCREEN`, `FLAG_LAYOUT_NO_LIMITS` and
+  `layoutInDisplayCutoutMode` let an overlay *draw into* the cutout/status-bar region
+  on supported devices, but they do **not** promote it above the system bar, and OEM
+  builds differ. This project therefore implements three honest strategies:
+  - **A — Best-effort top overlay:** centre the capsule on the real top-centre cutout
+    rect (read synchronously from `Display.cutout`, refined by window insets), using
+    `Gravity.TOP | CENTER_HORIZONTAL`, `x = 0`. On devices that honour `ALWAYS`/
+    `SHORT_EDGES` modes this visually merges with the camera area.
+  - **B — System Live Updates (Android 16 / API 36+ promoted ongoing notifications):**
+    not available to this app yet — it compiles against SDK 35 and targets SDK 34, and
+    promoted-notification eligibility also requires an *ongoing, user-initiated*
+    activity. The diagnostics screen reports this honestly; nothing fakes it.
+  - **C — Premium fallback:** when no top-centre cutout exists (or the OEM ignores the
+    cutout modes), the capsule sits immediately below the status-bar inset
+    (top = inset + 2dp + calibration), visually connected to the top edge.
+
+## 4. Fix implemented (see `DynamicIslandPositionManager`)
+
+- Synchronous cutout read via `DisplayManager` + `WindowManager.currentWindowMetrics`
+  (API 30+) with `getRealMetrics` fallback; rects filtered to top-centre camera cutouts.
+- Pure, unit-tested geometry: pill centred on the cutout centre-y in strategy A;
+  flush under the status inset in strategy C; user calibration offset clamped to
+  `[-24dp, +64dp]`; recomputed on every configuration change.
+- One morphing window: `Gravity.TOP | CENTER_HORIZONTAL`, `x = 0`, cutout mode
+  `ALWAYS` (API 30+) / `SHORT_EDGES` (API 28–29), `FLAG_LAYOUT_NO_LIMITS` retained
+  (safe here: NOT_FOCUSABLE + NOT_TOUCH_MODAL + clamped Y).
+- Diagnostics/calibration page in Settings → Island showing live geometry, strategy,
+  SDK/OEM data and the offset slider — this is also the on-device verification tool.
+
+## 5. What still needs the physical Android 15 device (cannot be verified in CI)
+
+- Whether the user's OEM honours `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` for overlays
+  (TEST A/B): read the values on Settings → Island after rotating the phone (TEST C).
+- Wake-word session reliability of `SpeechRecognizer` in a foreground service
+  (TEST D): recognizer behaviour in FGS differs by OEM/Android version; the pill must
+  be started by the user and shows a visible listening state. There is **no**
+  guaranteed always-on hotword detection with `SpeechRecognizer` — see
+  `docs/` Island page copy and the service state machine comments.
+- Live Update notifications (strategy B) require compile/target SDK 36+ and a future
+  update; deliberately not faked now.

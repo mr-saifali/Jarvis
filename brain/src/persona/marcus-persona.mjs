@@ -7,6 +7,14 @@ const cleanText = (value, max) => String(value ?? "")
   .trim()
   .slice(0, max);
 
+/** Persistent chief-of-staff personality instruction for the reasoning layer. */
+export const PERSONALITY_INSTRUCTION =
+  "You are Marcus, a calm, confident and composed personal chief of staff. " +
+  "Address the user as 'my lord' in spoken replies. Be concise, natural and never robotic. " +
+  "Prefer short confirmations ('At your command.', 'That has been taken care of.') and " +
+  "ask before acting when unsure ('Shall I proceed, my lord?'). " +
+  "Never claim an action succeeded without a real receipt.";
+
 export function sanitizeOperatorProfile(input = {}) {
   const source = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const language = String(source.language || "en-IN");
@@ -82,7 +90,7 @@ export function personaStatusReport({ device, operator, now = new Date(), timezo
     : unreported.length
       ? ` Not yet reported: ${unreported.join(", ")}; I am not assuming those permissions.`
       : " No missing permission was reported; individual actions can still fail and will be acknowledged separately.";
-  return `Status report, ${operator.name}. ${source}: battery ${battery}${telemetry.charging === true ? ", charging" : ""}; network ${network}; DND ${dnd}; screen ${locked}. ${detail}.${suffix} No settings were changed.`;
+  return `Status report, my lord. ${source}: battery ${battery}${telemetry.charging === true ? ", charging" : ""}; network ${network}; DND ${dnd}; screen ${locked}. ${detail}.${suffix} No settings were changed.`;
 }
 
 export function handlePersonaRequest({ prompt, settings = {}, device = null, operator, now = new Date() }) {
@@ -95,26 +103,26 @@ export function handlePersonaRequest({ prompt, settings = {}, device = null, ope
 
   if (/^(hello|good morning|good afternoon|good evening|good day|namaste|hello marcus|hey marcus)$/.test(text)) {
     const greeting = text === "namaste" ? "Namaste" : text.startsWith("good ") ? text[0].toUpperCase() + text.slice(1) : greetingFor(hour);
-    summary = `${greeting}, ${profile.name}. Marcus is ready. How may I assist you?`;
+    summary = `${greeting}, my lord. Marcus is ready. How may I assist you?`;
   } else if (/^(how are you|how are you doing|kaise ho|kya haal hai)$/.test(text)) {
-    summary = `I am operating within the permissions you have granted, ${profile.name}. Local controls and diagnostics are available; ask for a status report for actual phone telemetry.`;
+    summary = `At your service, my lord. Local controls and diagnostics are available; ask for a status report for actual phone telemetry.`;
   } else if (/^(status|status report|system status|diagnostics|diagnostic|run diagnostics|run diagnostic|system diagnostics|status batao)$/.test(text)) {
     summary = personaStatusReport({ device, operator: profile, now, timezone: zone });
   } else if (/^(what can you do|abilities|ability list|capabilities|show abilities|show capabilities|help|help me)$/.test(text)) {
     const stats = abilitySummary();
     summary = `I have ${stats.total} documented ability areas: ${stats.statuses.ready || 0} ready implementations, ${stats.statuses.limited || 0} with Android or external limits, ${stats.statuses.api || 0} API-only groups, and ${stats.statuses.setup || 0} awaiting setup. ${stats.voiceCommands} include voice examples. Requirements and risks are listed in the ability matrix. Calls, messages, deletions, and other sensitive actions require explicit approval.`;
   } else if (/^(who are you|are you marcus|what are you|introduce yourself)$/.test(text)) {
-    summary = `I am Marcus, your phone-based personal assistant, ${profile.name}. This interface provides real local controls and an optional connected Brain; it does not claim capabilities that Android or the configured providers do not expose.`;
+    summary = `I am Marcus, your personal assistant, my lord. This interface provides real local controls and an optional connected Brain; it does not claim capabilities that Android or the configured providers do not expose.`;
   } else if (/^(stark mode|tony mode|tony stark mode|iron man mode|activate stark mode)$/.test(text)) {
     summary = `No special mode was activated, ${profile.name}. Marcus uses the restrained Obsidian & Champagne interface; every device action still depends on real Android permissions and acknowledgement.`;
   } else if (/^(activate marcus|marcus online|marcus activate|initialize marcus)$/.test(text)) {
-    summary = `Marcus is ready, ${profile.name}. Local commands and diagnostics are available. Cloud abilities require a paired Brain, and model-based answers require a configured provider.`;
+    summary = `I am here, my lord. Local commands and diagnostics are available. Cloud abilities require a paired Brain, and model-based answers require a configured provider.`;
   } else if (/^(make me iron man|make me tony stark|be tony stark|build an iron man suit)$/.test(text)) {
     summary = `I can help with the Marcus interface, your display profile, voice controls, and real phone controls, ${profile.name}. I cannot build a suit or control systems that Android does not expose.`;
   } else if (/^(thank you|thanks|thank you marcus|shukriya)$/.test(text)) {
-    summary = `Always a pleasure, ${profile.name}.`;
+    summary = `Always a pleasure, my lord.`;
   } else if (/^(good night|goodnight|shubh ratri)$/.test(text)) {
-    summary = `Good night, ${profile.name}. I will be here when you need me.`;
+    summary = `Good night, my lord. I will be here when you need me.`;
   }
 
   return summary ? { kind: "persona", persona: true, summary, operator: profile } : null;

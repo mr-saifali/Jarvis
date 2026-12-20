@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,7 +54,8 @@ internal enum class MarcusSettingsPage(val label: String, val icon: ImageVector)
     MEMORY("Memory", Icons.Filled.Memory),
     AUTOMATION("Automation", Icons.Filled.Schedule),
     CONNECTIONS("Connections", Icons.Filled.Link),
-    BRIEF("Brief", Icons.Filled.WbSunny)
+    BRIEF("Brief", Icons.Filled.WbSunny),
+    ISLAND("Island", Icons.Filled.Terminal)
 }
 
 /**
@@ -257,6 +259,13 @@ fun MarcusSettingsSheet(
                     config = config,
                     enabled = !busy,
                     onOpenConnections = { open(MarcusSettingsPage.CONNECTIONS) }
+                )
+                MarcusSettingsPage.ISLAND -> IslandPage(
+                    config = config,
+                    phoneState = phoneState,
+                    onRequestPermissions = onRequestPermissions,
+                    onStatus = onStatus,
+                    onStopVoice = onStopVoice
                 )
             }
         }
