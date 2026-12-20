@@ -1,5 +1,9 @@
 package com.jarvis.agent.island
 
+import com.jarvis.agent.service.island.IntentRouter
+import com.jarvis.agent.service.island.NotificationContextEngine
+import com.jarvis.agent.service.island.ProactiveVoicePolicy
+
 import com.jarvis.agent.persona.MarcusPersonaEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

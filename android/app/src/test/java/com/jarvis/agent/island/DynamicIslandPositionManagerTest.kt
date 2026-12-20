@@ -1,5 +1,7 @@
 package com.jarvis.agent.island
 
+import com.jarvis.agent.service.island.DynamicIslandPositionManager
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
