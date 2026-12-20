@@ -107,3 +107,59 @@ appearance reported. `safeTop` itself is the union inset
   `docs/` Island page copy and the service state machine comments.
 - Live Update notifications (strategy B) require compile/target SDK 36+ and a future
   update; deliberately not faked now.
+
+---
+
+## Implementation status (v3.1.0, Marcus 2.0)
+
+Implemented and CI-verified (GitHub Actions run 50588707584: Brain tests +
+Android unit tests + debug APK build):
+
+- `DynamicIslandPositionManager` — synchronous `Display.cutout` collection
+  (API 28+), top-centre camera-rect filtering, pure geometry (strategy A
+  centred on cutout centre-Y; strategy C flush below status inset + 2dp),
+  calibration offset clamped to [-24, +64]dp, rotation/config-change
+  recalculation, `Gravity.TOP | CENTER_HORIZONTAL` with x = 0.
+- `FloatingChatHeadService` rewritten as ONE morphing capsule window with the
+  unified state machine (IDLE, WAKE_DETECTED, EXPANDING, LISTENING, THINKING,
+  SPEAKING, EXECUTING, WAITING, RESULT, ERROR, COLLAPSING), animated waveform,
+  spring morph between compact/expanded widths, emergency stop and global mute.
+- Wake listening ("Hey Marcus") via SpeechRecognizer partial results inside a
+  user-started, visible foreground session. This is **not** always-on hotword
+  detection — SpeechRecognizer provides no such guarantee, and the pill shows
+  the listening state with the system mic indicator.
+- Proactive follow-up: exactly one spoken follow-up after 10s of silence,
+  only inside a deliberately started unresolved voice session; quiet hours and
+  global mute suppress it; never ambient-triggered.
+- Contact calling via `ContactResolver` (ContactsContract + family aliases +
+  learned aliases), second-turn disambiguation, `ACTION_CALL` only with
+  CALL_PHONE granted, dialer fallback otherwise. Call outcomes never claim a
+  confirmed connection.
+- Notification intelligence via `NotificationContextEngine` (bounded memory,
+  OTP/bank redaction, package allowlist) + keyed RemoteInput replies. Replies
+  send the user's exact dictated text only to an unambiguous target;
+  "sent" means the PendingIntent was accepted — delivery is never claimed.
+- Chief-of-staff "my lord" persona persisted in Android
+  (`MarcusPersonaEngine.PERSONALITY_INSTRUCTION`) and injected into the Brain
+  system prompt. Brain tests 218/218 pass.
+- Settings → Island: live diagnostics (resolution, density, insets, cutout
+  bounds, current strategy), calibration slider, wake/proactive/mute controls,
+  permission dashboard. `READ_CONTACTS` added to the manifest.
+- New Kotlin unit tests cover geometry (cutout centring, fallback, corner
+  cutout rejection, calibration clamping, rotation without drift), intent
+  routing, redaction, reply targeting, proactive policy and persona lines.
+
+Strategy B (Android 16 Live Updates) is deliberately **not** implemented:
+this build compiles/targets SDK 35/34, and Live Updates requires SDK 36.
+Nothing fakes it.
+
+### Physical-device verification — still pending
+
+No physical device was available during development; positioning results must
+be confirmed on-device via Settings → Island diagnostics (it reports the live
+strategy, cutout bounds and pill coordinates). Honest expectation per device:
+the overlay window is always **below system critical windows**; on devices
+whose OEM honours ALWAYS/SHORT_EDGES cutout modes the capsule draws into the
+camera region (strategy A), otherwise it sits flush below the status-bar
+inset (strategy C). Calibration offsets within [-24, +64]dp exist precisely
+for per-device fine-tuning.
