@@ -72,7 +72,8 @@ data class CommandOutcome(
     val profile: OperatorProfile,
     val commandId: String = "",
     val actionReceipts: List<CommandActionReceipt> = emptyList(),
-    val verification: String = ""
+    val verification: String = "",
+    val modelError: String = ""
 ) {
     val approvalReviewReady: Boolean
         get() = state == CommandState.APPROVAL && commandId.isNotBlank() &&
@@ -83,7 +84,11 @@ data class CommandOutcome(
             CommandState.LOCAL_ANSWER -> "MARCUS · ON-PHONE ANSWER"
             CommandState.LOCAL_EXECUTED -> "ANDROID ACCEPTED LOCALLY"
             CommandState.LOCAL_FAILED -> "LOCAL ACTION NEEDS ATTENTION"
-            CommandState.BRAIN_ANSWER -> "BRAIN ANSWER"
+            CommandState.BRAIN_ANSWER -> if (modelError.isNotBlank()) {
+                "BRAIN FALLBACK · MODEL UNAVAILABLE"
+            } else {
+                "BRAIN ANSWER"
+            }
             CommandState.QUEUED -> "QUEUED · NOT YET VERIFIED"
             CommandState.APPROVAL -> "AWAITING YOUR APPROVAL"
             CommandState.CANCELLED -> "CANCELLED · NOT EXECUTED"
@@ -94,6 +99,9 @@ data class CommandOutcome(
             CommandState.ERROR -> "NOT CONFIRMED"
         }
 }
+
+internal fun modelErrorDetail(response: JSONObject): String =
+    response.optString("modelError", "").trim().take(500)
 
 enum class AutonomyMode(val label: String, val description: String, val requiresReview: Boolean) {
     AUTO("Auto", "Local-first when safe; existing cloud approvals stay unchanged.", false),
@@ -305,7 +313,8 @@ class MarcusCommandProcessor(context: Context) {
                 command?.optJSONObject("verification")
                     ?: actionResult?.optJSONObject("verification")
                     ?: response.optJSONObject("verification")
-            )
+            ),
+            modelError = modelErrorDetail(response)
         )
     }
 

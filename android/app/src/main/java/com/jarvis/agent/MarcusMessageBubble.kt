@@ -184,6 +184,22 @@ private fun OutcomeContent(
             )
         }
         Text(outcome.message, color = MarcusColors.current.text, fontSize = 14.sp, lineHeight = 21.sp)
+        if (outcome.modelError.isNotBlank()) {
+            HorizontalDivider(color = MarcusColors.current.outline)
+            Text(
+                "MODEL DIAGNOSTIC · Sanitized Brain error",
+                color = MarcusColors.current.warning,
+                fontFamily = MarcusFonts.Mono,
+                fontSize = 9.sp,
+                lineHeight = 14.sp
+            )
+            Text(
+                outcome.modelError,
+                color = MarcusColors.current.warning,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+        }
         if (outcome.verification.isNotBlank()) {
             Text(
                 outcome.verification,
