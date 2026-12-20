@@ -71,7 +71,7 @@ object DynamicIslandPositionManager {
         val strategy: IslandStrategy,
         /** LayoutParams.y for a Gravity.TOP | CENTER_HORIZONTAL window. */
         val windowYPx: Int,
-        /** Full window height (pill + breathing room for stroke/shadow). */
+        /** Window height for the collapsed pill — exactly the pill height (flush anchoring). */
         val windowHeightPx: Int,
         /** Visible capsule top edge relative to the physical screen top. */
         val pillTopPx: Int,
@@ -140,14 +140,16 @@ object DynamicIslandPositionManager {
         val pillTopPx = desiredPillTop.coerceIn(-pillHeightPx / 2, heightPx / 2)
         val anchorCenterYPx = pillTopPx + pillHeightPx / 2
 
-        val zoneBottomPx = if (centered && rect != null) {
-            maxOf(rect.bottom, pillTopPx + pillHeightPx)
-        } else {
-            pillTopPx + pillHeightPx
-        }
-        val zoneTopPx = minOf(pillTopPx, if (centered && rect != null) rect.top else pillTopPx)
-        val windowHeightPx = (zoneBottomPx - zoneTopPx + input.windowVerticalPaddingPx).coerceAtLeast(pillHeightPx)
-        val windowYPx = (zoneTopPx - input.windowVerticalPaddingPx / 2).coerceAtLeast(-windowHeightPx / 2)
+        // Spotify/island-style flush anchoring: the window IS the pill.
+        // Window height equals pill height and window Y is the pill's top
+        // edge, so there is no centering slack inside a taller window for an
+        // OEM negative-Y clamp to drop. Where the system honours negative Y
+        // (FLAG_LAYOUT_NO_LIMITS) the pill centres exactly on the camera /
+        // status-bar line; where it clamps to 0 the pill sits flush with the
+        // screen top edge — never hanging below the status bar.
+        // (windowVerticalPaddingPx input retained for compatibility; unused.)
+        val windowHeightPx = pillHeightPx
+        val windowYPx = pillTopPx
 
         val compactWidthPx = if (centered && rect != null) {
             (rect.width + input.compactPillHorizontalPaddingPx * 2)
@@ -176,9 +178,12 @@ object DynamicIslandPositionManager {
         )
     }
 
-    /** Y for an expanded/morphed window of [windowHeightPx] around the same anchor. */
-    fun windowYForHeight(anchorCenterYPx: Int, windowHeightPx: Int): Int =
-        (anchorCenterYPx - windowHeightPx / 2).coerceAtLeast(-windowHeightPx / 2)
+    /**
+     * Y for a window of any height: top-anchored at the pill's top edge, so
+     * the island grows downward from the status-bar line when expanded and
+     * shrinks back to exactly the same top edge when collapsed.
+     */
+    fun windowYForHeight(pillTopPx: Int, windowHeightPx: Int): Int = pillTopPx
 
     fun dpToPx(context: Context, valueDp: Float): Int =
         (valueDp * context.resources.displayMetrics.density).roundToInt()
@@ -256,7 +261,7 @@ object DynamicIslandPositionManager {
     fun collectGeometry(context: Context, config: MarcusConfig): CollectedGeometry =
         collect(context, config.dynamicIslandOffsetDp)
 
-    const val PILL_HEIGHT_DP = 30f
+    const val PILL_HEIGHT_DP = 34f
     const val PILL_MIN_WIDTH_DP = 64f
 
     /** Permitted calibration range, enforced here and in settings. */

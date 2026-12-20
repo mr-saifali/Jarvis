@@ -327,14 +327,15 @@ class FloatingChatHeadService : Service() {
         geometry = geo
 
         rootView = FrameLayout(this).apply {
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            // No internal padding: the window top edge IS the pill top edge
+            // (flush with the screen/status-bar line, Spotify-island style).
             contentDescription = "Marcus Dynamic Island. Tap to talk."
         }
 
         capsule = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = capsuleBackground()
-            elevation = dp(6).toFloat()
+            elevation = dp(2).toFloat()
             setPadding(dp(8), dp(6), dp(8), dp(6))
         }
 
@@ -416,9 +417,11 @@ class FloatingChatHeadService : Service() {
         addRowButtons(approvalRow, listOf(approveButton, cancelButton))
         capsule.addView(approvalRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        // Top-anchored in the window: the capsule's top edge never moves
+        // during morphs, it only grows downward (island/Spotify style).
         rootView.addView(
             capsule,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
         )
         rootView.setOnClickListener {
             if (!expanded) {
@@ -511,7 +514,7 @@ class FloatingChatHeadService : Service() {
         } else {
             geo.geometry.windowHeightPx
         }
-        val targetY = DynamicIslandPositionManager.windowYForHeight(geo.geometry.anchorCenterYPx, targetHeight)
+        val targetY = DynamicIslandPositionManager.windowYForHeight(geo.geometry.pillTopPx, targetHeight)
         if (!animated) {
             windowParams.width = targetWidth
             windowParams.height = targetHeight
@@ -594,7 +597,7 @@ class FloatingChatHeadService : Service() {
         updateLatestReceipt()
         val targetHeight = measureExpandedHeight()
         val geo = geometry ?: return
-        val targetY = DynamicIslandPositionManager.windowYForHeight(geo.geometry.anchorCenterYPx, targetHeight)
+        val targetY = DynamicIslandPositionManager.windowYForHeight(geo.geometry.pillTopPx, targetHeight)
         morphTo(geo.geometry.expandedWidthPx, targetHeight, targetY)
         if (uiState != DynamicIslandState.LISTENING && uiState != DynamicIslandState.THINKING &&
             uiState != DynamicIslandState.EXECUTING && uiState != DynamicIslandState.SPEAKING
@@ -629,7 +632,7 @@ class FloatingChatHeadService : Service() {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         val compactHeight = maxOf(rootView.measuredHeight, geo.geometry.windowHeightPx)
-        val targetY = DynamicIslandPositionManager.windowYForHeight(geo.geometry.anchorCenterYPx, compactHeight)
+        val targetY = DynamicIslandPositionManager.windowYForHeight(geo.geometry.pillTopPx, compactHeight)
         morphTo(geo.geometry.compactWidthPx, compactHeight, targetY)
         handler.postDelayed({ setUiState(DynamicIslandState.IDLE); refreshCompactStatus() }, 280)
     }
