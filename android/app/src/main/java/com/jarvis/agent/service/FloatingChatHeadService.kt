@@ -64,7 +64,7 @@ class FloatingChatHeadService : Service() {
     private val commandProcessor by lazy { MarcusCommandProcessor(applicationContext) }
     private val catalog by lazy { AbilityCatalog(applicationContext) }
     private val config by lazy { MarcusConfig(applicationContext) }
-    private val prefs by lazy { getSharedPreferences("jarvis_floating_companion", Context.MODE_PRIVATE) }
+    private val positionManager by lazy { DynamicIslandPositionManager(applicationContext) }
     private val stateMachine = FloatingNudgeStateMachine()
     private val pendingEvents = ArrayDeque<FloatingNudgeEvent>()
     private val pendingExecutionIds = ArrayDeque<String>()
@@ -78,21 +78,11 @@ class FloatingChatHeadService : Service() {
     private var busy = false
     private var drainingPending = false
 
-    private var safeLeft = 0
-    private var safeTop = 0
-    private var safeRight = 0
-    private var safeBottom = 0
-    private var orbX = Int.MIN_VALUE
-    private var orbY = Int.MIN_VALUE
-    private var pillMoved = false
-    private var pillX = 0
-    private var pillY = 0
+    private var latestWindowInsets: WindowInsetsCompat? = null
 
     private var gestureDragging = false
     private var gestureStartX = 0f
     private var gestureStartY = 0f
-    private var gestureInitialX = 0
-    private var gestureInitialY = 0
 
     private var executionInitialized = false
     private var observedLatestId: String? = null
@@ -111,6 +101,7 @@ class FloatingChatHeadService : Service() {
         private const val CHANNEL_ID = "jarvis_floating_companion_channel"
         private const val NOTIFICATION_ID = 142
         private const val ACTION_STOP = "com.jarvis.agent.STOP_FLOATING_COMPANION"
+        private const val ACTION_RECALIBRATE = "com.jarvis.agent.RECALIBRATE_DYNAMIC_ISLAND"
         private const val MAX_PENDING_ITEMS = 4
 
         private val _running = MutableStateFlow(false)
@@ -136,6 +127,16 @@ class FloatingChatHeadService : Service() {
         fun stop(context: Context) {
             context.stopService(Intent(context, FloatingChatHeadService::class.java))
         }
+
+        fun recalculate(context: Context) {
+            if (!_running.value) return
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, FloatingChatHeadService::class.java).setAction(ACTION_RECALIBRATE)
+                )
+            }.onFailure { DynamicIslandDiagnosticsStore.reportError(it.message ?: "Recalculation failed") }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -151,8 +152,6 @@ class FloatingChatHeadService : Service() {
         }
         try {
             MarcusVoiceEngine.init(applicationContext)
-            orbX = prefs.getInt("orb_x", Int.MIN_VALUE)
-            orbY = prefs.getInt("orb_y", Int.MIN_VALUE)
             overlayView = FloatingNudgeOverlayView(this).apply {
                 onAction = ::handleAction
                 onCatalogAction = ::onCatalogAction
@@ -186,17 +185,14 @@ class FloatingChatHeadService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_RECALIBRATE) updateWindowLayout()
         return START_STICKY
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (::overlayView.isInitialized) {
-            overlayView.post {
-                pillMoved = false
-                ensureOrbPosition()
-                updateWindowLayout()
-            }
+            overlayView.post { updateWindowLayout() }
         }
     }
 
@@ -208,43 +204,32 @@ class FloatingChatHeadService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
         val size = dp(64)
+        val (initialPosition, initialError) = calculatePosition(size, size, expanded = false)
         windowParams = WindowManager.LayoutParams(
-            size,
-            size,
+            initialPosition.width,
+            initialPosition.height,
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = initialPosition.windowX
+            y = initialPosition.windowY
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
             }
         }
-        ensureOrbPosition()
-        windowParams.x = orbX
-        windowParams.y = orbY
         windowManager.addView(overlayView, windowParams)
         viewAdded = true
+        DynamicIslandDiagnosticsStore.updatePosition(initialPosition, initialError)
     }
 
     private fun observeInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(overlayView) { _, windowInsets ->
-            var types = WindowInsetsCompat.Type.statusBars() or
-                WindowInsetsCompat.Type.displayCutout() or
-                WindowInsetsCompat.Type.navigationBars()
-            if (stateMachine.model.expanded) types = types or WindowInsetsCompat.Type.ime()
-            val insets = windowInsets.getInsets(types)
-            safeLeft = insets.left
-            safeTop = insets.top
-            safeRight = insets.right
-            safeBottom = insets.bottom
-            overlayView.post {
-                ensureOrbPosition()
-                updateWindowLayout()
-            }
+            latestWindowInsets = windowInsets
+            overlayView.post { updateWindowLayout() }
             windowInsets
         }
         ViewCompat.requestApplyInsets(overlayView)
@@ -462,98 +447,132 @@ class FloatingChatHeadService : Service() {
     private fun updateWindowLayout() {
         if (!viewAdded || !::windowParams.isInitialized) return
         val model = stateMachine.model
-        val margin = dp(12)
-        when {
-            model.expanded -> {
-                val width = responsiveNudgeWidth(
-                    displayWidth(), safeLeft, safeRight, margin, dp(380)
-                )
-                val height = boundedNudgeHeight(
-                    displayHeight(), safeTop, safeBottom, margin, dp(640)
-                )
-                windowParams.width = width
-                windowParams.height = height
-                val minX = safeLeft + margin
-                val maxX = (displayWidth() - safeRight - margin - width).coerceAtLeast(minX)
-                val centered = safeLeft + (displayWidth() - safeLeft - safeRight - width) / 2
-                windowParams.x = centered.coerceIn(minX, maxX)
-                windowParams.y = safeTop + margin
-            }
-            model.state == FloatingNudgeState.IDLE -> {
-                val size = dp(64)
-                ensureOrbPosition()
-                windowParams.width = size
-                windowParams.height = size
-                windowParams.x = orbX
-                windowParams.y = orbY
-            }
-            else -> {
-                val width = responsiveNudgeWidth(
-                    displayWidth(), safeLeft, safeRight, margin, dp(360)
-                )
-                val height = dp(84)
-                val position = pillPosition(width, height, margin)
-                windowParams.width = width
-                windowParams.height = height
-                windowParams.x = position.x
-                windowParams.y = position.y
-                pillX = position.x
-                pillY = position.y
-            }
+        val desiredWidth = when {
+            model.expanded -> dp(380)
+            model.state == FloatingNudgeState.IDLE -> dp(64)
+            else -> dp(360)
         }
-        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-        windowParams.flags = if (model.expanded) {
-            baseFlags
-        } else {
-            baseFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val desiredHeight = when {
+            model.expanded -> dp(640)
+            model.state == FloatingNudgeState.IDLE -> dp(64)
+            else -> dp(84)
+        }
+        val (position, error) = calculatePosition(
+            desiredWidth,
+            desiredHeight,
+            expanded = model.expanded
+        )
+        windowParams.width = position.width
+        windowParams.height = position.height
+        windowParams.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        windowParams.x = position.windowX
+        windowParams.y = position.windowY
+
+        var flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        if (!model.expanded) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        if (position.strategy == DynamicIslandStrategy.BEST_EFFORT_TOP_OVERLAY) {
+            flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        }
+        windowParams.flags = flags
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowParams.layoutInDisplayCutoutMode =
+                if (position.strategy == DynamicIslandStrategy.BEST_EFFORT_TOP_OVERLAY) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            windowParams.layoutInDisplayCutoutMode =
+                if (position.strategy == DynamicIslandStrategy.BEST_EFFORT_TOP_OVERLAY) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                }
         }
         windowParams.softInputMode = if (model.expanded) {
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         } else {
             WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
         }
+        DynamicIslandDiagnosticsStore.updatePosition(position, error)
+        updateLiveUpdateDiagnostic(model)
         runCatching { windowManager.updateViewLayout(overlayView, windowParams) }
-    }
-
-    private fun ensureOrbPosition() {
-        val size = dp(64)
-        val margin = dp(12)
-        if (orbX == Int.MIN_VALUE) orbX = displayWidth() - safeRight - margin - size
-        if (orbY == Int.MIN_VALUE) orbY = safeTop + dp(72)
-        val position = safeNudgePosition(
-            rawX = orbX,
-            rawY = orbY,
-            width = size,
-            height = size,
-            displayWidth = displayWidth(),
-            displayHeight = displayHeight(),
-            safeLeft = safeLeft,
-            safeTop = safeTop,
-            safeRight = safeRight,
-            safeBottom = safeBottom,
-            margin = margin
-        )
-        orbX = position.x
-        orbY = position.y
-    }
-
-    private fun pillPosition(width: Int, height: Int, margin: Int): SafeNudgePosition {
-        val rawX: Int
-        val rawY: Int
-        if (pillMoved) {
-            rawX = pillX
-            rawY = pillY
-        } else {
-            val orbSize = dp(64)
-            rawX = orbX + orbSize / 2 - width / 2
-            val below = orbY + orbSize + dp(8)
-            val above = orbY - height - dp(8)
-            rawY = if (below + height <= displayHeight() - safeBottom - margin) below else above
+            .onFailure { DynamicIslandDiagnosticsStore.reportError(it.message ?: "Window update rejected") }
+        overlayView.post {
+            if (!viewAdded) return@post
+            val location = IntArray(2)
+            overlayView.getLocationOnScreen(location)
+            DynamicIslandDiagnosticsStore.updateMeasurement(
+                left = location[0],
+                top = location[1],
+                width = overlayView.width,
+                height = overlayView.height,
+                visible = overlayView.windowVisibility == View.VISIBLE && overlayView.isShown
+            )
         }
-        return safeNudgePosition(
-            rawX, rawY, width, height, displayWidth(), displayHeight(),
-            safeLeft, safeTop, safeRight, safeBottom, margin
+    }
+
+    private fun calculatePosition(
+        desiredWidth: Int,
+        desiredHeight: Int,
+        expanded: Boolean
+    ): Pair<DynamicIslandPosition, String> {
+        val mode = DynamicIslandSettings.mode(this)
+        val offset = DynamicIslandSettings.calibrationOffsetDp(this)
+        return try {
+            positionManager.capture(
+                latestWindowInsets,
+                desiredWidth,
+                desiredHeight,
+                mode,
+                offset,
+                expanded
+            ) to ""
+        } catch (e: Exception) {
+            val metrics = resources.displayMetrics
+            val statusBar = systemDimension("status_bar_height")
+            val navigationBar = systemDimension("navigation_bar_height")
+            val fallback = computeDynamicIslandPosition(
+                DynamicIslandGeometryInput(
+                    displayWidth = metrics.widthPixels,
+                    displayHeight = metrics.heightPixels,
+                    density = metrics.density,
+                    sdkInt = Build.VERSION.SDK_INT,
+                    statusBarInsetTop = statusBar,
+                    safeLeft = 0,
+                    safeTop = statusBar,
+                    safeRight = 0,
+                    safeBottom = navigationBar,
+                    desiredWidth = desiredWidth,
+                    desiredHeight = desiredHeight,
+                    mode = DynamicIslandMode.FALLBACK,
+                    calibrationOffsetDp = offset,
+                    expanded = expanded
+                )
+            )
+            fallback to "Inset/cutout capture failed (${e.javaClass.simpleName}); system-dimension fallback is unverified on this OEM."
+        }
+    }
+
+    private fun systemDimension(name: String): Int {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+
+    private fun updateLiveUpdateDiagnostic(model: NudgeUiModel) {
+        val purpose = if (model.task == "Voice" || model.state == FloatingNudgeState.LISTENING) {
+            LiveUpdatePurpose.ACTIVE_VOICE
+        } else {
+            LiveUpdatePurpose.TASK_PROGRESS
+        }
+        DynamicIslandDiagnosticsStore.updateLiveUpdate(
+            evaluateLiveUpdate(
+                sdkInt = Build.VERSION.SDK_INT,
+                purpose = purpose,
+                userInitiated = true,
+                active = model.busy,
+                finite = true
+            )
         )
     }
 
@@ -571,8 +590,6 @@ class FloatingChatHeadService : Service() {
                 gestureDragging = false
                 gestureStartX = event.rawX
                 gestureStartY = event.rawY
-                gestureInitialX = windowParams.x
-                gestureInitialY = windowParams.y
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain()
                 velocityTracker?.addMovement(event)
@@ -585,50 +602,14 @@ class FloatingChatHeadService : Service() {
                 if (!gestureDragging && Math.hypot(dx.toDouble(), dy.toDouble()) > touchSlop()) {
                     gestureDragging = true
                 }
-                if (gestureDragging) {
-                    val width = windowParams.width
-                    val height = windowParams.height
-                    val position = safeNudgePosition(
-                        rawX = gestureInitialX + dx.toInt(),
-                        rawY = gestureInitialY + dy.toInt(),
-                        width = width,
-                        height = height,
-                        displayWidth = displayWidth(),
-                        displayHeight = displayHeight(),
-                        safeLeft = safeLeft,
-                        safeTop = safeTop,
-                        safeRight = safeRight,
-                        safeBottom = safeBottom,
-                        margin = dp(12)
-                    )
-                    windowParams.x = position.x
-                    windowParams.y = position.y
-                    if (orb) {
-                        orbX = position.x
-                        orbY = position.y
-                    } else {
-                        pillX = position.x
-                        pillY = position.y
-                    }
-                    runCatching { windowManager.updateViewLayout(overlayView, windowParams) }
-                }
+                // Do not drag interactive content through cutouts/system bars. Apply only a
+                // bounded dp calibration on release, then recompute the complete geometry.
                 return true
             }
             MotionEvent.ACTION_UP -> {
                 velocityTracker?.addMovement(event)
                 if (!gestureDragging) {
                     view.performClick()
-                } else if (orb) {
-                    orbX = nearestSafeEdgeX(
-                        windowParams.x, windowParams.width, displayWidth(),
-                        safeLeft, safeRight, dp(12)
-                    )
-                    ensureOrbPosition()
-                    windowParams.x = orbX
-                    windowParams.y = orbY
-                    pillMoved = false
-                    saveOrbPosition()
-                    runCatching { windowManager.updateViewLayout(overlayView, windowParams) }
                 } else {
                     velocityTracker?.computeCurrentVelocity(
                         1_000,
@@ -636,11 +617,13 @@ class FloatingChatHeadService : Service() {
                     )
                     val velocityX = velocityTracker?.xVelocity ?: 0f
                     val velocityY = velocityTracker?.yVelocity ?: 0f
+                    val dx = event.rawX - gestureStartX
+                    val dy = event.rawY - gestureStartY
                     val model = stateMachine.model
-                    val dismiss = canSwipeDismissNudge(model) && shouldDismissNudgeSwipe(
+                    val dismiss = !orb && canSwipeDismissNudge(model) && shouldDismissNudgeSwipe(
                         velocityX = velocityX,
                         velocityY = velocityY,
-                        distanceX = event.rawX - gestureStartX,
+                        distanceX = dx,
                         state = model.state,
                         velocityThreshold = dp(650).toFloat(),
                         distanceThreshold = dp(40).toFloat()
@@ -651,9 +634,18 @@ class FloatingChatHeadService : Service() {
                         dismissOverlay()
                         return true
                     }
-                    pillMoved = true
-                    pillX = windowParams.x
-                    pillY = windowParams.y
+                    if (!model.expanded && Math.abs(dy) > Math.abs(dx)) {
+                        val density = resources.displayMetrics.density
+                        val deltaDp = (dy / density).toInt()
+                        DynamicIslandSettings.save(
+                            this,
+                            DynamicIslandSettings.mode(this),
+                            DynamicIslandSettings.calibrationOffsetDp(this) + deltaDp
+                        )
+                    }
+                    // Slow horizontal drags and all non-dismiss gestures return to the
+                    // freshly computed top-centre anchor rather than retaining raw pixels.
+                    updateWindowLayout()
                 }
                 recycleVelocityTracker()
                 gestureDragging = false
@@ -662,6 +654,7 @@ class FloatingChatHeadService : Service() {
             MotionEvent.ACTION_CANCEL -> {
                 recycleVelocityTracker()
                 gestureDragging = false
+                updateWindowLayout()
                 return true
             }
         }
@@ -674,10 +667,6 @@ class FloatingChatHeadService : Service() {
     }
 
     private fun touchSlop(): Int = ViewConfiguration.get(this).scaledTouchSlop
-
-    private fun saveOrbPosition() {
-        prefs.edit().putInt("orb_x", orbX).putInt("orb_y", orbY).apply()
-    }
 
     private fun expandCard() {
         if (!Settings.canDrawOverlays(this)) {
@@ -708,7 +697,6 @@ class FloatingChatHeadService : Service() {
     private fun hideToOrb() {
         closeReview()
         stateMachine.dismiss()
-        pillMoved = false
         render()
     }
 
@@ -721,7 +709,6 @@ class FloatingChatHeadService : Service() {
         lastRenderedEntryId = null
         lastRenderedOutcome = null
         stateMachine.dismiss()
-        pillMoved = false
         render()
     }
 
@@ -1363,9 +1350,7 @@ class FloatingChatHeadService : Service() {
         _running.value = false
         createdSuccessfully = false
         autoHideJob?.cancel()
-        if (::windowParams.isInitialized && orbX != Int.MIN_VALUE && orbY != Int.MIN_VALUE) {
-            saveOrbPosition()
-        }
+        DynamicIslandDiagnosticsStore.markStopped()
         stopListening()
         recycleVelocityTracker()
         MarcusVoiceEngine.stop(applicationContext)
@@ -1377,7 +1362,5 @@ class FloatingChatHeadService : Service() {
         super.onDestroy()
     }
 
-    private fun displayWidth(): Int = resources.displayMetrics.widthPixels
-    private fun displayHeight(): Int = resources.displayMetrics.heightPixels
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

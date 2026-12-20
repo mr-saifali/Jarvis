@@ -77,6 +77,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".DynamicIslandDiagnosticActivity"
+            android:exported="false"
+            android:label="Dynamic Island diagnostics" />
+
         <activity android:name=".inbox.FollowActivity" android:label="Marcus · Iska kaam bana" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

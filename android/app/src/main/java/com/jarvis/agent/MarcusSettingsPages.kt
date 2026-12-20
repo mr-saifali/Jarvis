@@ -986,10 +986,19 @@ internal fun ConnectionsPage(
                     Switch(checked = overlayRunning, onCheckedChange = { onToggleOverlay() }, enabled = !busy)
                 }
                 Text(
-                    "Real reminders, command results and approvals appear as compact nudges. Tap the orb for quick actions or hold and drag to move it. Voice feedback is optional and tap-to-talk is never always-listening. Other-app notification titles and messages are not copied into the overlay by default. Screen text is captured only after an explicit tap, with passwords excluded. Android may stop the foreground service or change positioning on some devices.",
+                    "Real reminders, command results and approvals appear as compact nudges. Tap the orb for quick actions or drag vertically for bounded visual-offset calibration. Voice feedback is optional and tap-to-talk is never always-listening. Other-app notification titles and messages are not copied into the overlay by default. Screen text is captured only after an explicit tap, with passwords excluded. Android may stop the foreground service, occlude it behind the status bar, or move it on some devices.",
                     color = MarcusColors.current.mutedText,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
+                )
+                HudButton(
+                    "Dynamic Island diagnostics",
+                    {
+                        context.startActivity(
+                            Intent(context, DynamicIslandDiagnosticActivity::class.java)
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
