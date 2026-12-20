@@ -134,14 +134,14 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- User-initiated floating Marcus pill; system background limits still apply. -->
+        <!-- User-initiated floating Marcus companion; system background limits still apply. -->
         <service
             android:name=".service.FloatingChatHeadService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-initiated floating Marcus controls" />
+                android:value="User-initiated floating Marcus companion orb and notifications" />
         </service>
 
         <!-- Auto-Start after Device Reboot -->

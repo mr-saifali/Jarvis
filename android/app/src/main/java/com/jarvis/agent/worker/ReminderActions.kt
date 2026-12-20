@@ -15,6 +15,9 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import com.jarvis.agent.service.FloatingNudgeEvent
+import com.jarvis.agent.service.FloatingNudgeEventKind
+import com.jarvis.agent.service.FloatingNudgeEvents
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -39,6 +42,15 @@ fun showReminder(context: Context, message: String, id: String = UUID.randomUUID
         .addAction(android.R.drawable.ic_popup_reminder, "Snooze 10 min", button("snooze"))
         .addAction(android.R.drawable.checkbox_on_background, "Complete", button("complete")).build()
     manager.notify(id, 1, notification)
+    FloatingNudgeEvents.emit(
+        FloatingNudgeEvent(
+            id = "reminder:$id",
+            kind = FloatingNudgeEventKind.REMINDER,
+            message = message,
+            detail = "From your Marcus reminders.",
+            source = "Reminder"
+        )
+    )
     return true
 }
 

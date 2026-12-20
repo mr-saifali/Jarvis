@@ -106,6 +106,11 @@ internal fun modelErrorDetail(response: JSONObject): String =
 internal fun cleanModelErrorDetail(value: String?): String =
     value.orEmpty().trim().take(500)
 
+enum class CommandProcessingPhase {
+    THINKING,
+    EXECUTING
+}
+
 enum class AutonomyMode(val label: String, val description: String, val requiresReview: Boolean) {
     AUTO("Auto", "Local-first when safe; existing cloud approvals stay unchanged.", false),
     ASK("Ask", "Nothing is submitted or changed until you review and confirm.", true),
@@ -128,7 +133,8 @@ class MarcusCommandProcessor(context: Context) {
         phoneState: StarkPhoneState? = null,
         speakResponse: Boolean = true,
         mode: AutonomyMode = AutonomyMode.AUTO,
-        reviewConfirmed: Boolean = false
+        reviewConfirmed: Boolean = false,
+        onPhase: (CommandProcessingPhase) -> Unit = {}
     ): CommandOutcome {
         val input = rawInput.trim()
         val profile = profiles.profile
@@ -138,6 +144,7 @@ class MarcusCommandProcessor(context: Context) {
         if (input.isEmpty() || input.length > inputLimit) {
             return finish(CommandOutcome("Enter a command between 1 and $inputLimit characters.", CommandState.ERROR, profile), speakResponse)
         }
+        onPhase(CommandProcessingPhase.THINKING)
         if (sandboxRequested && mode != AutonomyMode.CODE) {
             return CommandOutcome(
                 "Terminal commands run only in Sandbox mode after your explicit confirmation. No provider request was made. Open Terminal mode in Marcus chat and review the command there.",
@@ -154,6 +161,7 @@ class MarcusCommandProcessor(context: Context) {
                 )
             }
             val command = if (sandboxPrefix) input.substringAfter(':', "").trim() else input
+            onPhase(CommandProcessingPhase.EXECUTING)
             return runSandbox(command, profile)
         }
         if (mode.requiresReview && !reviewConfirmed) {
@@ -202,6 +210,7 @@ class MarcusCommandProcessor(context: Context) {
         }
         val localActions = OfflineCommandParser.parse(prompt)
         if (localActions != null && (config.localFirst || config.pairingPaused || mode == AutonomyMode.DEVICE)) {
+            onPhase(CommandProcessingPhase.EXECUTING)
             return executeLocal(localActions, profile, speakResponse)
         }
         if (mode == AutonomyMode.DEVICE) {

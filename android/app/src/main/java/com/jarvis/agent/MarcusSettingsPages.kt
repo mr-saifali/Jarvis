@@ -975,7 +975,7 @@ internal fun ConnectionsPage(
                         Text("Marcus nudge", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                         Text(
                             when {
-                                overlayRunning -> "Camera-circle nudge active · tap to talk"
+                                overlayRunning -> "Companion orb active · tap for quick actions"
                                 phoneState.overlay -> "Permission granted · nudge stopped"
                                 else -> "Display-over-apps permission needed"
                             },
@@ -986,7 +986,7 @@ internal fun ConnectionsPage(
                     Switch(checked = overlayRunning, onCheckedChange = { onToggleOverlay() }, enabled = !busy)
                 }
                 Text(
-                    "Tap the circle to expand and talk; replies use your Voice feedback setting. Cutout alignment and touch vary by OEM/status bar. This is tap-to-talk, not always-listening, and Android may stop the foreground service.",
+                    "Real reminders, command results and approvals appear as compact nudges. Tap the orb for quick actions or hold and drag to move it. Voice feedback is optional and tap-to-talk is never always-listening. Other-app notification titles and messages are not copied into the overlay by default. Screen text is captured only after an explicit tap, with passwords excluded. Android may stop the foreground service or change positioning on some devices.",
                     color = MarcusColors.current.mutedText,
                     fontSize = 11.sp,
                     lineHeight = 16.sp

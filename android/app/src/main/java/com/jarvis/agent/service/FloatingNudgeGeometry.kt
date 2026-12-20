@@ -1,34 +1,64 @@
 package com.jarvis.agent.service
 
-/** Pixel geometry for the collapsed camera nudge; keeps the visible disc on screen. */
-internal data class CollapsedNudgeGeometry(
-    val centerX: Int,
-    val centerY: Int,
-    val containerX: Int,
-    val containerY: Int
-)
+internal data class SafeNudgePosition(val x: Int, val y: Int)
 
-internal fun collapsedNudgeGeometry(
+internal fun safeNudgePosition(
+    rawX: Int,
+    rawY: Int,
+    width: Int,
+    height: Int,
     displayWidth: Int,
-    containerSize: Int,
-    discSize: Int,
-    cutoutCenterX: Int?,
-    cutoutCenterY: Int?,
+    displayHeight: Int,
+    safeLeft: Int,
     safeTop: Int,
-    fallbackMargin: Int
-): CollapsedNudgeGeometry {
-    require(displayWidth >= discSize) { "Display must fit the collapsed nudge" }
-    require(discSize > 0) { "Nudge disc must have a positive size" }
-    require(containerSize >= discSize) { "Touch container must contain the nudge disc" }
-
-    val discRadius = discSize / 2
-    val centerX = (cutoutCenterX ?: (displayWidth / 2)).coerceIn(discRadius, displayWidth - discRadius)
-    val centerY = cutoutCenterY?.coerceAtLeast(discRadius)
-        ?: (safeTop + discRadius + fallbackMargin)
-    return CollapsedNudgeGeometry(
-        centerX = centerX,
-        centerY = centerY,
-        containerX = centerX - containerSize / 2,
-        containerY = centerY - containerSize / 2
+    safeRight: Int,
+    safeBottom: Int,
+    margin: Int
+): SafeNudgePosition {
+    val minX = safeLeft + margin
+    val maxX = (displayWidth - safeRight - margin - width).coerceAtLeast(minX)
+    val minY = safeTop + margin
+    val maxY = (displayHeight - safeBottom - margin - height).coerceAtLeast(minY)
+    return SafeNudgePosition(
+        x = rawX.coerceIn(minX, maxX),
+        y = rawY.coerceIn(minY, maxY)
     )
 }
+
+internal fun nearestSafeEdgeX(
+    currentX: Int,
+    width: Int,
+    displayWidth: Int,
+    safeLeft: Int,
+    safeRight: Int,
+    margin: Int
+): Int {
+    val minX = safeLeft + margin
+    val maxX = (displayWidth - safeRight - margin - width).coerceAtLeast(minX)
+    val clamped = currentX.coerceIn(minX, maxX)
+    val viewCenter = clamped + width / 2
+    val safeCenter = (safeLeft + displayWidth - safeRight) / 2
+    return if (viewCenter <= safeCenter) minX else maxX
+}
+
+internal fun responsiveNudgeWidth(
+    displayWidth: Int,
+    safeLeft: Int,
+    safeRight: Int,
+    margin: Int,
+    maximumWidth: Int
+): Int {
+    val available = (displayWidth - safeLeft - safeRight - margin * 2)
+        .coerceAtLeast(1)
+    return available.coerceAtMost(maximumWidth.coerceAtLeast(1))
+}
+
+internal fun boundedNudgeHeight(
+    displayHeight: Int,
+    safeTop: Int,
+    safeBottom: Int,
+    margin: Int,
+    desiredHeight: Int
+): Int = desiredHeight.coerceAtLeast(1).coerceAtMost(
+    (displayHeight - safeTop - safeBottom - margin * 2).coerceAtLeast(1)
+)

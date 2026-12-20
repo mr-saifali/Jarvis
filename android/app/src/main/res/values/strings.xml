@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Marcus Agent</string>
-    <string name="accessibility_service_description">Allows Marcus to read on-screen UI elements and perform taps, typing, and navigation for your voice or scheduled commands.</string>
+    <string name="accessibility_service_description">Allows Marcus to perform approved UI actions and, only after an explicit Screen text tap, summarize bounded on-device accessibility text. Password and editable fields are excluded from that summary; it is not screenshot or vision analysis.</string>
 </resources>

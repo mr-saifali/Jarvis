@@ -70,6 +70,17 @@ class MarcusNotificationService : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         if (title.isBlank() && text.isBlank()) return
 
+        // Overlay signal only: never put another app's title, text, or package in this event.
+        FloatingNudgeEvents.emit(
+            FloatingNudgeEvent(
+                id = "notification:${System.identityHashCode(sbn)}:${sbn.postTime}",
+                kind = FloatingNudgeEventKind.NOTIFICATION,
+                message = "",
+                detail = "",
+                source = ""
+            )
+        )
+
         val appLabel = friendlyAppName(sbn.packageName)
 
         // Cache RemoteInput quick-reply action if present

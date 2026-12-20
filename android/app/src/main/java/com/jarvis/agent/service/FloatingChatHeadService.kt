@@ -12,9 +12,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.PixelFormat
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import java.util.WeakHashMap
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -22,152 +19,116 @@ import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
-import android.view.ViewGroup
+import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.EditorInfo
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.jarvis.agent.ExecutionStore
 import com.jarvis.agent.MainActivity
 import com.jarvis.agent.R
+import com.jarvis.agent.WorkbenchEntry
+import com.jarvis.agent.abilities.AbilityCatalog
 import com.jarvis.agent.commandActionOutcome
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
-import com.jarvis.agent.data.MarcusThemeMode
 import com.jarvis.agent.data.OperatorProfileStore
+import java.util.ArrayDeque
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-private data class OverlayPalette(
-    val carbon: Int,
-    val graphite: Int,
-    val recessed: Int,
-    val champagne: Int,
-    val champagneDim: Int,
-    val softBrass: Int,
-    val ivory: Int,
-    val ash: Int,
-    val muted: Int,
-    val sage: Int,
-    val amber: Int,
-    val oxide: Int,
-    val hairline: Int
-)
-
-private val DARK_OVERLAY = OverlayPalette(
-    carbon = 0xFF09090B.toInt(),
-    graphite = 0xFF101115.toInt(),
-    recessed = 0xFF0B0C0F.toInt(),
-    champagne = 0xFFC9A86A.toInt(),
-    champagneDim = 0xFF8A7147.toInt(),
-    softBrass = 0xFFE5D3B3.toInt(),
-    ivory = 0xFFF3EFE6.toInt(),
-    ash = 0xFF948F86.toInt(),
-    muted = 0xFF858079.toInt(),
-    sage = 0xFF5B9A7E.toInt(),
-    amber = 0xFFD4884A.toInt(),
-    oxide = 0xFFD97567.toInt(),
-    hairline = 0xFF29262A.toInt()
-)
-
-private val LIGHT_OVERLAY = OverlayPalette(
-    carbon = 0xFFF7F7F5.toInt(),
-    graphite = 0xFFFFFFFF.toInt(),
-    recessed = 0xFFF0F0ED.toInt(),
-    champagne = 0xFF805B18.toInt(),
-    champagneDim = 0xFFB49A67.toInt(),
-    softBrass = 0xFF705214.toInt(),
-    ivory = 0xFF202124.toInt(),
-    ash = 0xFF62666D.toInt(),
-    muted = 0xFF68676B.toInt(),
-    sage = 0xFF27745A.toInt(),
-    amber = 0xFF9A5B16.toInt(),
-    oxide = 0xFFB3261E.toInt(),
-    hairline = 0xFFD9DAD6.toInt()
-)
-
-/** User-initiated, cutout-aware circular Marcus nudge with voice and live task receipts. */
+/** User-enabled, single-window Marcus companion with an orb, compact nudges, and an explicit card. */
 class FloatingChatHeadService : Service() {
+    private enum class ReviewMode { NONE, APPROVAL, CANCEL, QUICK_ACTION }
+
     private lateinit var windowManager: WindowManager
-    private lateinit var bubbleContainer: FrameLayout
-    private lateinit var bubbleParams: WindowManager.LayoutParams
-    private lateinit var nudgeView: LinearLayout
-    private lateinit var nudgeParams: WindowManager.LayoutParams
-    private lateinit var pillState: TextView
-    private lateinit var statusDot: View
-    private lateinit var statusText: TextView
-    private lateinit var taskText: TextView
-    private lateinit var responseText: TextView
-    private lateinit var inputText: EditText
-    private lateinit var confirmationPanel: LinearLayout
-    private lateinit var confirmationText: TextView
-    private lateinit var confirmAction: TextView
+    private lateinit var overlayView: FloatingNudgeOverlayView
+    private lateinit var windowParams: WindowManager.LayoutParams
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val commandProcessor by lazy { MarcusCommandProcessor(applicationContext) }
+    private val catalog by lazy { AbilityCatalog(applicationContext) }
+    private val config by lazy { MarcusConfig(applicationContext) }
+    private val prefs by lazy { getSharedPreferences("jarvis_floating_companion", Context.MODE_PRIVATE) }
+    private val stateMachine = FloatingNudgeStateMachine()
+    private val pendingEvents = ArrayDeque<FloatingNudgeEvent>()
+    private val pendingExecutionIds = ArrayDeque<String>()
+    private val recentEventIds = ArrayDeque<String>()
+
     private var speechRecognizer: SpeechRecognizer? = null
-    private var overlayOpen = false
-    private var dragging = false
-    private var bubbleMoved = false
-    private var cutoutCenterX: Int? = null
-    private var cutoutCenterY: Int? = null
+    private var velocityTracker: VelocityTracker? = null
+    private var autoHideJob: Job? = null
+    private var viewAdded = false
+    private var createdSuccessfully = false
     private var busy = false
-    private var startX = 0f
-    private var startY = 0f
-    private var initialX = 0
-    private var initialY = 0
+    private var drainingPending = false
+
     private var safeLeft = 0
     private var safeTop = 0
     private var safeRight = 0
     private var safeBottom = 0
-    private var latestEntryId: String? = null
-    private var latestOutcome: CommandOutcome? = null
-    private var pendingAction: Boolean? = null
-    private var colors = DARK_OVERLAY
-    private var overlayDark = true
-    private var themeMode = MarcusThemeMode.SYSTEM
-    private lateinit var themeConfig: MarcusConfig
-    private val backgroundColors = WeakHashMap<GradientDrawable, Pair<Int, Int?>>()
+    private var orbX = Int.MIN_VALUE
+    private var orbY = Int.MIN_VALUE
+    private var pillMoved = false
+    private var pillX = 0
+    private var pillY = 0
+
+    private var gestureDragging = false
+    private var gestureStartX = 0f
+    private var gestureStartY = 0f
+    private var gestureInitialX = 0
+    private var gestureInitialY = 0
+
+    private var executionInitialized = false
+    private var observedLatestId: String? = null
+    private var submissionId: String? = null
+    private var displayedEntryId: String? = null
+    private var displayedOutcome: CommandOutcome? = null
+    private var retryPrompt: String? = null
+    private var lastRenderedEntryId: String? = null
+    private var lastRenderedOutcome: CommandOutcome? = null
+    private var catalogActions: List<NudgeQuickAction> = emptyList()
+
+    private var reviewMode = ReviewMode.NONE
+    private var pendingQuickAction: NudgeQuickAction? = null
 
     companion object {
-        private const val CHANNEL_ID = "jarvis_floating_pill_channel"
+        private const val CHANNEL_ID = "jarvis_floating_companion_channel"
         private const val NOTIFICATION_ID = 142
-        private const val ACTION_STOP = "com.jarvis.agent.STOP_FLOATING_PILL"
+        private const val ACTION_STOP = "com.jarvis.agent.STOP_FLOATING_COMPANION"
+        private const val MAX_PENDING_ITEMS = 4
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running
 
         fun start(context: Context): Boolean {
             if (!Settings.canDrawOverlays(context)) {
-                MarcusLogStore.append("Floating pill not started: overlay permission is missing")
+                MarcusLogStore.append("Floating companion not started: overlay permission is missing")
                 return false
             }
             return try {
-                val intent = Intent(context, FloatingChatHeadService::class.java)
-                ContextCompat.startForegroundService(context, intent)
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, FloatingChatHeadService::class.java)
+                )
                 true
             } catch (e: Exception) {
-                MarcusLogStore.append("Floating pill start rejected: ${e.message}")
+                MarcusLogStore.append("Floating companion start rejected: ${e.message}")
                 false
             }
         }
@@ -188,25 +149,40 @@ class FloatingChatHeadService : Service() {
             stopSelf()
             return
         }
-        MarcusVoiceEngine.init(applicationContext)
-        themeConfig = MarcusConfig(applicationContext)
-        themeMode = themeConfig.themeMode
-        overlayDark = resolveOverlayDark(themeMode)
-        colors = if (overlayDark) DARK_OVERLAY else LIGHT_OVERLAY
         try {
-            createBubble()
-            createNudge()
-            observeExecution()
-            observeTheme()
+            MarcusVoiceEngine.init(applicationContext)
+            orbX = prefs.getInt("orb_x", Int.MIN_VALUE)
+            orbY = prefs.getInt("orb_y", Int.MIN_VALUE)
+            overlayView = FloatingNudgeOverlayView(this).apply {
+                onAction = ::handleAction
+                onCatalogAction = ::onCatalogAction
+            }
+            overlayView.inputText.setOnEditorActionListener { _, action, _ ->
+                if (action == EditorInfo.IME_ACTION_SEND) {
+                    submitInput()
+                    true
+                } else {
+                    false
+                }
+            }
+            createWindow()
+            configureGestures()
+            observeInsets()
+            createdSuccessfully = true
             _running.value = true
+            observeExecution()
+            observeEvents()
+            observeRuntimePolicy()
+            refreshCatalogActions()
+            render()
         } catch (e: Exception) {
-            MarcusLogStore.append("Floating pill view failed: ${e.message}")
+            MarcusLogStore.append("Floating companion view failed: ${e.message}")
             stopSelf()
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP || !Settings.canDrawOverlays(this)) {
+        if (intent?.action == ACTION_STOP || !Settings.canDrawOverlays(this) || !createdSuccessfully) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -215,309 +191,91 @@ class FloatingChatHeadService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (::themeConfig.isInitialized) {
-            applyOverlayTheme(resolveOverlayDark(themeMode, newConfig))
-        }
-    }
-
-    private fun resolveOverlayDark(
-        mode: MarcusThemeMode,
-        configuration: Configuration = resources.configuration
-    ): Boolean = when (mode) {
-        MarcusThemeMode.SYSTEM -> {
-            configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        }
-        MarcusThemeMode.LIGHT -> false
-        MarcusThemeMode.DARK -> true
-    }
-
-    private fun observeTheme() {
-        scope.launch {
-            themeConfig.themeModeFlow.collect { mode ->
-                themeMode = mode
-                applyOverlayTheme(resolveOverlayDark(mode))
+        if (::overlayView.isInitialized) {
+            overlayView.post {
+                pillMoved = false
+                ensureOrbPosition()
+                updateWindowLayout()
             }
         }
     }
 
-    private fun applyOverlayTheme(dark: Boolean) {
-        if (dark == overlayDark) return
-        val source = colors
-        val target = if (dark) DARK_OVERLAY else LIGHT_OVERLAY
-        val mapping = mapOf(
-            source.carbon to target.carbon,
-            source.graphite to target.graphite,
-            source.recessed to target.recessed,
-            source.champagne to target.champagne,
-            source.champagneDim to target.champagneDim,
-            source.softBrass to target.softBrass,
-            source.ivory to target.ivory,
-            source.ash to target.ash,
-            source.muted to target.muted,
-            source.sage to target.sage,
-            source.amber to target.amber,
-            source.oxide to target.oxide,
-            source.hairline to target.hairline
-        )
-        colors = target
-        overlayDark = dark
-        if (::bubbleContainer.isInitialized) recolorView(bubbleContainer, mapping)
-        if (::nudgeView.isInitialized) recolorView(nudgeView, mapping)
-        if (::statusText.isInitialized) updateLatestReceipt()
-    }
-
-    private fun recolorView(view: View, mapping: Map<Int, Int>) {
-        fun mapped(color: Int): Int = mapping[color] ?: color
-        if (view is TextView) {
-            view.setTextColor(mapped(view.currentTextColor))
-            if (view is EditText) view.setHintTextColor(mapped(view.currentHintTextColor))
+    private fun createWindow() {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
         }
-        val gradient = view.background as? GradientDrawable
-        val tracked = gradient?.let { backgroundColors[it] }
-        if (gradient != null && tracked != null) {
-            val (fill, stroke) = tracked
-            val nextFill = mapped(fill)
-            val nextStroke = stroke?.let { mapped(it) }
-            gradient.setColor(nextFill)
-            if (nextStroke != null) gradient.setStroke(dp(1), nextStroke)
-            backgroundColors[gradient] = nextFill to nextStroke
-        }
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) recolorView(view.getChildAt(index), mapping)
-        }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun createBubble() {
-        val containerSize = dp(44)
-        val discSize = dp(32)
-        bubbleContainer = FrameLayout(this).apply {
-            contentDescription = "Tap to expand Marcus and talk; drag to move"
-            isClickable = true
-        }
-        val disc = FrameLayout(this).apply {
-            background = drawable(colors.recessed, discSize / 2f, colors.champagneDim)
-            elevation = dp(4).toFloat()
-        }
-        disc.addView(TextView(this).apply {
-            text = "M"
-            setTextColor(colors.softBrass)
-            textSize = 16f
-            typeface = font(R.font.instrument_serif)
-            gravity = Gravity.CENTER
-        }, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ))
-        statusDot = View(this).apply {
-            background = drawable(colors.sage, dp(5) / 2f)
-        }
-        disc.addView(statusDot, FrameLayout.LayoutParams(dp(5), dp(5)).apply {
-            gravity = Gravity.END or Gravity.BOTTOM
-            rightMargin = dp(3)
-            bottomMargin = dp(3)
-        })
-        bubbleContainer.addView(disc, FrameLayout.LayoutParams(discSize, discSize).apply {
-            gravity = Gravity.CENTER
-        })
-        // Kept for receipt state updates; the collapsed design exposes only the disc and dot.
-        pillState = TextView(this).apply {
-            text = "ON DEVICE"
-            visibility = View.GONE
-        }
-
-        bubbleParams = WindowManager.LayoutParams(
-            containerSize,
-            containerSize,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        val size = dp(64)
+        windowParams = WindowManager.LayoutParams(
+            size,
+            size,
+            type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (displayWidth() - containerSize) / 2
-            y = 0
-            if (Build.VERSION.SDK_INT >= 30) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            } else if (Build.VERSION.SDK_INT >= 28) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        bubbleContainer.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    dragging = false
-                    startX = event.rawX
-                    startY = event.rawY
-                    initialX = bubbleParams.x
-                    initialY = bubbleParams.y
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - startX
-                    val dy = event.rawY - startY
-                    if (Math.abs(dx) > dp(5) || Math.abs(dy) > dp(5)) dragging = true
-                    if (dragging) {
-                        bubbleMoved = true
-                        bubbleParams.x = initialX + dx.toInt()
-                        bubbleParams.y = initialY + dy.toInt()
-                        constrainBubble()
-                        runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (!dragging) {
-                        expandNudge()
-                        if (overlayOpen) startListening()
-                    } else {
-                        constrainBubble()
-                        runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
-                    }
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> { dragging = false; true }
-                else -> false
-            }
-        }
-        windowManager.addView(bubbleContainer, bubbleParams)
-        positionBubbleAtCutout()
-        observeInsets(bubbleContainer, false)
+        ensureOrbPosition()
+        windowParams.x = orbX
+        windowParams.y = orbY
+        windowManager.addView(overlayView, windowParams)
+        viewAdded = true
     }
 
-    private fun createNudge() {
-        nudgeView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = drawable(colors.graphite, dp(18).toFloat(), colors.hairline)
-            elevation = dp(8).toFloat()
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+    private fun observeInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(overlayView) { _, windowInsets ->
+            var types = WindowInsetsCompat.Type.statusBars() or
+                WindowInsetsCompat.Type.displayCutout() or
+                WindowInsetsCompat.Type.navigationBars()
+            if (stateMachine.model.expanded) types = types or WindowInsetsCompat.Type.ime()
+            val insets = windowInsets.getInsets(types)
+            safeLeft = insets.left
+            safeTop = insets.top
+            safeRight = insets.right
+            safeBottom = insets.bottom
+            overlayView.post {
+                ensureOrbPosition()
+                updateWindowLayout()
+            }
+            windowInsets
         }
-        nudgeView.addView(TextView(this).apply {
-            text = "Marcus"
-            setTextColor(colors.softBrass)
-            textSize = 18f
-            typeface = font(R.font.instrument_serif)
-        }, matchWidth())
-        nudgeView.addView(TextView(this).apply {
-            text = "Tap to talk · session receipts"
-            setTextColor(colors.muted)
-            textSize = 8f
-            typeface = font(R.font.ibm_plex_mono)
-            setPadding(0, dp(3), 0, dp(10))
-        }, matchWidth())
-        taskText = textView("No task in this session", colors.ivory, 13f, R.font.geist, 3)
-        nudgeView.addView(taskText, matchWidth().apply { bottomMargin = dp(8) })
-        statusText = textView("Voice, text and approval controls", colors.ash, 10f, R.font.ibm_plex_mono, 2)
-        nudgeView.addView(statusText, matchWidth().apply { bottomMargin = dp(6) })
-        responseText = textView("Only returned states and artifacts appear here.", colors.ash, 12f, R.font.geist, 6)
-        nudgeView.addView(responseText, matchWidth().apply { bottomMargin = dp(12) })
+        ViewCompat.requestApplyInsets(overlayView)
+    }
 
-        val voice = actionButton("Voice")
-        voice.setOnClickListener { startListening() }
-        val approval = actionButton("Approval")
-        approval.setOnClickListener {
-            val outcome = latestOutcome
-            if (outcome?.state == CommandState.APPROVAL && outcome.commandId.isNotBlank()) {
-                showConfirmation(true)
-            } else {
-                statusText.text = "No approval is waiting in this app session."
-                statusText.setTextColor(colors.ash)
+    private fun observeRuntimePolicy() {
+        scope.launch {
+            while (true) {
+                delay(1_500L)
+                val granted = Settings.canDrawOverlays(this@FloatingChatHeadService)
+                if (shouldStopForOverlayPermission(granted, _running.value)) {
+                    MarcusLogStore.append("Floating companion stopped: overlay permission was revoked")
+                    stopSelf()
+                    return@launch
+                }
             }
         }
-        nudgeView.addView(buttonRow(voice, approval), matchWidth().apply { bottomMargin = dp(8) })
+    }
 
-        inputText = EditText(this).apply {
-            hint = "Type a request…"
-            setHintTextColor(colors.muted)
-            setTextColor(colors.ivory)
-            setTextSize(13f)
-            typeface = font(R.font.geist)
-            background = drawable(colors.recessed, dp(12).toFloat(), colors.hairline)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            maxLines = 2
-            isSingleLine = false
-            imeOptions = EditorInfo.IME_ACTION_SEND
-            setOnEditorActionListener { _, action, _ ->
-                if (action == EditorInfo.IME_ACTION_SEND) {
-                    submitInput("Text")
-                    true
-                } else false
-            }
-        }
-        nudgeView.addView(inputText, matchWidth().apply { bottomMargin = dp(8) })
-        val send = actionButton("Send", primary = true)
-        send.setOnClickListener { submitInput("Text") }
-        val console = actionButton("Open Marcus")
-        console.setOnClickListener { openConsole() }
-        nudgeView.addView(buttonRow(send, console), matchWidth().apply { bottomMargin = dp(8) })
-
-        val cancel = actionButton("Cancel queued")
-        cancel.setOnClickListener {
-            val outcome = latestOutcome
-            if ((outcome?.state == CommandState.APPROVAL || outcome?.state == CommandState.QUEUED) && outcome.commandId.isNotBlank()) {
-                showConfirmation(false)
-            } else {
-                statusText.text = "Only an awaiting or queued command can be cancelled."
-                statusText.setTextColor(colors.ash)
-            }
-        }
-        val close = actionButton("Close")
-        close.setOnClickListener { collapseNudge() }
-        nudgeView.addView(buttonRow(cancel, close), matchWidth())
-
-        confirmationPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = drawable(colors.recessed, dp(12).toFloat(), colors.champagneDim)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            visibility = View.GONE
-        }
-        confirmationText = textView("", colors.ivory, 12f, R.font.geist, Int.MAX_VALUE).apply {
-            ellipsize = null
-        }
-        val commandReview = ScrollView(this).apply {
-            isFillViewport = true
-            addView(
-                confirmationText,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            )
-        }
-        confirmationPanel.addView(
-            commandReview,
-            matchWidth().apply {
-                height = dp(180)
-                bottomMargin = dp(8)
-            }
-        )
-        confirmAction = actionButton("Confirm", primary = true)
-        confirmAction.setOnClickListener {
-            val approve = pendingAction ?: return@setOnClickListener
-            confirmationPanel.visibility = View.GONE
-            resolveLatest(approve)
-        }
-        val dismiss = actionButton("Back")
-        dismiss.setOnClickListener {
-            pendingAction = null
-            confirmationPanel.visibility = View.GONE
-        }
-        confirmationPanel.addView(buttonRow(confirmAction, dismiss), matchWidth())
-        nudgeView.addView(confirmationPanel, matchWidth().apply { topMargin = dp(10) })
-
-        nudgeParams = WindowManager.LayoutParams(
-            nudgeWidth(),
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = safeTop + dp(8)
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            if (Build.VERSION.SDK_INT >= 28) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    private fun observeEvents() {
+        scope.launch {
+            FloatingNudgeEvents.events.collect { event ->
+                if (recentEventIds.contains(event.id)) return@collect
+                recentEventIds.addLast(event.id)
+                if (recentEventIds.size > 16) recentEventIds.removeFirst()
+                if (!isFreshNudgeEvent(event.createdAt, System.currentTimeMillis())) return@collect
+                if (canInterrupt()) {
+                    presentEvent(event)
+                } else {
+                    enqueueEvent(event)
+                }
             }
         }
     }
@@ -526,137 +284,702 @@ class FloatingChatHeadService : Service() {
         scope.launch {
             ExecutionStore.entries.collect { entries ->
                 val latest = entries.firstOrNull()
-                latestEntryId = latest?.id
-                latestOutcome = latest?.outcome
-                updateLatestReceipt()
+                if (!executionInitialized) {
+                    executionInitialized = true
+                    observedLatestId = latest?.id
+                    return@collect
+                }
+                if (latest != null && latest.id != observedLatestId) {
+                    observedLatestId = latest.id
+                    if (latest.id == submissionId || canInterrupt()) {
+                        presentExecutionIfChanged(latest)
+                    } else {
+                        enqueueExecution(latest.id)
+                    }
+                }
+                val trackedId = submissionId ?: displayedEntryId
+                if (trackedId != null) {
+                    val tracked = entries.firstOrNull { it.id == trackedId }
+                    if (tracked?.outcome != null &&
+                        (tracked.id != lastRenderedEntryId || tracked.outcome != lastRenderedOutcome)
+                    ) {
+                        presentExecutionIfChanged(tracked)
+                    }
+                }
             }
         }
     }
 
-    private fun updateLatestReceipt() {
-        val outcome = latestOutcome
-        val entry = ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }
-        if (entry != null) taskText.text = entry.prompt
-        if (outcome != null) {
-            statusText.text = outcome.statusLabel
-            responseText.text = outcome.message
-            val color = when (outcome.state) {
-                CommandState.LOCAL_ANSWER, CommandState.BRAIN_ANSWER -> colors.champagne
-                CommandState.LOCAL_EXECUTED, CommandState.COMPLETED, CommandState.SANDBOX_SUCCEEDED -> colors.sage
-                CommandState.QUEUED, CommandState.APPROVAL -> colors.amber
-                CommandState.CANCELLED -> colors.ash
-                CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.SANDBOX_FAILED, CommandState.ERROR -> colors.oxide
-            }
-            statusText.setTextColor(color)
-            statusDot.background = drawable(color, dp(4).toFloat())
-            pillState.text = when (outcome.state) {
-                CommandState.QUEUED -> "QUEUED"
-                CommandState.APPROVAL -> "APPROVAL"
-                CommandState.LOCAL_EXECUTED, CommandState.COMPLETED, CommandState.SANDBOX_SUCCEEDED -> "RECEIPT"
-                CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.SANDBOX_FAILED, CommandState.ERROR -> "ATTENTION"
-                else -> "ON DEVICE"
-            }
-            pillState.setTextColor(color)
-        } else if (entry != null) {
-            statusText.text = "Processor started · no result yet"
-            responseText.text = "Waiting for an actual processor receipt."
-            statusText.setTextColor(colors.champagne)
-            statusDot.background = drawable(colors.champagne, dp(4).toFloat())
-            pillState.text = "WORKING"
-            pillState.setTextColor(colors.champagne)
-        }
+    private fun canInterrupt(): Boolean {
+        val model = stateMachine.model
+        return reviewMode == ReviewMode.NONE && !model.busy && !model.persistent
     }
 
-    private fun expandNudge() {
-        if (overlayOpen) return
-        overlayOpen = true
-        confirmationPanel.visibility = View.GONE
-        pendingAction = null
-        updateLatestReceipt()
-        bubbleContainer.visibility = View.GONE
-        nudgeParams.width = nudgeWidth()
-        nudgeParams.y = safeTop + dp(8)
+    private fun enqueueEvent(event: FloatingNudgeEvent) {
+        if (pendingEvents.none { it.id == event.id }) pendingEvents.addLast(event)
+        while (pendingEvents.size > MAX_PENDING_ITEMS) pendingEvents.removeFirst()
+    }
+
+    private fun enqueueExecution(id: String) {
+        if (id !in pendingExecutionIds) pendingExecutionIds.addLast(id)
+        while (pendingExecutionIds.size > MAX_PENDING_ITEMS) pendingExecutionIds.removeFirst()
+    }
+
+    private fun drainPending() {
+        if (drainingPending || stateMachine.model.state != FloatingNudgeState.IDLE) return
+        drainingPending = true
         try {
-            windowManager.addView(nudgeView, nudgeParams)
-            nudgeView.alpha = 0f
-            nudgeView.scaleX = 0.96f
-            nudgeView.scaleY = 0.96f
-            nudgeView.animate()
-                .alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(280)
-                .setInterpolator(OvershootInterpolator(1.1f))
-                .start()
-            observeInsets(nudgeView, true)
-            updateLatestReceipt()
-        } catch (e: Exception) {
-            overlayOpen = false
-            bubbleContainer.visibility = View.VISIBLE
-            statusText.text = "Nudge could not open: ${e.message}"
+            while (stateMachine.model.state == FloatingNudgeState.IDLE && pendingExecutionIds.isNotEmpty()) {
+                val id = pendingExecutionIds.removeFirst()
+                val entry = ExecutionStore.entries.value.firstOrNull { it.id == id } ?: continue
+                presentExecutionIfChanged(entry)
+            }
+            while (stateMachine.model.state == FloatingNudgeState.IDLE && pendingEvents.isNotEmpty()) {
+                val event = pendingEvents.removeFirst()
+                if (isFreshNudgeEvent(event.createdAt, System.currentTimeMillis())) presentEvent(event)
+            }
+        } finally {
+            drainingPending = false
         }
     }
 
-    private fun collapseNudge() {
-        if (!overlayOpen) return
-        overlayOpen = false
-        stopListening()
-        pendingAction = null
-        confirmationPanel.visibility = View.GONE
-        nudgeView.animate()
-            .alpha(0f).scaleX(0.97f).scaleY(0.97f)
-            .setDuration(180)
-            .withEndAction {
-                runCatching { windowManager.removeView(nudgeView) }
-                bubbleContainer.visibility = View.VISIBLE
-                positionBubbleAtCutout()
-            }
-            .start()
+    private fun presentEvent(event: FloatingNudgeEvent) {
+        val copy = nudgeEventCopy(event)
+        clearDisplayedContext()
+        stateMachine.update(
+            FloatingNudgeState.NUDGE,
+            message = copy.message,
+            task = copy.task,
+            detail = copy.detail,
+            status = if (event.kind == FloatingNudgeEventKind.NOTIFICATION) "Notification" else "Update",
+            busy = false,
+            persistent = false,
+            expanded = stateMachine.model.expanded
+        )
+        render()
     }
 
-    private fun submitInput(source: String) {
-        val command = inputText.text?.toString()?.trim().orEmpty()
-        if (command.isBlank()) {
-            statusText.text = "Enter a request first."
+    private fun presentExecutionIfChanged(
+        entry: WorkbenchEntry,
+        force: Boolean = false,
+        forceExpanded: Boolean? = null
+    ) {
+        if (!force && entry.id == lastRenderedEntryId && entry.outcome == lastRenderedOutcome) return
+        lastRenderedEntryId = entry.id
+        lastRenderedOutcome = entry.outcome
+        presentExecution(entry, forceExpanded)
+    }
+
+    private fun presentExecution(entry: WorkbenchEntry, forceExpanded: Boolean? = null) {
+        val outcome = entry.outcome
+        if (outcome == null) presentThinking(entry, forceExpanded) else presentOutcome(entry, outcome, forceExpanded)
+    }
+
+    private fun presentThinking(entry: WorkbenchEntry, forceExpanded: Boolean? = null) {
+        val latestEvent = entry.events.lastOrNull()
+        displayedEntryId = entry.id
+        displayedOutcome = null
+        retryPrompt = null
+        stateMachine.update(
+            FloatingNudgeState.THINKING,
+            message = "Thinking through the request",
+            task = entry.prompt,
+            detail = (latestEvent?.detail?.ifBlank { "Waiting for an actual processor receipt." }
+                ?: "Waiting for an actual processor receipt.").take(4_000),
+            status = "Thinking",
+            busy = true,
+            persistent = true,
+            expanded = forceExpanded ?: stateMachine.model.expanded
+        )
+        render()
+    }
+
+    private fun presentOutcome(
+        entry: WorkbenchEntry,
+        outcome: CommandOutcome,
+        forceExpanded: Boolean? = null
+    ) {
+        displayedEntryId = entry.id
+        displayedOutcome = outcome
+        retryPrompt = if (outcomeNudgeState(outcome) == FloatingNudgeState.ERROR) entry.prompt else null
+        stateMachine.update(
+            outcomeNudgeState(outcome),
+            message = outcomeDisplayMessage(outcome),
+            task = entry.prompt,
+            detail = outcome.verification.ifBlank {
+                "No separate verification was reported; inspect the receipt status and source."
+            }.take(4_000),
+            status = outcome.statusLabel,
+            busy = false,
+            persistent = outcomeIsPersistent(outcome),
+            expanded = forceExpanded ?: stateMachine.model.expanded
+        )
+        refreshCatalogActions()
+        render()
+    }
+
+    private fun render() {
+        if (!createdSuccessfully || !::overlayView.isInitialized) return
+        autoHideJob?.cancel()
+        val model = stateMachine.model
+        val actions = quickActionsFor(model.state, displayedOutcome, retryPrompt != null)
+        overlayView.render(
+            model = model,
+            contextualActions = actions,
+            catalogActions = catalogActions,
+            receipts = if (model.expanded) receiptText() else ""
+        )
+        updateWindowLayout()
+        if (shouldAutoHideNudge(model)) {
+            autoHideJob = scope.launch {
+                delay(autoHideDelayMillis(model))
+                if (shouldAutoHideNudge(stateMachine.model)) hideToOrb()
+            }
+        }
+        if (model.state == FloatingNudgeState.IDLE) drainPending()
+    }
+
+    private fun receiptText(): String {
+        val outcome = displayedOutcome ?: return ""
+        val raw = buildString {
+            if (outcome.actionReceipts.isEmpty()) {
+                append("NO ACTION RECEIPTS RETURNED")
+            } else {
+                outcome.actionReceipts.forEachIndexed { index, receipt ->
+                    if (index > 0) append("\n\n")
+                    append(index + 1).append(". ").append(receipt.label).append('\n')
+                    append(receipt.receiptStatusLabel).append('\n')
+                    append("Type: ").append(receipt.type.ifBlank { "not reported" }).append('\n')
+                    append("Source: ").append(receipt.source.ifBlank { "not reported" }).append('\n')
+                    append(receipt.detail.ifBlank { "No additional receipt detail." })
+                }
+            }
+            append("\n\nVerification: ").append(outcome.verification.ifBlank { "not reported" })
+        }
+        return if (raw.length <= 6_000) raw else raw.take(6_000) + "\n… receipt text bounded in overlay"
+    }
+
+    private fun updateWindowLayout() {
+        if (!viewAdded || !::windowParams.isInitialized) return
+        val model = stateMachine.model
+        val margin = dp(12)
+        when {
+            model.expanded -> {
+                val width = responsiveNudgeWidth(
+                    displayWidth(), safeLeft, safeRight, margin, dp(380)
+                )
+                val height = boundedNudgeHeight(
+                    displayHeight(), safeTop, safeBottom, margin, dp(640)
+                )
+                windowParams.width = width
+                windowParams.height = height
+                val minX = safeLeft + margin
+                val maxX = (displayWidth() - safeRight - margin - width).coerceAtLeast(minX)
+                val centered = safeLeft + (displayWidth() - safeLeft - safeRight - width) / 2
+                windowParams.x = centered.coerceIn(minX, maxX)
+                windowParams.y = safeTop + margin
+            }
+            model.state == FloatingNudgeState.IDLE -> {
+                val size = dp(64)
+                ensureOrbPosition()
+                windowParams.width = size
+                windowParams.height = size
+                windowParams.x = orbX
+                windowParams.y = orbY
+            }
+            else -> {
+                val width = responsiveNudgeWidth(
+                    displayWidth(), safeLeft, safeRight, margin, dp(360)
+                )
+                val height = dp(84)
+                val position = pillPosition(width, height, margin)
+                windowParams.width = width
+                windowParams.height = height
+                windowParams.x = position.x
+                windowParams.y = position.y
+                pillX = position.x
+                pillY = position.y
+            }
+        }
+        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        windowParams.flags = if (model.expanded) {
+            baseFlags
+        } else {
+            baseFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        windowParams.softInputMode = if (model.expanded) {
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        } else {
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+        }
+        runCatching { windowManager.updateViewLayout(overlayView, windowParams) }
+    }
+
+    private fun ensureOrbPosition() {
+        val size = dp(64)
+        val margin = dp(12)
+        if (orbX == Int.MIN_VALUE) orbX = displayWidth() - safeRight - margin - size
+        if (orbY == Int.MIN_VALUE) orbY = safeTop + dp(72)
+        val position = safeNudgePosition(
+            rawX = orbX,
+            rawY = orbY,
+            width = size,
+            height = size,
+            displayWidth = displayWidth(),
+            displayHeight = displayHeight(),
+            safeLeft = safeLeft,
+            safeTop = safeTop,
+            safeRight = safeRight,
+            safeBottom = safeBottom,
+            margin = margin
+        )
+        orbX = position.x
+        orbY = position.y
+    }
+
+    private fun pillPosition(width: Int, height: Int, margin: Int): SafeNudgePosition {
+        val rawX: Int
+        val rawY: Int
+        if (pillMoved) {
+            rawX = pillX
+            rawY = pillY
+        } else {
+            val orbSize = dp(64)
+            rawX = orbX + orbSize / 2 - width / 2
+            val below = orbY + orbSize + dp(8)
+            val above = orbY - height - dp(8)
+            rawY = if (below + height <= displayHeight() - safeBottom - margin) below else above
+        }
+        return safeNudgePosition(
+            rawX, rawY, width, height, displayWidth(), displayHeight(),
+            safeLeft, safeTop, safeRight, safeBottom, margin
+        )
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun configureGestures() {
+        overlayView.orb.setOnClickListener { expandCard() }
+        overlayView.pill.setOnClickListener { expandCard() }
+        overlayView.orb.setOnTouchListener { view, event -> handleGesture(view, event, true) }
+        overlayView.pill.setOnTouchListener { view, event -> handleGesture(view, event, false) }
+    }
+
+    private fun handleGesture(view: View, event: MotionEvent, orb: Boolean): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                gestureDragging = false
+                gestureStartX = event.rawX
+                gestureStartY = event.rawY
+                gestureInitialX = windowParams.x
+                gestureInitialY = windowParams.y
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain()
+                velocityTracker?.addMovement(event)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(event)
+                val dx = event.rawX - gestureStartX
+                val dy = event.rawY - gestureStartY
+                if (!gestureDragging && Math.hypot(dx.toDouble(), dy.toDouble()) > touchSlop()) {
+                    gestureDragging = true
+                }
+                if (gestureDragging) {
+                    val width = windowParams.width
+                    val height = windowParams.height
+                    val position = safeNudgePosition(
+                        rawX = gestureInitialX + dx.toInt(),
+                        rawY = gestureInitialY + dy.toInt(),
+                        width = width,
+                        height = height,
+                        displayWidth = displayWidth(),
+                        displayHeight = displayHeight(),
+                        safeLeft = safeLeft,
+                        safeTop = safeTop,
+                        safeRight = safeRight,
+                        safeBottom = safeBottom,
+                        margin = dp(12)
+                    )
+                    windowParams.x = position.x
+                    windowParams.y = position.y
+                    if (orb) {
+                        orbX = position.x
+                        orbY = position.y
+                    } else {
+                        pillX = position.x
+                        pillY = position.y
+                    }
+                    runCatching { windowManager.updateViewLayout(overlayView, windowParams) }
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                velocityTracker?.addMovement(event)
+                if (!gestureDragging) {
+                    view.performClick()
+                } else if (orb) {
+                    orbX = nearestSafeEdgeX(
+                        windowParams.x, windowParams.width, displayWidth(),
+                        safeLeft, safeRight, dp(12)
+                    )
+                    ensureOrbPosition()
+                    windowParams.x = orbX
+                    windowParams.y = orbY
+                    pillMoved = false
+                    saveOrbPosition()
+                    runCatching { windowManager.updateViewLayout(overlayView, windowParams) }
+                } else {
+                    velocityTracker?.computeCurrentVelocity(
+                        1_000,
+                        ViewConfiguration.get(this).scaledMaximumFlingVelocity.toFloat()
+                    )
+                    val velocityX = velocityTracker?.xVelocity ?: 0f
+                    val velocityY = velocityTracker?.yVelocity ?: 0f
+                    val model = stateMachine.model
+                    val dismiss = canSwipeDismissNudge(model) && shouldDismissNudgeSwipe(
+                        velocityX = velocityX,
+                        velocityY = velocityY,
+                        distanceX = event.rawX - gestureStartX,
+                        state = model.state,
+                        velocityThreshold = dp(650).toFloat(),
+                        distanceThreshold = dp(40).toFloat()
+                    )
+                    if (dismiss) {
+                        recycleVelocityTracker()
+                        gestureDragging = false
+                        dismissOverlay()
+                        return true
+                    }
+                    pillMoved = true
+                    pillX = windowParams.x
+                    pillY = windowParams.y
+                }
+                recycleVelocityTracker()
+                gestureDragging = false
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                recycleVelocityTracker()
+                gestureDragging = false
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun recycleVelocityTracker() {
+        velocityTracker?.recycle()
+        velocityTracker = null
+    }
+
+    private fun touchSlop(): Int = ViewConfiguration.get(this).scaledTouchSlop
+
+    private fun saveOrbPosition() {
+        prefs.edit().putInt("orb_x", orbX).putInt("orb_y", orbY).apply()
+    }
+
+    private fun expandCard() {
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
             return
         }
-        if (busy) return
-        inputText.setText("")
-        submit(command, source)
+        closeReview()
+        val entryId = displayedEntryId
+        if (stateMachine.model.state == FloatingNudgeState.IDLE && entryId != null) {
+            val entry = ExecutionStore.entries.value.firstOrNull { it.id == entryId }
+            if (entry != null) {
+                presentExecutionIfChanged(entry, force = true, forceExpanded = true)
+                return
+            }
+            clearDisplayedContext()
+        }
+        stateMachine.expand()
+        refreshCatalogActions()
+        render()
     }
 
-    private fun submit(command: String, source: String) {
-        if (busy) return
+    private fun minimizeCard() {
+        closeReview()
+        stateMachine.minimize()
+        render()
+    }
+
+    private fun hideToOrb() {
+        closeReview()
+        stateMachine.dismiss()
+        pillMoved = false
+        render()
+    }
+
+    private fun dismissOverlay() {
+        if (stateMachine.model.busy) return
+        closeReview()
+        stopListening()
+        clearDisplayedContext()
+        if (!busy) submissionId = null
+        lastRenderedEntryId = null
+        lastRenderedOutcome = null
+        stateMachine.dismiss()
+        pillMoved = false
+        render()
+    }
+
+    private fun clearDisplayedContext() {
+        displayedEntryId = null
+        displayedOutcome = null
+        retryPrompt = null
+    }
+
+    private fun newRequest() {
+        if (busy || stateMachine.model.busy || stateMachine.model.persistent) return
+        closeReview()
+        clearDisplayedContext()
+        lastRenderedEntryId = null
+        lastRenderedOutcome = null
+        stateMachine.update(
+            FloatingNudgeState.EXPANDED,
+            message = "",
+            task = "",
+            detail = "Type, speak, or choose a real catalog example. Receipts appear only after the processor returns them.",
+            status = "Assistant",
+            busy = false,
+            persistent = false,
+            expanded = true
+        )
+        refreshCatalogActions()
+        render()
+        overlayView.focusInput()
+    }
+
+    private fun handleAction(action: String) {
+        when {
+            action == "minimize" -> minimizeCard()
+            action == "send" -> submitInput()
+            action == "voice" -> toggleListening()
+            action == "screen_text" -> captureScreenText()
+            action == "open" -> openConsole()
+            action == "review_confirm" -> confirmReview()
+            action == "review_back" -> closeReview()
+            action.startsWith("context:") -> handleContextAction(action.removePrefix("context:"))
+        }
+    }
+
+    private fun handleContextAction(action: String) {
+        when (action) {
+            "review" -> showApprovalReview(true)
+            "cancel" -> showApprovalReview(false)
+            "retry" -> {
+                val prompt = retryPrompt ?: return
+                submit(prompt, "Floating retry", allowPersistentRetry = true)
+            }
+            "dismiss" -> dismissOverlay()
+            "new" -> newRequest()
+            "open" -> openConsole()
+            "minimize" -> minimizeCard()
+            "stop_voice" -> stopListeningWithNudge()
+        }
+    }
+
+    private fun openConsole() {
+        closeReview()
+        stopListening()
+        val intent = Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.OPEN_CONSOLE, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        runCatching { startActivity(intent) }
+            .onSuccess { hideToOrb() }
+            .onFailure {
+                showError(
+                    "Marcus could not open",
+                    "Android rejected the explicit dashboard request: ${it.message}",
+                    task = stateMachine.model.task
+                )
+            }
+    }
+
+    private fun refreshCatalogActions() {
+        catalogActions = try {
+            val phoneState = PhoneStateMonitor.collect(this)
+            val brainConfigured = config.brainUrl.isNotBlank() && config.pairingToken.isNotBlank()
+            val eligible = catalog.abilities.filter { ability ->
+                catalog.attentionRequired(ability, phoneState, brainConfigured).isEmpty()
+            }.map { it.id }.toSet()
+            val outcome = displayedOutcome
+            selectCatalogQuickActions(
+                abilities = catalog.abilities,
+                context = listOf(phoneState.activeApp, outcome?.message.orEmpty()).joinToString(" "),
+                receiptTypes = outcome?.actionReceipts?.map { it.type }.orEmpty(),
+                eligibleIds = eligible,
+                limit = 3
+            )
+        } catch (e: Exception) {
+            MarcusLogStore.append("Catalog quick actions unavailable: ${e.javaClass.simpleName}")
+            emptyList()
+        }
+    }
+
+    private fun onCatalogAction(action: NudgeQuickAction) {
+        if (busy || stateMachine.model.busy || stateMachine.model.persistent) return
+        val abilityId = action.id.removePrefix("ability:")
+        val ability = catalog.abilities.firstOrNull { it.id == abilityId }
+        val prompt = action.prompt?.trim().orEmpty()
+        if (ability == null || prompt.isEmpty()) {
+            showError("Catalog action unavailable", "The catalog entry or its example could not be verified. Nothing was submitted.", task = "Catalog")
+            return
+        }
+        val missing = try {
+            val state = PhoneStateMonitor.collect(this)
+            val brainConfigured = config.brainUrl.isNotBlank() && config.pairingToken.isNotBlank()
+            catalog.attentionRequired(ability, state, brainConfigured)
+        } catch (e: Exception) {
+            showError(
+                "Requirements could not be checked",
+                "Android could not read the current device state. Nothing was submitted; check Device access and try again.",
+                task = ability.name
+            )
+            return
+        }
+        if (missing.isNotEmpty()) {
+            showError(
+                "${ability.name} requirements not met",
+                missing.joinToString(" · ") + ". Nothing was submitted.",
+                task = ability.name
+            )
+            return
+        }
+        if (!action.requiresReview) {
+            submit(prompt, "Floating catalog:$abilityId")
+            return
+        }
+        pendingQuickAction = action
+        reviewMode = ReviewMode.QUICK_ACTION
+        val review = buildString {
+            append("Send this exact catalog example?\n\nAbility: ").append(ability.name)
+            append("\nRequest:\n").append(prompt)
+            append("\n\nCatalog status: ").append(ability.status)
+            append("\nExecution: ").append(ability.execution)
+            if (ability.requirements.isNotEmpty()) {
+                append("\n\nRequirements checked:\n")
+                ability.requirements.forEach { append("• ").append(it).append('\n') }
+            }
+            append("\nNo action has been submitted. This review does not approve any later Brain action; the shared processor, approval gates, and receipts still apply.")
+        }
+        overlayView.showReview(review, "Reviewed · send", true)
+    }
+
+    private fun submitInput() {
+        if (busy || stateMachine.model.busy || stateMachine.model.persistent) return
+        val command = overlayView.inputText.text?.toString()?.trim().orEmpty()
+        if (command.isBlank()) {
+            stateMachine.update(
+                FloatingNudgeState.NUDGE,
+                message = "Enter a request first",
+                task = "",
+                detail = "Nothing was submitted.",
+                status = "Input needed",
+                busy = false,
+                persistent = false,
+                expanded = true
+            )
+            render()
+            return
+        }
+        overlayView.inputText.setText("")
+        submit(command, "Floating Text")
+    }
+
+    private fun submit(
+        command: String,
+        source: String,
+        mode: AutonomyMode = AutonomyMode.AUTO,
+        reviewConfirmed: Boolean = false,
+        allowPersistentRetry: Boolean = false
+    ) {
+        if (busy || stateMachine.model.busy ||
+            (stateMachine.model.persistent && !allowPersistentRetry)
+        ) return
+        val clean = command.trim()
+        if (clean.isEmpty()) return
+        closeReview()
+        stopListening()
+        clearDisplayedContext()
         busy = true
-        val id = ExecutionStore.begin(command, AutonomyMode.AUTO, "Floating $source")
-        latestEntryId = id
-        latestOutcome = null
-        statusText.text = "Processor started · no result yet"
-        statusText.setTextColor(colors.champagne)
-        taskText.text = command
-        responseText.text = "Waiting for an actual processor receipt."
+        val id = ExecutionStore.begin(clean, mode, source)
+        submissionId = id
+        observedLatestId = id
+        displayedEntryId = id
+        lastRenderedEntryId = id
+        lastRenderedOutcome = null
+        val entry = ExecutionStore.entries.value.first { it.id == id }
+        presentThinking(entry)
         scope.launch {
             try {
-                val outcome = commandProcessor.process(command, speakResponse = true)
+                val outcome = commandProcessor.process(
+                    rawInput = clean,
+                    phoneState = PhoneStateMonitor.collect(this@FloatingChatHeadService),
+                    speakResponse = true,
+                    mode = mode,
+                    reviewConfirmed = reviewConfirmed,
+                    onPhase = { phase -> onCommandPhase(id, phase) }
+                )
                 ExecutionStore.complete(id, outcome)
+                ExecutionStore.entries.value.firstOrNull { it.id == id }?.let {
+                    presentExecutionIfChanged(it, force = true)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 MarcusLogStore.append("Floating command failed: ${e.message}")
-                val profile = OperatorProfileStore(applicationContext).profile
-                ExecutionStore.complete(id, CommandOutcome("Could not confirm the request. Check history before retrying.", CommandState.ERROR, profile))
+                val outcome = CommandOutcome(
+                    "Could not confirm the request. Check history before retrying; no success is assumed.",
+                    CommandState.ERROR,
+                    OperatorProfileStore(applicationContext).profile
+                )
+                ExecutionStore.complete(id, outcome)
+                ExecutionStore.entries.value.firstOrNull { it.id == id }?.let {
+                    presentExecutionIfChanged(it, force = true)
+                }
             } finally {
+                if (submissionId == id) submissionId = null
                 busy = false
             }
         }
     }
 
-    private fun showConfirmation(approve: Boolean) {
-        val outcome = latestOutcome ?: return
-        pendingAction = approve
-        val prompt = ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }?.prompt.orEmpty()
-        confirmationText.text = if (approve) {
+    private fun onCommandPhase(id: String, phase: CommandProcessingPhase) {
+        scope.launch {
+            if (id != submissionId || displayedEntryId != id || displayedOutcome != null) return@launch
+            when (phase) {
+                CommandProcessingPhase.THINKING -> Unit
+                CommandProcessingPhase.EXECUTING -> {
+                    stateMachine.update(
+                        FloatingNudgeState.EXECUTING,
+                        message = "Executing the confirmed request",
+                        task = stateMachine.model.task,
+                        detail = "Waiting for an actual receipt; no real-world effect is assumed.",
+                        status = "Executing",
+                        busy = true,
+                        persistent = true,
+                        expanded = stateMachine.model.expanded
+                    )
+                    render()
+                }
+            }
+        }
+    }
+
+    private fun showApprovalReview(approve: Boolean) {
+        if (busy || stateMachine.model.busy) return
+        val outcome = displayedOutcome ?: return
+        val entry = ExecutionStore.entries.value.firstOrNull { it.id == displayedEntryId } ?: return
+        if (approve && outcome.state != CommandState.APPROVAL) return
+        if (!approve && outcome.state != CommandState.APPROVAL && outcome.state != CommandState.QUEUED) return
+        pendingQuickAction = null
+        reviewMode = if (approve) ReviewMode.APPROVAL else ReviewMode.CANCEL
+        val text = if (approve) {
             buildString {
-                append("Approve this exact command?\n\nRequest:\n")
-                append(prompt)
+                append("Approve this exact command?\n\nRequest:\n").append(entry.prompt)
                 append("\n\nReported actions:\n")
                 if (outcome.actionReceipts.isEmpty()) {
                     append("No action details were returned.")
@@ -673,97 +996,251 @@ class FloatingChatHeadService : Service() {
                 append("\n\nA queued result is not execution proof.")
             }
         } else {
-            "Cancel this awaiting or queued command?\n\n$prompt"
+            "Cancel this awaiting or queued command?\n\n${entry.prompt}"
         }
-        confirmAction.text = if (approve) "Approve & run" else "Cancel command"
-        confirmAction.isEnabled = !approve || outcome.approvalReviewReady
-        confirmAction.alpha = if (confirmAction.isEnabled) 1f else 0.5f
-        confirmationPanel.visibility = View.VISIBLE
+        overlayView.showReview(
+            text,
+            if (approve) "Approve & run" else "Cancel command",
+            !approve || outcome.approvalReviewReady
+        )
+    }
+
+    private fun confirmReview() {
+        when (reviewMode) {
+            ReviewMode.QUICK_ACTION -> {
+                val action = pendingQuickAction ?: return
+                val abilityId = action.id.removePrefix("ability:")
+                val prompt = action.prompt ?: return
+                closeReview()
+                submit(
+                    prompt,
+                    "Floating catalog review:$abilityId",
+                    mode = AutonomyMode.ASK,
+                    reviewConfirmed = true
+                )
+            }
+            ReviewMode.APPROVAL -> {
+                closeReview()
+                resolveLatest(true)
+            }
+            ReviewMode.CANCEL -> {
+                closeReview()
+                resolveLatest(false)
+            }
+            ReviewMode.NONE -> Unit
+        }
+    }
+
+    private fun closeReview() {
+        reviewMode = ReviewMode.NONE
+        pendingQuickAction = null
+        if (::overlayView.isInitialized) overlayView.hideReview()
     }
 
     private fun resolveLatest(approve: Boolean) {
-        val id = latestEntryId ?: return
-        val commandId = latestOutcome?.commandId.orEmpty()
-        val state = latestOutcome?.state
-        if (commandId.isBlank() || busy) return
+        if (busy || stateMachine.model.busy) return
+        val id = displayedEntryId ?: return
+        val outcome = displayedOutcome ?: return
+        val commandId = outcome.commandId
+        val state = outcome.state
+        if (commandId.isBlank()) return
         if (!approve && state != CommandState.APPROVAL && state != CommandState.QUEUED) return
-        if (approve && latestOutcome?.approvalReviewReady != true) {
-            statusText.text = "Approval is disabled until every reported action includes review details."
-            statusText.setTextColor(colors.oxide)
-            return
-        }
-        busy = true
+        if (approve && (state != CommandState.APPROVAL || !outcome.approvalReviewReady)) return
         val action = if (approve) "Approval" else "Cancellation"
+        busy = true
+        submissionId = id
         ExecutionStore.event(id, "$action requested", "Waiting for the authenticated Brain response; no outcome is assumed.")
-        statusText.text = "$action submitted; waiting for confirmation…"
+        stateMachine.update(
+            FloatingNudgeState.THINKING,
+            message = "$action submitted; waiting for confirmation",
+            task = stateMachine.model.task,
+            detail = "The previous receipt is preserved until the Brain returns a new outcome.",
+            status = action,
+            busy = true,
+            persistent = true,
+            expanded = true
+        )
+        render()
         scope.launch {
             try {
-                val client = MarcusApiClient(MarcusConfig(applicationContext))
+                val client = MarcusApiClient(config)
                 val response = if (approve) client.approveCommand(commandId) else client.cancelCommand(commandId)
-                val outcome = commandActionOutcome(response, OperatorProfileStore(applicationContext).profile, approve)
-                ExecutionStore.replaceOutcome(id, outcome, "$action result")
+                val newOutcome = commandActionOutcome(
+                    response,
+                    OperatorProfileStore(applicationContext).profile,
+                    approve
+                )
+                ExecutionStore.replaceOutcome(id, newOutcome, "$action result")
+                ExecutionStore.entries.value.firstOrNull { it.id == id }?.let {
+                    presentExecutionIfChanged(it, force = true, forceExpanded = true)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                ExecutionStore.event(id, "$action not confirmed", "Check command history before retrying. The previous receipt is preserved.")
-                statusText.text = "$action could not be confirmed."
-                statusText.setTextColor(colors.oxide)
+                ExecutionStore.event(
+                    id,
+                    "$action not confirmed",
+                    "Check command history before retrying. The previous receipt is preserved."
+                )
+                showError(
+                    "$action could not be confirmed",
+                    "Check command history before retrying. The previous receipt is preserved; no new outcome is assumed.",
+                    task = stateMachine.model.task,
+                    preserveContext = true
+                )
             } finally {
+                if (submissionId == id) submissionId = null
                 busy = false
             }
         }
     }
 
+    private fun toggleListening() {
+        if (stateMachine.model.state == FloatingNudgeState.LISTENING) {
+            stopListeningWithNudge()
+        } else {
+            startListening()
+        }
+    }
+
     private fun startListening() {
-        if (busy) return
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            statusText.text = "Microphone permission is missing. Open Marcus → Settings → Device access."
-            statusText.setTextColor(colors.amber)
+        if (busy || stateMachine.model.busy) return
+        val retryingVoiceError = stateMachine.model.state == FloatingNudgeState.ERROR &&
+            stateMachine.model.task == "Voice"
+        if (stateMachine.model.persistent && !retryingVoiceError) return
+        closeReview()
+        clearDisplayedContext()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            showError(
+                "Microphone permission is missing",
+                "Open Marcus → Settings → Device access. No audio was recorded and no command was submitted.",
+                task = "Voice"
+            )
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            statusText.text = "Voice recognition is unavailable on this device. Type instead."
-            statusText.setTextColor(colors.amber)
+            showError(
+                "Voice recognition is unavailable",
+                "Android reported no recognizer. Dismiss this message and type instead; no command was submitted.",
+                task = "Voice"
+            )
             return
         }
         stopListening()
-        statusText.text = "Listening…"
-        statusText.setTextColor(colors.champagne)
-        responseText.text = ""
+        stateMachine.update(
+            FloatingNudgeState.LISTENING,
+            message = "Listening…",
+            task = "Voice",
+            detail = "Tap-to-talk only. No command is submitted until Android returns speech.",
+            status = "Listening",
+            busy = true,
+            persistent = true,
+            expanded = stateMachine.model.expanded
+        )
+        render()
         try {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() { statusText.text = "Speak now…" }
+                    override fun onBeginningOfSpeech() {
+                        stateMachine.update(
+                            FloatingNudgeState.LISTENING,
+                            message = "Speak now…",
+                            task = "Voice",
+                            detail = "Tap Stop listening to cancel without submitting.",
+                            status = "Listening",
+                            busy = true,
+                            persistent = true,
+                            expanded = stateMachine.model.expanded
+                        )
+                        render()
+                    }
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { statusText.text = "Processing voice…" }
+                    override fun onEndOfSpeech() {
+                        stateMachine.update(
+                            FloatingNudgeState.THINKING,
+                            message = "Processing voice…",
+                            task = "Voice",
+                            detail = "Waiting for Android's recognition result.",
+                            status = "Thinking",
+                            busy = true,
+                            persistent = true,
+                            expanded = stateMachine.model.expanded
+                        )
+                        render()
+                    }
                     override fun onError(error: Int) {
-                        statusText.text = "Voice recognition stopped (error $error). Tap Voice to retry."
-                        statusText.setTextColor(colors.oxide)
+                        stopListening()
+                        showError(
+                            "Voice recognition stopped",
+                            "Android reported error $error. No command was submitted. Tap Voice to retry, or dismiss and type instead.",
+                            task = "Voice"
+                        )
                     }
                     override fun onResults(results: Bundle?) {
-                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-                        if (spoken.isNotEmpty()) submit(spoken, "Voice") else {
-                            statusText.text = "No speech was returned. Type instead."
-                            statusText.setTextColor(colors.amber)
+                        stopListening()
+                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()?.trim().orEmpty()
+                        if (spoken.isEmpty()) {
+                            showError(
+                                "No speech was returned",
+                                "No command was submitted. Tap Voice to retry, or dismiss and type instead.",
+                                task = "Voice"
+                            )
+                            return
                         }
+                        stateMachine.update(
+                            FloatingNudgeState.NUDGE,
+                            message = "Voice captured",
+                            task = "Voice",
+                            detail = "Submitting the recognized text to the shared processor.",
+                            status = "Voice captured",
+                            busy = false,
+                            persistent = false,
+                            expanded = stateMachine.model.expanded
+                        )
+                        submit(spoken, "Floating Voice")
                     }
                     override fun onPartialResults(partialResults: Bundle?) {}
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, OperatorProfileStore(applicationContext).profile.language)
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE,
+                        OperatorProfileStore(applicationContext).profile.language
+                    )
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 }
                 startListening(intent)
             }
         } catch (e: Exception) {
-            statusText.text = "Voice could not start: ${e.message}. Type instead."
-            statusText.setTextColor(colors.oxide)
             stopListening()
+            showError(
+                "Voice could not start",
+                "Android rejected the recognizer: ${e.message}. No command was submitted; dismiss and type instead.",
+                task = "Voice"
+            )
         }
+    }
+
+    private fun stopListeningWithNudge() {
+        stopListening()
+        clearDisplayedContext()
+        stateMachine.update(
+            FloatingNudgeState.NUDGE,
+            message = "Listening stopped",
+            task = "Voice",
+            detail = "No command was submitted.",
+            status = "Stopped",
+            busy = false,
+            persistent = false,
+            expanded = stateMachine.model.expanded
+        )
+        render()
     }
 
     private fun stopListening() {
@@ -772,135 +1249,77 @@ class FloatingChatHeadService : Service() {
         speechRecognizer = null
     }
 
-    private fun openConsole() {
-        val intent = Intent(this, MainActivity::class.java)
-            .putExtra(MainActivity.OPEN_CONSOLE, true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        runCatching { startActivity(intent) }
-        collapseNudge()
-    }
-
-    private fun observeInsets(view: View, nudge: Boolean) {
-        ViewCompat.setOnApplyWindowInsetsListener(view) { _, windowInsets ->
-            val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.statusBars() or
-                    WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.navigationBars()
+    private fun captureScreenText() {
+        if (busy || stateMachine.model.busy || stateMachine.model.persistent) return
+        closeReview()
+        clearDisplayedContext()
+        val result = MarcusAccessibilityService.captureLocalScreenText()
+        when (result.status) {
+            ScreenTextStatus.SUCCESS -> {
+                val summary = result.summary ?: return
+                stateMachine.update(
+                    FloatingNudgeState.RESULT,
+                    message = "Screen text captured locally",
+                    task = result.packageName.ifBlank { "Current window" },
+                    detail = summary.text + "\n\n" + result.message,
+                    status = "Local text",
+                    busy = false,
+                    persistent = false,
+                    expanded = true
+                )
+                render()
+            }
+            ScreenTextStatus.EMPTY -> {
+                stateMachine.update(
+                    FloatingNudgeState.NUDGE,
+                    message = "No readable screen text",
+                    task = "Screen text",
+                    detail = result.message,
+                    status = "No text",
+                    busy = false,
+                    persistent = false,
+                    expanded = true
+                )
+                render()
+            }
+            ScreenTextStatus.UNAVAILABLE,
+            ScreenTextStatus.ERROR -> showError(
+                "Screen text unavailable",
+                result.message + " Dismiss this message before trying again.",
+                task = "Screen text"
             )
-            val cutoutInsets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            safeLeft = insets.left
-            safeTop = insets.top
-            safeRight = insets.right
-            safeBottom = insets.bottom
-
-            val cutoutRect = windowInsets.displayCutout?.boundingRects?.firstOrNull()
-            cutoutCenterX = cutoutRect?.centerX()
-            cutoutCenterY = cutoutRect?.centerY()
-            if (cutoutRect == null && cutoutInsets.top > 0) {
-                // Centered punch-hole fallback when the OEM does not expose bounds.
-                cutoutCenterX = displayWidth() / 2
-                cutoutCenterY = cutoutInsets.top / 2
-            }
-
-            if (nudge && overlayOpen) {
-                nudgeParams.width = nudgeWidth()
-                nudgeParams.y = safeTop + dp(8)
-                runCatching { windowManager.updateViewLayout(nudgeView, nudgeParams) }
-            } else if (!overlayOpen && ::bubbleParams.isInitialized) {
-                if (bubbleMoved) {
-                    constrainBubble()
-                    runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
-                } else {
-                    positionBubbleAtCutout()
-                }
-            }
-            windowInsets
         }
-        ViewCompat.requestApplyInsets(view)
     }
 
-    private fun positionBubbleAtCutout() {
-        if (!::bubbleParams.isInitialized || overlayOpen || bubbleMoved) return
-        val geometry = collapsedNudgeGeometry(
-            displayWidth = displayWidth(),
-            containerSize = bubbleParams.width,
-            discSize = dp(32),
-            cutoutCenterX = cutoutCenterX,
-            cutoutCenterY = cutoutCenterY,
-            safeTop = safeTop,
-            fallbackMargin = dp(4)
+    private fun showError(
+        message: String,
+        detail: String,
+        task: String = stateMachine.model.task,
+        preserveContext: Boolean = false
+    ) {
+        if (!preserveContext) clearDisplayedContext()
+        retryPrompt = null
+        stateMachine.update(
+            FloatingNudgeState.ERROR,
+            message = message,
+            task = task,
+            detail = detail.take(4_000),
+            status = "Attention",
+            busy = false,
+            persistent = true,
+            expanded = stateMachine.model.expanded
         )
-        bubbleParams.x = geometry.containerX
-        bubbleParams.y = geometry.containerY
-        runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
+        render()
     }
-
-    private fun constrainBubble() {
-        if (!::bubbleParams.isInitialized) return
-        val width = bubbleParams.width
-        val height = bubbleParams.height
-        val horizontalInset = (width - dp(32)) / 2
-        val verticalInset = (height - dp(32)) / 2
-        val minX = -horizontalInset
-        val maxX = (displayWidth() - width + horizontalInset).coerceAtLeast(minX)
-        val minY = -verticalInset
-        val maxY = (displayHeight() - safeBottom - height + verticalInset).coerceAtLeast(minY)
-        bubbleParams.x = bubbleParams.x.coerceIn(minX, maxX)
-        bubbleParams.y = bubbleParams.y.coerceIn(minY, maxY)
-    }
-
-    private fun nudgeWidth(): Int = (displayWidth() - safeLeft - safeRight - dp(24)).coerceAtMost(dp(340)).coerceAtLeast(dp(260))
-    private fun displayWidth(): Int = resources.displayMetrics.widthPixels
-    private fun displayHeight(): Int = resources.displayMetrics.heightPixels
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun drawable(color: Int, radius: Float, stroke: Int? = null) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = radius
-        if (stroke != null) setStroke(dp(1), stroke)
-        backgroundColors[this] = color to stroke
-    }
-
-    private fun font(resource: Int): Typeface = ResourcesCompat.getFont(this, resource) ?: Typeface.DEFAULT
-
-    private fun textView(text: String, color: Int, size: Float, fontResource: Int, maxLines: Int) = TextView(this).apply {
-        this.text = text
-        setTextColor(color)
-        textSize = size
-        typeface = font(fontResource)
-        this.maxLines = maxLines
-        ellipsize = TextUtils.TruncateAt.END
-        setLineSpacing(0f, 1.15f)
-    }
-
-    private fun actionButton(text: String, primary: Boolean = false) = TextView(this).apply {
-        this.text = text
-        gravity = Gravity.CENTER
-        setTextColor(if (primary) colors.carbon else colors.softBrass)
-        textSize = 10f
-        typeface = font(R.font.ibm_plex_mono_medium)
-        background = drawable(if (primary) colors.champagne else colors.recessed, dp(11).toFloat(), if (primary) null else colors.hairline)
-        setPadding(dp(8), dp(10), dp(8), dp(10))
-        minHeight = dp(40)
-        isClickable = true
-        isFocusable = true
-    }
-
-    private fun buttonRow(vararg buttons: TextView) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        buttons.forEachIndexed { index, button ->
-            addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (index > 0) leftMargin = dp(8)
-            })
-        }
-    }
-
-    private fun matchWidth() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL_ID, "Marcus Floating Pill", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "User-initiated floating Marcus controls"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Marcus Companion",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "User-initiated floating companion orb and compact nudges"
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
@@ -910,7 +1329,12 @@ class FloatingChatHeadService : Service() {
         val consoleIntent = Intent(this, MainActivity::class.java)
             .putExtra(MainActivity.OPEN_CONSOLE, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val console = PendingIntent.getActivity(this, 42, consoleIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val console = PendingIntent.getActivity(
+            this,
+            42,
+            consoleIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val stop = PendingIntent.getService(
             this,
             43,
@@ -919,9 +1343,11 @@ class FloatingChatHeadService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_ask_marcus)
-            .setContentTitle("Marcus camera nudge")
-            .setContentText("Tap the circle to expand and talk. Active while Android allows this foreground service.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("User-initiated overlay. Android may restrict or stop background work; voice and actions still require their normal permissions and approvals."))
+            .setContentTitle("Marcus companion orb")
+            .setContentText("Tap the orb for quick actions. Approvals and errors stay until reviewed.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                "User-initiated overlay with real reminders, generic other-app notification nudges, and shared command receipts. Android may restrict or stop background work; voice, screen text, and actions still require their normal permissions and approvals."
+            ))
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
@@ -935,13 +1361,23 @@ class FloatingChatHeadService : Service() {
 
     override fun onDestroy() {
         _running.value = false
+        createdSuccessfully = false
+        autoHideJob?.cancel()
+        if (::windowParams.isInitialized && orbX != Int.MIN_VALUE && orbY != Int.MIN_VALUE) {
+            saveOrbPosition()
+        }
         stopListening()
+        recycleVelocityTracker()
         MarcusVoiceEngine.stop(applicationContext)
         scope.cancel()
-        if (::windowManager.isInitialized) {
-            if (::nudgeView.isInitialized) runCatching { windowManager.removeView(nudgeView) }
-            if (::bubbleContainer.isInitialized) runCatching { windowManager.removeView(bubbleContainer) }
+        if (viewAdded && ::windowManager.isInitialized) {
+            runCatching { windowManager.removeView(overlayView) }
+            viewAdded = false
         }
         super.onDestroy()
     }
+
+    private fun displayWidth(): Int = resources.displayMetrics.widthPixels
+    private fun displayHeight(): Int = resources.displayMetrics.heightPixels
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
