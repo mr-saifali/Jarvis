@@ -22,6 +22,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -122,6 +123,7 @@ class FloatingChatHeadService : Service() {
     private var listenMode = ListenMode.NONE
     private var wakeSessionActive = false
     private var voiceSessionActive = false
+    private var lastIslandActivityMs = 0L
     private var followUpSpokenThisSession = false
     private var sessionUnresolved = false
 
@@ -133,6 +135,26 @@ class FloatingChatHeadService : Service() {
     private val autoCollapseRunnable = Runnable {
         if (uiState == DynamicIslandState.RESULT || uiState == DynamicIslandState.ERROR) {
             collapseIsland()
+        }
+    }
+
+    /** Expanded island with no activity for 5s folds back to the dot (session ends). */
+    private val idleCollapseRunnable = object : Runnable {
+        override fun run() {
+            if (!expanded) return
+            val approvalVisible = ::approvalRow.isInitialized && approvalRow.visibility == View.VISIBLE
+            val busyState = uiState == DynamicIslandState.SPEAKING ||
+                uiState == DynamicIslandState.THINKING ||
+                uiState == DynamicIslandState.EXECUTING ||
+                uiState == DynamicIslandState.EXPANDING ||
+                uiState == DynamicIslandState.COLLAPSING
+            if (!approvalVisible && !busyState &&
+                SystemClock.uptimeMillis() - lastIslandActivityMs > 5_000L
+            ) {
+                collapseIsland()
+                return
+            }
+            handler.postDelayed(this, 700)
         }
     }
     private val silenceFollowUpRunnable = Runnable { fireSilenceFollowUp() }
@@ -255,7 +277,6 @@ class FloatingChatHeadService : Service() {
                 themeConfig.islandWakeListening = enabled
                 if (enabled && !themeConfig.globalMicMuted) {
                     wakeSessionActive = true
-                    expandIsland()
                     startWakeRecognizer()
                 } else {
                     wakeSessionActive = false
@@ -296,15 +317,15 @@ class FloatingChatHeadService : Service() {
             orientation = LinearLayout.VERTICAL
             background = capsuleBackground()
             elevation = dp(6).toFloat()
-            setPadding(dp(16), dp(7), dp(16), dp(7))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }
 
         val compactRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
         }
         waveform = WaveformView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(20))
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(20))
         }
         statusText = TextView(this).apply {
             textSize = 12f
@@ -313,6 +334,7 @@ class FloatingChatHeadService : Service() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(10), 0, 0, 0)
+            visibility = View.GONE
         }
         compactRow.addView(waveform)
         compactRow.addView(
@@ -376,6 +398,9 @@ class FloatingChatHeadService : Service() {
         rootView.setOnClickListener {
             if (!expanded) {
                 expandIsland()
+                if (!voiceSessionActive && listenMode == ListenMode.NONE) beginVoiceSession()
+            } else if (!(::approvalRow.isInitialized && approvalRow.visibility == View.VISIBLE)) {
+                collapseIsland()
             }
         }
 
@@ -530,6 +555,12 @@ class FloatingChatHeadService : Service() {
     private fun expandIsland() {
         if (expanded) return
         expanded = true
+        lastIslandActivityMs = SystemClock.uptimeMillis()
+        if (::capsule.isInitialized) capsule.setPadding(dp(16), dp(7), dp(16), dp(7))
+        if (::statusText.isInitialized) statusText.visibility = View.VISIBLE
+        if (::waveform.isInitialized) waveform.layoutParams.width = dp(30)
+        handler.removeCallbacks(idleCollapseRunnable)
+        handler.postDelayed(idleCollapseRunnable, 700)
         setUiState(DynamicIslandState.EXPANDING)
         detailText.visibility = View.VISIBLE
         controlsRow.visibility = View.VISIBLE
@@ -553,6 +584,10 @@ class FloatingChatHeadService : Service() {
     private fun collapseIsland() {
         if (!expanded && uiState == DynamicIslandState.IDLE) return
         setUiState(DynamicIslandState.COLLAPSING)
+        handler.removeCallbacks(idleCollapseRunnable)
+        if (::capsule.isInitialized) capsule.setPadding(dp(8), dp(6), dp(8), dp(6))
+        if (::statusText.isInitialized) statusText.visibility = View.GONE
+        if (::waveform.isInitialized) waveform.layoutParams.width = dp(24)
         cancelAutoCollapse()
         cancelSilenceFollowUp()
         if (listenMode == ListenMode.ONE_SHOT) stopListeningInternal()
@@ -577,6 +612,7 @@ class FloatingChatHeadService : Service() {
     // -------------------------------------------------------------------- state
 
     private fun setUiState(state: DynamicIslandState) {
+        lastIslandActivityMs = SystemClock.uptimeMillis()
         uiState = state
         if (!::waveform.isInitialized) return
         waveform.setMode(
@@ -625,6 +661,7 @@ class FloatingChatHeadService : Service() {
         }
         if (!expanded) expandIsland()
         cancelAutoCollapse()
+        lastIslandActivityMs = SystemClock.uptimeMillis()
         voiceSessionActive = true
         followUpSpokenThisSession = false
         sessionUnresolved = true
@@ -793,7 +830,6 @@ class FloatingChatHeadService : Service() {
         cancelSilenceFollowUp()
         val after = IntentRouter.afterWakePhrase(transcript)
         setUiState(DynamicIslandState.WAKE_DETECTED)
-        if (!expanded) expandIsland()
         if (after.isBlank()) {
             statusText.text = MarcusPersonaEngine.spokenLine(MarcusPersonaEngine.SpokenLine.HERE)
             detailText.text = "I am here, my lord. What shall I do?"
@@ -848,7 +884,6 @@ class FloatingChatHeadService : Service() {
         if (!should) return
         cancelSilenceFollowUp()
         followUpSpokenThisSession = true
-        if (!expanded) expandIsland()
         setUiState(DynamicIslandState.SPEAKING)
         val line = MarcusPersonaEngine.stillHereLine()
         statusText.text = line
@@ -875,7 +910,6 @@ class FloatingChatHeadService : Service() {
         latestEntryId = id
         latestOutcome = null
         confirmArmed = false
-        if (!expanded) expandIsland()
         setUiState(DynamicIslandState.EXECUTING)
         statusText.text = "Working…"
         detailText.text = "Waiting for an actual result, my lord."
@@ -919,7 +953,9 @@ class FloatingChatHeadService : Service() {
         )
         sessionUnresolved = !resolved
         if (resolved) voiceSessionActive = false
-        if (!expanded) expandIsland()
+        if ((outcome.state == CommandState.APPROVAL || outcome.state == CommandState.QUEUED) && !expanded) {
+            expandIsland()
+        }
         setUiState(if (outcome.state == CommandState.ERROR || outcome.state == CommandState.FAILED ||
             outcome.state == CommandState.LOCAL_FAILED || outcome.state == CommandState.SANDBOX_FAILED
         ) DynamicIslandState.ERROR else DynamicIslandState.RESULT)

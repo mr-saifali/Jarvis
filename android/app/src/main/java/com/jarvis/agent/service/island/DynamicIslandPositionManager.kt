@@ -22,8 +22,8 @@ import kotlin.math.roundToInt
  *    creation — no waiting for an insets callback that some OEMs never deliver
  *    to overlays.
  * 2. Filters cutout rects to genuine **top-centre camera** cutouts.
- * 3. Centres the capsule on the camera rect centre (strategy A), or places it
- *    flush under the status-bar inset (strategy C fallback) — never at a
+ * 3. Centres the capsule on the camera rect centre (strategy A), or centres it on
+ *    the status-bar row (strategy C fallback) — never at a
  *    hardcoded pixel Y.
  * 4. Is recomputed on every configuration change (rotation/fold/resize).
  *
@@ -39,7 +39,7 @@ object DynamicIslandPositionManager {
         /** Best-effort top overlay centred on a real top-centre camera cutout. */
         TOP_CUTOUT_OVERLAY,
 
-        /** No usable cutout: capsule flush below the status-bar safe area. */
+        /** No usable cutout: capsule centred on the status-bar row. */
         TOP_OVERLAY_BELOW_STATUS_BAR,
 
         /** Device/Android could use system Live Updates in a future SDK target. */
@@ -127,12 +127,12 @@ object DynamicIslandPositionManager {
             IslandStrategy.TOP_OVERLAY_BELOW_STATUS_BAR
         }
 
-        val gapPx = (2f * density).roundToInt()
         val desiredPillTop = if (centered && rect != null) {
             rect.centerY - pillHeightPx / 2
         } else {
-            // Flush under the status-bar safe area: visually connected to the top.
-            input.statusTopInsetPx.coerceAtLeast(0) + gapPx
+            // No usable cutout: centre the capsule on the status-bar row itself
+            // (in line with the clock), so collapsed and expanded share one anchor.
+            input.statusTopInsetPx.coerceAtLeast(0) / 2 - pillHeightPx / 2
         } + input.calibrationOffsetPx
 
         // Never hide more than half the capsule above the screen, never push it
@@ -256,8 +256,8 @@ object DynamicIslandPositionManager {
     fun collectGeometry(context: Context, config: MarcusConfig): CollectedGeometry =
         collect(context, config.dynamicIslandOffsetDp)
 
-    const val PILL_HEIGHT_DP = 34f
-    const val PILL_MIN_WIDTH_DP = 126f
+    const val PILL_HEIGHT_DP = 30f
+    const val PILL_MIN_WIDTH_DP = 48f
 
     /** Permitted calibration range, enforced here and in settings. */
     const val MIN_CALIBRATION_DP = -24

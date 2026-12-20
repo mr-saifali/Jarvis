@@ -2,6 +2,7 @@ package com.jarvis.agent
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -85,7 +86,7 @@ fun MarcusMessageBubble(
 ) {
     val palette = MarcusColors.current
     val density = LocalDensity.current
-    val liftPx = with(density) { 12.dp.toPx() }
+    val liftPx = with(density) { 16.dp.toPx() }
     val userEntrance = rememberEntranceAlpha("user-${entry.id}")
     Column(modifier = Modifier.fillMaxWidth()) {
         // User turn
@@ -95,6 +96,8 @@ fun MarcusMessageBubble(
                 .graphicsLayer {
                     this.alpha = userEntrance
                     translationY = (1f - userEntrance) * liftPx
+                    scaleX = 0.97f + 0.03f * userEntrance
+                    scaleY = 0.97f + 0.03f * userEntrance
                 },
             horizontalAlignment = Alignment.End
         ) {
@@ -171,7 +174,7 @@ private fun rememberEntranceAlpha(key: Any?): Float {
     LaunchedEffect(key) { shown = true }
     val alpha by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
-        animationSpec = tween(durationMillis = 300),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "message-entrance"
     )
     return alpha
@@ -191,11 +194,13 @@ private fun AssistantBody(
 ) {
     val outcome = entry.outcome
     val density = LocalDensity.current
-    val liftPx = with(density) { 12.dp.toPx() }
+    val liftPx = with(density) { 16.dp.toPx() }
     val entrance = rememberEntranceAlpha("${entry.id}:${outcome?.state?.name ?: "pending"}")
     val animatedModifier = Modifier.graphicsLayer {
         this.alpha = entrance
         translationY = (1f - entrance) * liftPx
+        scaleX = 0.97f + 0.03f * entrance
+        scaleY = 0.97f + 0.03f * entrance
     }
     if (outcome == null) {
         PendingContent(entry, isActive, animatedModifier)

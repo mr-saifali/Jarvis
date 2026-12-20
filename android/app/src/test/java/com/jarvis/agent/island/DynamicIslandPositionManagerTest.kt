@@ -47,7 +47,7 @@ class DynamicIslandPositionManagerTest {
     }
 
     @Test
-    fun missingCutoutFallsBackFlushBelowStatusBar() {
+    fun missingCutoutCentersOnStatusBarRow() {
         val geometry = DynamicIslandPositionManager.compute(input())
 
         assertEquals(
@@ -55,8 +55,9 @@ class DynamicIslandPositionManagerTest {
             geometry.strategy
         )
         assertFalse(geometry.isCutoutCentered)
-        // status inset (72px) + 2dp gap (6px): connected to the top edge, not floating mid-screen.
-        assertEquals(78, geometry.pillTopPx)
+        // Centre of the status-bar row: inset 72px / 2 = 36px, in line with the clock.
+        assertEquals(36 - 51, geometry.pillTopPx)
+        assertEquals(36, geometry.anchorCenterYPx)
         assertEquals(378, geometry.compactWidthPx)
     }
 
