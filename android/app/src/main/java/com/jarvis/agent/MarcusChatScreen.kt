@@ -4,7 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -175,7 +175,7 @@ fun MarcusChatScreen(
                 }
             }
 
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = showScrollButton && messages.isNotEmpty(),
                 enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.6f),
                 exit = fadeOut(tween(130)) + scaleOut(tween(130), targetScale = 0.6f),
