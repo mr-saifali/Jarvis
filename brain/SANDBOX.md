@@ -7,7 +7,7 @@ The active Brain runtime uses **modular Docker and legacy Daytona adapter contra
 This is an implementation checkpoint, not a live security certification:
 
 - One-shot and persistent service/adapter code exists with local fake-provider and fake Unix-socket tests.
-- Docker is the primary self-hostable candidate. Its Engine API and restrictive container options are implemented, but no real Docker daemon run has verified isolation, egress, persistence, reconnect, or cleanup here.
+- Docker is the primary self-hostable candidate. Its Engine API and restrictive container options are implemented. A live verification harness (`npm run verify:docker-terminal`) now exists to produce a real-daemon receipt; in this workspace no Docker daemon was reachable, so isolation, egress, persistence, reconnect, and cleanup remain **live-unverified** until that receipt passes on a dedicated worker.
 - Daytona is a **legacy 0.190.0 adapter only**. The public repository is archived and current core is private. It must not be presented as satisfying the free/open-source requirement without separate evidence and explicit clarification.
 - No always-on worker, durable Supabase terminal store, physical Android terminal session, or live provider receipt is verified.
 - The full local Brain suite at this checkpoint is **213/213 passing** (`/tmp/jarvis-gemini3-full-production-final.tap`). These tests do not prove live provider behavior.
@@ -53,6 +53,29 @@ JARVIS_DAYTONA_IMAGE=debian:bookworm-slim
 ```
 
 The adapter dynamically imports `@daytona/sdk` 0.190.0-compatible APIs, but that SDK is **not declared or installed in this checkout**. Do not assume the adapter is operational. The API key stays in the server dashboard/environment and never enters the APK, chat, logs, source, or guest environment. Managed/private-core Daytona is not silently selected and is not represented as free/open source.
+
+## Live verification harness (Docker)
+
+Static configuration is not proof. To verify the real contract on a dedicated worker with a live Docker daemon:
+
+```bash
+cd brain
+npm run verify:docker-terminal                  # human-readable progress on stderr, receipt JSON on stdout
+npm run verify:docker-terminal -- --out /tmp/docker-live-receipt.json
+```
+
+What it does (all against the real Engine API over the Unix socket, using the real `DockerTerminalAdapter` + `PersistentTerminalService`):
+
+1. `GET /version` and `GET /images/<JARVIS_DOCKER_IMAGE>/json` — daemon reachable, guest image present.
+2. Creates a persistent session (`confirm: CREATE_TERMINAL_SESSION`, minimal TTL).
+3. Inspects the created container: running, uid `65534:65534`, read-only rootfs, `NetworkMode: none`, `CapDrop: ALL`, `no-new-privileges`, no host binds/mounts.
+4. Sends probe commands and reads PTY output: `id -u` must be `65534`, rootfs write must fail (`Read-only file system`/`Permission denied`), `/dev/tcp/1.1.1.1/80` must fail (network unreachable), `/tmp` must be writable.
+5. Disconnects the transport, reconnects with `confirm: RECONNECT_TERMINAL_SESSION`, and proves `/tmp` files survived.
+6. Destroys the session (`confirm: DESTROY_TERMINAL_SESSION`) and confirms the container is gone (`GET` → 404).
+
+The receipt has `liveVerified: true` only when **all** checks pass. It reports `sandbox_disabled`, `daemon_unreachable`, `image_missing`, or `session_create_failed` honestly instead of inventing a passing receipt. It never writes raw container IDs into the receipt (only a truncated SHA-256 hash).
+
+Local floor (fake engine, no Docker needed) runs in `brain/test/docker-live-receipt.test.mjs`; it proves the harness logic, not a live daemon.
 
 ## One-shot API
 

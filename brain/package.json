@@ -11,6 +11,7 @@
     "start": "node src/server.mjs",
     "dev": "node --watch src/server.mjs",
     "test": "node --test test/*.test.mjs",
-    "bench:code-intelligence": "node bench/code-intelligence-benchmark.mjs"
+    "bench:code-intelligence": "node bench/code-intelligence-benchmark.mjs",
+    "verify:docker-terminal": "node scripts/verify-docker-terminal.mjs"
   }
 }
