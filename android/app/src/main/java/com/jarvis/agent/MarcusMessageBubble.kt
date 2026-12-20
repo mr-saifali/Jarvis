@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
@@ -36,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,7 +80,8 @@ fun MarcusMessageBubble(
     onApprove: (WorkbenchEntry) -> Unit,
     onCancel: (WorkbenchEntry) -> Unit,
     onReplay: (CommandOutcome) -> Unit,
-    onStopVoice: () -> Unit
+    onStopVoice: () -> Unit,
+    onRetry: (String) -> Unit
 ) {
     val palette = MarcusColors.current
     val density = LocalDensity.current
@@ -150,7 +153,8 @@ fun MarcusMessageBubble(
                     onApprove = onApprove,
                     onCancel = onCancel,
                     onReplay = onReplay,
-                    onStopVoice = onStopVoice
+                    onStopVoice = onStopVoice,
+                    onRetry = onRetry
                 )
             }
         }
@@ -182,7 +186,8 @@ private fun AssistantBody(
     onApprove: (WorkbenchEntry) -> Unit,
     onCancel: (WorkbenchEntry) -> Unit,
     onReplay: (CommandOutcome) -> Unit,
-    onStopVoice: () -> Unit
+    onStopVoice: () -> Unit,
+    onRetry: (String) -> Unit
 ) {
     val outcome = entry.outcome
     val density = LocalDensity.current
@@ -205,6 +210,7 @@ private fun AssistantBody(
             onCancel = onCancel,
             onReplay = onReplay,
             onStopVoice = onStopVoice,
+            onRetry = onRetry,
             modifier = animatedModifier
         )
     }
@@ -268,11 +274,30 @@ private fun TypingDots() {
         ),
         label = "dot3"
     )
+    val bob1 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = -5f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 480, delayMillis = 0), repeatMode = RepeatMode.Reverse),
+        label = "bob1"
+    )
+    val bob2 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = -5f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 480, delayMillis = 160), repeatMode = RepeatMode.Reverse),
+        label = "bob2"
+    )
+    val bob3 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = -5f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 480, delayMillis = 320), repeatMode = RepeatMode.Reverse),
+        label = "bob3"
+    )
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf(alpha1, alpha2, alpha3).forEach { alpha ->
+        listOf(alpha1 to bob1, alpha2 to bob2, alpha3 to bob3).forEach { (alpha, bob) ->
             Box(
                 modifier = Modifier
                     .size(7.dp)
+                    .graphicsLayer { translationY = bob }
                     .clip(CircleShape)
                     .background(palette.secondaryText.copy(alpha = alpha))
             )
@@ -291,6 +316,7 @@ private fun OutcomeContent(
     onCancel: (WorkbenchEntry) -> Unit,
     onReplay: (CommandOutcome) -> Unit,
     onStopVoice: () -> Unit,
+    onRetry: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = MarcusColors.current
@@ -314,7 +340,7 @@ private fun OutcomeContent(
 
         SelectionContainer {
             Text(
-                buildAssistantMarkdown(outcome.message, palette.surfaceVariant),
+                rememberAssistantReveal(outcome.message, isLatest, palette.surfaceVariant),
                 color = palette.text,
                 fontSize = 15.sp,
                 lineHeight = 23.sp
@@ -359,7 +385,7 @@ private fun OutcomeContent(
         ApprovalContent(entry, outcome, busy, onApprove, onCancel)
 
         if (isLatest && outcome.state != CommandState.SANDBOX_SUCCEEDED && outcome.state != CommandState.SANDBOX_FAILED) {
-            ReplyActions(outcome, onReplay, onStopVoice)
+            ReplyActions(outcome, entry.prompt, onReplay, onStopVoice, onRetry)
         }
     }
 }
@@ -401,9 +427,15 @@ private fun StatusPill(state: CommandState) {
 @Composable
 private fun ReplyActions(
     outcome: CommandOutcome,
+    prompt: String,
     onReplay: (CommandOutcome) -> Unit,
-    onStopVoice: () -> Unit
+    onStopVoice: () -> Unit,
+    onRetry: (String) -> Unit
 ) {
+    val showRetry = outcome.state == CommandState.ERROR ||
+        outcome.state == CommandState.FAILED ||
+        outcome.state == CommandState.LOCAL_FAILED ||
+        outcome.state == CommandState.SANDBOX_FAILED
     val palette = MarcusColors.current
     val clipboard = LocalClipboardManager.current
     var copied by remember(outcome.message) { mutableStateOf(false) }
@@ -414,6 +446,12 @@ private fun ReplyActions(
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (showRetry) {
+            BubbleActionButton(
+                icon = Icons.Filled.Refresh,
+                description = "Retry request"
+            ) { onRetry(prompt) }
+        }
         BubbleActionButton(
             icon = if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
             description = if (copied) "Copied" else "Copy response"
@@ -688,6 +726,29 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, codeBackg
             }
         }
     }
+}
+
+
+/**
+ * Streaming-style reveal for the newest reply: text grows in short ticks
+ * (markdown re-parsed per tick, so partial markers resolve naturally).
+ * Older turns and very long messages render in full immediately.
+ */
+@Composable
+private fun rememberAssistantReveal(message: String, animate: Boolean, codeBackground: Color): AnnotatedString {
+    if (!animate || message.length > 4000) {
+        return buildAssistantMarkdown(message, codeBackground)
+    }
+    var shown by remember(message) { mutableIntStateOf(0) }
+    LaunchedEffect(message) {
+        shown = 0
+        val step = (message.length / 55).coerceIn(4, 48)
+        while (shown < message.length) {
+            shown = (shown + step).coerceAtMost(message.length)
+            delay(12)
+        }
+    }
+    return buildAssistantMarkdown(message.take(shown), codeBackground)
 }
 
 private fun chatTime(at: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))

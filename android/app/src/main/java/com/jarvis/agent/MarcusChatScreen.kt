@@ -17,6 +17,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +74,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.agent.service.CommandOutcome
+import java.util.Calendar
 import kotlinx.coroutines.launch
 
 /**
@@ -120,9 +124,17 @@ fun MarcusChatScreen(
         }
     }
 
+    var openedAtBottom by remember { mutableStateOf(false) }
     LaunchedEffect(latest?.id, latest?.events?.size, messages.size) {
         if (messages.isNotEmpty() && stickToBottom) {
-            listState.animateScrollToItem(messages.lastIndex)
+            if (!openedAtBottom) {
+                // First frame: jump straight to the latest message instead of
+                // animating down through the whole history.
+                listState.scrollToItem(messages.lastIndex)
+                openedAtBottom = true
+            } else {
+                listState.animateScrollToItem(messages.lastIndex)
+            }
         }
     }
 
@@ -149,7 +161,8 @@ fun MarcusChatScreen(
                             onApprove = onApprove,
                             onCancel = onCancel,
                             onReplay = onReplay,
-                            onStopVoice = onStopVoice
+                            onStopVoice = onStopVoice,
+                            onRetry = onSubmit
                         )
                         }
                     }
@@ -230,12 +243,22 @@ private fun MinimalTopBar(onOpenSettings: () -> Unit) {
     ) {
         // Intentionally empty: the home screen carries no other chrome.
         Spacer(Modifier.weight(1f))
+        val gearInteraction = remember { MutableInteractionSource() }
+        val gearPressed by gearInteraction.collectIsPressedAsState()
+        val gearScale by animateFloatAsState(
+            targetValue = if (gearPressed) 0.82f else 1f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            label = "gear-press"
+        )
         IconButton(
             onClick = {
                 gearTurns++
                 onOpenSettings()
             },
-            modifier = Modifier.size(48.dp)
+            interactionSource = gearInteraction,
+            modifier = Modifier
+                .size(48.dp)
+                .graphicsLayer { scaleX = gearScale; scaleY = gearScale }
         ) {
             Icon(
                 imageVector = Icons.Filled.Settings,
@@ -292,8 +315,13 @@ private fun EmptyChat() {
             modifier = Modifier.padding(horizontal = 32.dp)
         ) {
             MarcusMonogram(size = 48)
+            val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
             Text(
-                "How can I help?",
+                when (hour) {
+                    in 0..11 -> "Good morning"
+                    in 12..16 -> "Good afternoon"
+                    else -> "Good evening"
+                },
                 modifier = Modifier.padding(top = 20.dp),
                 color = palette.text,
                 fontSize = 24.sp,
@@ -316,6 +344,7 @@ private fun ChatComposer(
 ) {
     val palette = MarcusColors.current
     val canSend = !busy && value.isNotBlank()
+    val sendInteraction = remember { MutableInteractionSource() }
 
     Column(
         modifier = Modifier
@@ -407,20 +436,30 @@ private fun ChatComposer(
                                 contentDescription = "Voice input",
                                 onClick = onVoice
                             )
-                            else -> IconButton(
-                                onClick = { onSubmit(value) },
-                                enabled = canSend,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(sendContainer)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Send message",
-                                    tint = if (canSend) palette.onAccent else palette.mutedText,
-                                    modifier = Modifier.size(20.dp)
+                            else -> {
+                                val pressed by sendInteraction.collectIsPressedAsState()
+                                val sendScale by animateFloatAsState(
+                                    targetValue = if (pressed) 0.82f else 1f,
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                                    label = "send-press"
                                 )
+                                IconButton(
+                                    onClick = { onSubmit(value) },
+                                    enabled = canSend,
+                                    interactionSource = sendInteraction,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(sendContainer)
+                                        .graphicsLayer { scaleX = sendScale; scaleY = sendScale }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = "Send message",
+                                        tint = if (canSend) palette.onAccent else palette.mutedText,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
