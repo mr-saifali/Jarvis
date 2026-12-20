@@ -153,11 +153,19 @@ class MarcusCommandProcessor(context: Context) {
         }
         val state = phoneState ?: PhoneStateMonitor.collect(appContext)
         val counts = catalog.counts
+        val clock = Calendar.getInstance()
         val personaContext = PersonaContext(
             operatorName = profile.name,
             callSign = profile.callSign,
             title = profile.title,
-            hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
+            hour = clock.get(Calendar.HOUR_OF_DAY),
+            minute = clock.get(Calendar.MINUTE),
+            // Calendar.SUNDAY is 1 → PersonaContext uses 0 = Sunday … 6 = Saturday.
+            weekday = clock.get(Calendar.DAY_OF_WEEK) - 1,
+            dayOfMonth = clock.get(Calendar.DAY_OF_MONTH),
+            month = clock.get(Calendar.MONTH) + 1,
+            year = clock.get(Calendar.YEAR),
+            timeZone = clock.timeZone.id,
             batteryPercent = state.batteryPercent,
             charging = state.charging,
             network = state.network,

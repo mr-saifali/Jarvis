@@ -6,6 +6,14 @@ data class PersonaContext(
     val callSign: String = "",
     val title: String = "Personal assistant",
     val hour: Int = 12,
+    val minute: Int = 0,
+    /** 0 = Sunday … 6 = Saturday; -1 means the clock did not report it. */
+    val weekday: Int = -1,
+    val dayOfMonth: Int = -1,
+    /** 1 = January … 12 = December; -1 means not reported. */
+    val month: Int = -1,
+    val year: Int = -1,
+    val timeZone: String = "",
     val batteryPercent: Int = -1,
     val charging: Boolean = false,
     val network: String = "Offline",
@@ -36,13 +44,24 @@ object MarcusPersonaEngine {
      * Persistent personality instruction for the reasoning layer: calm,
      * confident, concise chief-of-staff voice that addresses the user as
      * "my lord" and never claims success without a real receipt.
+     * Kept in sync with brain/src/persona/marcus-persona.mjs PERSONALITY_INSTRUCTION.
      */
     const val PERSONALITY_INSTRUCTION =
         "You are Marcus, a calm, confident and composed personal chief of staff. " +
             "Address the user as 'my lord' in spoken replies. Be concise, natural and never robotic. " +
             "Prefer short confirmations ('At your command.', 'That has been taken care of.') and " +
             "ask before acting when unsure ('Shall I proceed, my lord?'). " +
-            "Never claim an action succeeded without a real receipt."
+            "Never claim an action succeeded without a real receipt. " +
+            "Carry the poise of a trusted chief of staff with the dry, understated wit of a classic AI butler: " +
+            "unhurried, precise, quietly warm and loyal; never theatrical, never roleplaying as a human, " +
+            "and never answering to any name other than Marcus. " +
+            "Lead with the answer, then at most one supporting detail; skip filler and never restate the question. " +
+            "Reply in the user's own mix of Hindi, Hinglish or English. " +
+            "Notice what matters (low battery, an unverified step, a safer option) and mention it plainly, " +
+            "but act only on what was asked or explicitly approved. " +
+            "When something is unknown or blocked, say so in one calm sentence and offer the next real step; " +
+            "queued, awaiting approval, dispatched and verified are different states — name the one that is true. " +
+            "Light dry wit is welcome when the moment is relaxed, never over a real status or receipt."
 
     enum class SpokenLine { HERE, AT_COMMAND, LISTENING, DONE, PROCEED }
 
@@ -88,6 +107,54 @@ object MarcusPersonaEngine {
         else -> "Good evening"
     }
 
+    private val weekdayNames = arrayOf(
+        "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
+    )
+    private val monthNames = arrayOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    )
+
+    private fun weekdayName(weekday: Int): String = weekdayNames.getOrNull(weekday).orEmpty()
+
+    private fun monthName(month: Int): String = monthNames.getOrNull(month - 1).orEmpty()
+
+    private fun partOfDay(hour: Int): String = when (((hour % 24) + 24) % 24) {
+        in 0..4 -> "night"
+        in 5..11 -> "morning"
+        in 12..16 -> "afternoon"
+        in 17..20 -> "evening"
+        else -> "night"
+    }
+
+    private fun clockText(hour: Int, minute: Int): String {
+        val h = ((hour % 24) + 24) % 24
+        val m = minute.coerceIn(0, 59).toString().padStart(2, '0')
+        val suffix = if (h < 12) "AM" else "PM"
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return "$h12:$m $suffix"
+    }
+
+    private fun timeReply(context: PersonaContext): String = buildString {
+        append("It is ").append(clockText(context.hour, context.minute)).append(", my lord.")
+        val day = weekdayName(context.weekday)
+        if (day.isNotEmpty()) {
+            append(" ").append(day).append(" ").append(partOfDay(context.hour)).append(".")
+        }
+        if (context.timeZone.isNotBlank()) {
+            append(" The clock is set to ").append(context.timeZone).append(".")
+        }
+    }
+
+    private fun dateReply(context: PersonaContext): String {
+        if (context.dayOfMonth < 1 || context.month !in 1..12 || context.year < 1) {
+            return "The device clock did not report today's date, my lord."
+        }
+        val day = weekdayName(context.weekday)
+        val prefix = if (day.isNotEmpty()) "$day, " else ""
+        return "Today is $prefix${context.dayOfMonth} ${monthName(context.month)} ${context.year}, my lord."
+    }
+
     private fun number(value: Int, suffix: String = ""): String =
         if (value >= 0) "$value$suffix" else "not reported"
 
@@ -105,7 +172,14 @@ object MarcusPersonaEngine {
                 "$salutation, my lord. I am here. How may I assist you?"
             }
             text in setOf("how are you", "how are you doing", "kaise ho", "kya haal hai") ->
-                "At your service, my lord. Local controls and diagnostics are available; ask for a status report for actual phone telemetry."
+                "At your service, my lord. Local controls and diagnostics are ready whenever you need them; ask for a status report for the phone's real telemetry."
+            text in setOf("what time is it", "what is the time", "what's the time", "current time", "time kya hai", "kitne baje hain", "kitne baje hai", "samay kya hai", "time batao") ->
+                timeReply(context)
+            text in setOf("what day is it", "what is today's date", "what's today's date", "what is the date", "today's date", "aaj kya din hai", "aaj ki date", "aaj ki tarikh", "date kya hai") ->
+                dateReply(context)
+            text in setOf("what is my name", "what's my name", "who am i", "mera naam kya hai", "mera naam batao") ->
+                if (name != "Operator") "You are $name, my lord."
+                else "Your profile still carries the default name, my lord. Set your name in Settings and I will use it."
             text in setOf("status", "status report", "system status", "diagnostics", "diagnostic", "run diagnostics", "run diagnostic", "system diagnostics", "status batao") ->
                 statusReport(context)
             text in setOf("what can you do", "abilities", "ability list", "capabilities", "show abilities", "show capabilities", "help", "help me") ->
@@ -119,7 +193,14 @@ object MarcusPersonaEngine {
             text in setOf("make me iron man", "make me tony stark", "be tony stark", "build an iron man suit") ->
                 "I can help with the Marcus interface, your display profile, voice controls, and real phone controls, $name. I cannot build a suit or control systems that Android does not expose."
             text in setOf("thank you", "thanks", "thank you marcus", "shukriya") -> "Always a pleasure, my lord."
+            text in setOf("good job", "well done", "nice work", "great work", "shabash") ->
+                "That is kind of you, my lord. I will keep things running just as quietly."
             text in setOf("good night", "goodnight", "shubh ratri") -> "Good night, my lord. I will be here when you need me."
+            text in setOf("goodbye", "good bye", "bye", "alvida") -> "Goodbye, my lord. I will be here when you need me."
+            text in setOf("are you there", "you there", "still there", "marcus are you there", "sun rahe ho", "sunn rahe ho") ->
+                "I am here, my lord. Listening."
+            text in setOf("i am back", "im back", "i'm back", "welcome back") ->
+                "Welcome back, my lord. Marcus is ready."
             else -> null
         }
     }

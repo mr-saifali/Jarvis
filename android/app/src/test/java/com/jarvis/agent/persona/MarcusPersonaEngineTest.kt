@@ -38,4 +38,53 @@ class MarcusPersonaEngineTest {
         assertEquals("", MarcusPersonaEngine.stripWakeWord("J.A.R.V.I.S., status report"))
         assertNull(MarcusPersonaEngine.respond("Hey Jarvis", PersonaContext()))
     }
+
+    @Test
+    fun enrichedPersonalityInstructionKeepsChiefOfStaffVoiceAndHonestReceipts() {
+        val instruction = MarcusPersonaEngine.PERSONALITY_INSTRUCTION
+        assertTrue(instruction.contains("my lord"))
+        assertTrue(instruction.contains("Never claim an action succeeded without a real receipt."))
+        assertTrue(instruction.contains("Hindi, Hinglish or English"))
+        assertTrue(instruction.contains("never roleplaying as a human"))
+        assertTrue(instruction.contains("never answering to any name other than Marcus"))
+        assertFalse(instruction.contains("Stark"))
+    }
+
+    @Test
+    fun personaAnswersClockAndDateQuestionsFromDeviceClock() {
+        val context = PersonaContext(
+            hour = 20,
+            minute = 2,
+            weekday = 0,
+            dayOfMonth = 20,
+            month = 12,
+            year = 2026,
+            timeZone = "Asia/Kolkata"
+        )
+        val time = MarcusPersonaEngine.respond("what time is it", context).orEmpty()
+        assertTrue(time.contains("8:02 PM"))
+        assertTrue(time.contains("Sunday"))
+        assertTrue(time.contains("Asia/Kolkata"))
+
+        val date = MarcusPersonaEngine.respond("aaj ki date", context).orEmpty()
+        assertTrue(date.contains("Sunday, 20 December 2026"))
+
+        val unknown = MarcusPersonaEngine.respond("what day is it", PersonaContext()).orEmpty()
+        assertTrue(unknown.contains("did not report today's date"))
+        assertTrue(unknown.contains("my lord"))
+    }
+
+    @Test
+    fun personaConversationLinesStayBriefAndAddressed() {
+        val context = PersonaContext()
+        assertEquals("I am here, my lord. Listening.", MarcusPersonaEngine.respond("are you there", context))
+        assertEquals("Welcome back, my lord. Marcus is ready.", MarcusPersonaEngine.respond("I am back", context))
+        assertEquals("Always a pleasure, my lord.", MarcusPersonaEngine.respond("thanks", context))
+        assertEquals(
+            "You are Saif, my lord.",
+            MarcusPersonaEngine.respond("what is my name", PersonaContext(operatorName = "Saif"))
+        )
+        val unnamed = MarcusPersonaEngine.respond("who am i", context).orEmpty()
+        assertTrue(unnamed.contains("default name"))
+    }
 }
