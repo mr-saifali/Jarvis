@@ -378,7 +378,6 @@ internal fun MemoryPage(
 @Composable
 internal fun AutomationPage(
     config: MarcusConfig,
-    operatorProfile: OperatorProfile,
     enabled: Boolean,
     onOpenConnections: () -> Unit
 ) {
@@ -648,7 +647,7 @@ internal fun BriefPage(
         if (text.isEmpty()) throw IllegalStateException("Brain returned an empty brief.")
         brief = text
         modelUsed = response.optBoolean("modelUsed", false)
-        generatedAt = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        generatedAt = SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date())
     }
 
     fun refresh() {
@@ -776,7 +775,7 @@ internal fun ConnectionsPage(
     onVoiceFeedbackChange: (Boolean) -> Unit,
     onLocalFirstChange: (Boolean) -> Unit,
     onRequestPermissions: (Array<String>) -> Unit,
-    onStatus: (String) -> Unit
+    onStatus: (String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var brainUrl by remember { mutableStateOf(config.brainUrl) }
@@ -827,7 +826,7 @@ internal fun ConnectionsPage(
                     )
                 }
                 Text(
-                    "Merge this phone into JARVIS_DEVICE_TOKENS (keep other phones), redeploy, then tap Pair now.",
+                    "Uses the pairing token saved on this phone. Tap Pair now to verify the link with the Brain.",
                     color = MarcusColors.current.mutedText,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
@@ -866,7 +865,7 @@ internal fun ConnectionsPage(
                                 val parsed = runCatching { java.net.URI(brainUrl.trim()) }.getOrNull()
                                 val schemeOk = parsed?.scheme == "http" || parsed?.scheme == "https"
                                 if (parsed == null || !schemeOk || parsed.host.isNullOrBlank()) {
-                                    onStatus("Enter a valid Brain URL (https://your-brain.example) or clear both fields to remove pairing.")
+                                    onStatus("Enter a valid Brain URL (https://your-brain.example) or clear both fields to remove pairing.", true)
                                     return@MarcusButton
                                 }
                             }
@@ -996,33 +995,20 @@ private fun ProfileFields(
 private fun DeviceAccessSection(
     state: StarkPhoneState,
     onRequestPermissions: (Array<String>) -> Unit,
-    onStatus: (String) -> Unit,
+    onStatus: (String, Boolean) -> Unit,
     context: Context
 ) {
+    var showMore by rememberSaveable { mutableStateOf(false) }
     MarcusCard {
         Text("Device access", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
         Text("Tap a row to open system settings.", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
+        DeviceAccessRow("Microphone", state.microphone) { onRequestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO)) }
         DeviceAccessRow("Display over other apps (Dynamic Island)", state.overlay) {
             runCatching {
                 context.startActivity(
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                 )
-            }.onFailure { onStatus("Overlay settings are unavailable: ${it.message}") }
-        }
-        DeviceAccessRow(
-            "Contacts (for voice calling)",
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-        ) {
-            onRequestPermissions(arrayOf(Manifest.permission.READ_CONTACTS))
-        }
-        DeviceAccessRow("SMS & phone call", state.sms && state.phone) {
-            onRequestPermissions(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE))
-        }
-        DeviceAccessRow("Camera & flashlight", state.camera) { onRequestPermissions(arrayOf(Manifest.permission.CAMERA)) }
-        DeviceAccessRow("Microphone", state.microphone) { onRequestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO)) }
-        DeviceAccessRow("Posted notifications", state.notifications) {
-            if (Build.VERSION.SDK_INT >= 33) onRequestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
-            else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }.onFailure { onStatus("Overlay settings are unavailable: ${it.message}", true) }
         }
         DeviceAccessRow("Accessibility service", MarcusAccessibilityService.isReady()) {
             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -1030,16 +1016,38 @@ private fun DeviceAccessSection(
         DeviceAccessRow("Notification access", MarcusNotificationService.isReady()) {
             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
-        DeviceAccessRow("Unrestricted battery", state.batteryUnrestricted) {
-            runCatching {
-                context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
-            }.onFailure { onStatus("Battery settings are unavailable on this device: ${it.message}") }
+        DeviceAccessRow("Camera & flashlight", state.camera) { onRequestPermissions(arrayOf(Manifest.permission.CAMERA)) }
+        DeviceAccessRow("SMS & phone call", state.sms && state.phone) {
+            onRequestPermissions(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE))
         }
-        DeviceAccessRow("Do Not Disturb access", state.dndAccess) {
-            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        TextButton(onClick = { showMore = !showMore }) {
+            Text(
+                if (showMore) "Hide more permissions" else "More permissions",
+                color = MarcusColors.current.accent
+            )
         }
-        DeviceAccessRow("Modify system settings", state.brightnessAccess) {
-            context.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")))
+        if (showMore) {
+            DeviceAccessRow(
+                "Contacts (for voice calling)",
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+            ) {
+                onRequestPermissions(arrayOf(Manifest.permission.READ_CONTACTS))
+            }
+            DeviceAccessRow("Posted notifications", state.notifications) {
+                if (Build.VERSION.SDK_INT >= 33) onRequestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }
+            DeviceAccessRow("Unrestricted battery", state.batteryUnrestricted) {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+                }.onFailure { onStatus("Battery settings are unavailable on this device: ${it.message}", true) }
+            }
+            DeviceAccessRow("Do Not Disturb access", state.dndAccess) {
+                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            }
+            DeviceAccessRow("Modify system settings", state.brightnessAccess) {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")))
+            }
         }
     }
 }
@@ -1058,7 +1066,7 @@ internal fun IslandPage(
     overlayRunning: Boolean,
     onToggleOverlay: () -> Unit,
     onRequestPermissions: (Array<String>) -> Unit,
-    onStatus: (String) -> Unit,
+    onStatus: (String, Boolean) -> Unit,
     onStopVoice: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1143,7 +1151,7 @@ internal fun IslandPage(
                             config.dynamicIslandOffsetDp = 0
                             FloatingChatHeadService.recalibrate(context)
                             refreshKey++
-                            onStatus("Island offset reset to 0dp.")
+                            onStatus("Island offset reset to 0dp.", false)
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -1154,7 +1162,7 @@ internal fun IslandPage(
                             config.dynamicIslandOffsetDp = value
                             FloatingChatHeadService.recalibrate(context)
                             refreshKey++
-                            onStatus("Offset saved (${value}dp).")
+                            onStatus("Offset saved (${value}dp).", false)
                         },
                         modifier = Modifier.weight(1f),
                         primary = true
@@ -1171,7 +1179,7 @@ internal fun IslandPage(
                     wakeOn
                 ) { checked ->
                     if (checked && !Settings.canDrawOverlays(context)) {
-                        onStatus("Grant Display over other apps first, then turn on wake listening.")
+                        onStatus("Grant Display over other apps first, then turn on wake listening.", true)
                         runCatching {
                             context.startActivity(
                                 Intent(
@@ -1182,16 +1190,17 @@ internal fun IslandPage(
                         }
                     } else if (checked && !permissions.microphone) {
                         onRequestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO))
-                        onStatus("Allow microphone access, then turn on wake listening.")
+                        onStatus("Allow microphone access, then turn on wake listening.", true)
                     } else if (checked && muted) {
-                        onStatus("Voice is muted. Turn off Global mute first.")
+                        onStatus("Voice is muted. Turn off Global mute first.", true)
                     } else {
                         wakeOn = checked
                         config.islandWakeListening = checked
                         FloatingChatHeadService.setWakeListening(context, checked)
                         onStatus(
                             if (checked) "Wake listening on. Say Hey Marcus."
-                            else "Wake listening off."
+                            else "Wake listening off.",
+                            false
                         )
                     }
                 }
@@ -1206,9 +1215,9 @@ internal fun IslandPage(
                         FloatingChatHeadService.emergencyStop(context)
                         onStopVoice()
                         wakeOn = false
-                        onStatus("Voice muted. Session stopped.")
+                        onStatus("Voice muted. Session stopped.", false)
                     } else {
-                        onStatus("Voice on.")
+                        onStatus("Voice on.", false)
                     }
                 }
                 MarcusSecondaryButton(
@@ -1216,7 +1225,7 @@ internal fun IslandPage(
                     onClick = {
                         FloatingChatHeadService.emergencyStop(context)
                         onStopVoice()
-                        onStatus("Voice session stopped.")
+                        onStatus("Voice session stopped.", false)
                     },
                     modifier = Modifier.fillMaxWidth()
                 )

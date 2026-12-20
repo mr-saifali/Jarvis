@@ -76,8 +76,8 @@ class MarcusStateHolder(
     private val _chatNotice = MutableStateFlow("")
     val chatNotice: StateFlow<String> = _chatNotice.asStateFlow()
 
-    private val _settingsStatus = MutableStateFlow("")
-    val settingsStatus: StateFlow<String> = _settingsStatus.asStateFlow()
+    private val _settingsStatus = MutableStateFlow(SettingsStatus("", false))
+    val settingsStatus: StateFlow<SettingsStatus> = _settingsStatus.asStateFlow()
 
     private val _phoneState = MutableStateFlow(PhoneStateMonitor.collect(appContext))
     val phoneState: StateFlow<StarkPhoneState> = _phoneState.asStateFlow()
@@ -119,8 +119,8 @@ class MarcusStateHolder(
         _chatNotice.value = message
     }
 
-    fun setSettingsStatus(message: String) {
-        _settingsStatus.value = message
+    fun setSettingsStatus(message: String, isError: Boolean = false) {
+        _settingsStatus.value = SettingsStatus(message, isError && message.isNotBlank())
     }
 
     fun stopVoice() {
@@ -377,12 +377,12 @@ class MarcusStateHolder(
     fun onProfileChange(profile: OperatorProfile) {
         profileStore.profile = profile
         _operatorProfile.value = profileStore.profile
-        _settingsStatus.value = "Profile saved on this phone."
+        _settingsStatus.value = SettingsStatus("Profile saved on this phone.", false)
     }
 
     fun onPermissionsResult(grants: Map<String, Boolean>) {
         refreshDeviceState()
-        _settingsStatus.value = "Permission state refreshed. Review Device access below."
+        _settingsStatus.value = SettingsStatus("Permission state refreshed. Review Device access below.", false)
         if (grants.containsKey(Manifest.permission.RECORD_AUDIO)) {
             _chatNotice.value = if (grants[Manifest.permission.RECORD_AUDIO] == true) {
                 "Microphone access granted. Tap the microphone button to speak."
@@ -405,11 +405,11 @@ class MarcusStateHolder(
                         output.flush()
                     }
                 }
-                _settingsStatus.value = "Private JSON saved. Merge this phone\u2019s entry into Vercel JARVIS_DEVICE_TOKENS, keep other phones, redeploy, then tap Pair now."
+                _settingsStatus.value = SettingsStatus("Private JSON saved. Merge this phone\u2019s entry into JARVIS_DEVICE_TOKENS, keep other phones, redeploy, then tap Pair now.", false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _settingsStatus.value = "JSON could not be saved: ${e.message}. Pairing was not changed."
+                _settingsStatus.value = SettingsStatus("JSON could not be saved: ${e.message}. Pairing was not changed.", true)
                 MarcusLogStore.append("Pairing JSON export failed: ${e.message}")
             }
         }
@@ -423,18 +423,18 @@ class MarcusStateHolder(
             config.brainUrl = MarcusConfig.DEFAULT_BRAIN_URL
             config.pairingToken = ""
             _pairingPaused.value = config.pairingPaused
-            _settingsStatus.value = "Pairing removed from this phone. Recognized on-device commands remain available."
+            _settingsStatus.value = SettingsStatus("Pairing removed from this phone. Recognized on-device commands remain available.", false)
             return
         }
         if (url.isBlank() || token.isBlank()) {
-            _settingsStatus.value = "Enter both Brain URL and pairing token, or clear both to remove pairing."
+            _settingsStatus.value = SettingsStatus("Enter both Brain URL and pairing token, or clear both to remove pairing.", true)
             return
         }
 
         config.brainUrl = url
         config.pairingToken = token
         _busy.value = true
-        _settingsStatus.value = "Checking this Device ID/token with the Brain; pairing is not confirmed yet."
+        _settingsStatus.value = SettingsStatus("Checking this Device ID/token with the Brain; pairing is not confirmed yet.", false)
         scope.launch {
             try {
                 val latest = PhoneStateMonitor.collect(appContext)
@@ -445,19 +445,19 @@ class MarcusStateHolder(
                     _operatorProfile.value
                 )
                 _pairingPaused.value = config.pairingPaused
-                _settingsStatus.value = "Brain accepted this Device ID/token. Pairing is active; background bridge start is requested. Heartbeat acknowledgement is separate."
+                _settingsStatus.value = SettingsStatus("Brain accepted this Device ID/token. Pairing is active; background bridge start is requested. Heartbeat acknowledgement is separate.", false)
                 MarcusLogStore.append("Registered with $url")
                 try {
                     MarcusForegroundService.start(appContext)
                 } catch (e: Exception) {
                     MarcusLogStore.append("Background bridge start failed after registration: ${e.message}")
-                    _settingsStatus.value = "Device registration was accepted, but the background bridge could not be started: ${e.message}"
+                    _settingsStatus.value = SettingsStatus("Device registration was accepted, but the background bridge could not be started: ${e.message}", true)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _pairingPaused.value = config.pairingPaused
-                _settingsStatus.value = "Pairing not confirmed: ${e.message}"
+                _settingsStatus.value = SettingsStatus("Pairing not confirmed: ${e.message}", true)
                 MarcusLogStore.append("Pair error: ${e.message}")
             } finally {
                 _busy.value = false
@@ -467,7 +467,7 @@ class MarcusStateHolder(
 
     fun pairNow() {
         if (config.pairingToken.isBlank()) {
-            _settingsStatus.value = "Pairing token is missing. Restore it under Advanced / self-hosted."
+            _settingsStatus.value = SettingsStatus("Pairing token is missing. Restore it under Advanced / self-hosted.", true)
             return
         }
         saveConnection(config.brainUrl, config.pairingToken)
@@ -477,11 +477,11 @@ class MarcusStateHolder(
         if (FloatingChatHeadService.running.value) {
             FloatingChatHeadService.stop(appContext)
             config.islandEnabled = false
-            _settingsStatus.value = "Dynamic Island stopped."
+            _settingsStatus.value = SettingsStatus("Dynamic Island stopped.", false)
             return
         }
         if (!Settings.canDrawOverlays(appContext)) {
-            _settingsStatus.value = "Grant Display over other apps, then turn on Dynamic Island."
+            _settingsStatus.value = SettingsStatus("Grant Display over other apps, then turn on Dynamic Island.", true)
             runCatching {
                 appContext.startActivity(
                     Intent(
@@ -489,15 +489,21 @@ class MarcusStateHolder(
                         Uri.parse("package:${appContext.packageName}")
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-            }.onFailure { _settingsStatus.value = "Overlay settings are unavailable: ${it.message}" }
+            }.onFailure { _settingsStatus.value = SettingsStatus("Overlay settings are unavailable: ${it.message}", true) }
             return
         }
         val started = FloatingChatHeadService.start(appContext)
         config.islandEnabled = started
         _settingsStatus.value = if (started) {
-            "Marcus nudge foreground start requested."
+            SettingsStatus("Marcus nudge foreground start requested.", false)
         } else {
-            "Marcus nudge could not be started. Check overlay permission and background restrictions."
+            SettingsStatus("Marcus nudge could not be started. Check overlay permission and background restrictions.", true)
         }
     }
 }
+
+/** Settings status banner state: explicit severity, never inferred from wording. */
+data class SettingsStatus(
+    val message: String = "",
+    val isError: Boolean = false
+)

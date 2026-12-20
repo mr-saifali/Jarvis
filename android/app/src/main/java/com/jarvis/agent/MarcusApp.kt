@@ -121,7 +121,7 @@ fun MarcusApp(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri == null) {
-            stateHolder.setSettingsStatus("JSON download cancelled. Pairing was not changed.")
+            stateHolder.setSettingsStatus("JSON download cancelled. Pairing was not changed.", false)
         } else {
             stateHolder.exportPairingJson(context.contentResolver, uri)
         }
@@ -133,7 +133,7 @@ fun MarcusApp(
         try {
             pairingJsonLauncher.launch(PairingIdentity.downloadName(config.deviceId))
         } catch (e: Exception) {
-            stateHolder.setSettingsStatus("JSON download could not open: ${e.message}. Pairing was not changed.")
+            stateHolder.setSettingsStatus("JSON download could not open: ${e.message}. Pairing was not changed.", true)
         }
     }
 
@@ -226,7 +226,7 @@ fun MarcusApp(
                     overlayRunning = overlayRunning,
                     operatorProfile = operatorProfile,
                     busy = busy,
-                    statusMessage = settingsStatus,
+                    status = settingsStatus,
                     themeMode = themeMode,
                     onThemeModeChange = onThemeModeChange,
                     onDismiss = { routeName = MarcusRoute.CHAT.name },

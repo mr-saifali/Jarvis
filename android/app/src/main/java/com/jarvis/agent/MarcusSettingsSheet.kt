@@ -76,7 +76,7 @@ fun MarcusSettingsSheet(
     overlayRunning: Boolean,
     operatorProfile: OperatorProfile,
     busy: Boolean,
-    statusMessage: String,
+    status: SettingsStatus,
     themeMode: MarcusThemeMode,
     onThemeModeChange: (MarcusThemeMode) -> Unit,
     onDismiss: () -> Unit,
@@ -88,7 +88,7 @@ fun MarcusSettingsSheet(
     onLocalFirstChange: (Boolean) -> Unit,
     onToggleOverlay: () -> Unit,
     onRequestPermissions: (Array<String>) -> Unit,
-    onStatus: (String) -> Unit,
+    onStatus: (String, Boolean) -> Unit,
     onStopVoice: () -> Unit,
     onNewChat: () -> Unit
 ) {
@@ -275,15 +275,12 @@ fun MarcusSettingsSheet(
         }
         HorizontalDivider(color = palette.outline)
 
-        if (statusMessage.isNotBlank()) {
-            val lowered = statusMessage.lowercase()
-            val isError = listOf("not confirmed", "could not", "failed", "not granted", "unavailable", "missing", "disabled")
-                .any { lowered.contains(it) }
+        if (status.message.isNotBlank()) {
             Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 StatusBanner(
-                    text = statusMessage,
-                    isError = isError,
-                    onDismiss = { onStatus("") }
+                    text = status.message,
+                    isError = status.isError,
+                    onDismiss = { onStatus("", false) }
                 )
             }
         }
@@ -308,7 +305,6 @@ fun MarcusSettingsSheet(
                 )
                 MarcusSettingsPage.AUTOMATION -> AutomationPage(
                     config = config,
-                    operatorProfile = operatorProfile,
                     enabled = !busy,
                     onOpenConnections = { open(MarcusSettingsPage.CONNECTIONS) }
                 )

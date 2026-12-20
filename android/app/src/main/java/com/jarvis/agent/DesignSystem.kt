@@ -2,6 +2,7 @@ package com.jarvis.agent
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -30,11 +30,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,45 +43,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
  * Marcus Design System v3 — clean AI-chat components.
  *
- * New code should use MarcusCard / MarcusPrimaryButton / MarcusSecondaryButton /
- * MarcusIconButton / MarcusInput / StatusBanner / SectionHeader. The Hud*
- * names are kept only as compatibility shims for screens that have not been
- * migrated yet (assistant setup, quick panel, settings pages).
+ * Screens use MarcusCard / MarcusPrimaryButton / MarcusSecondaryButton /
+ * MarcusIconButton / StatusBanner / DeviceAccessRow. Every colour comes from
+ * MarcusColors.current so light and dark mode stay consistent.
  */
-
-/**
- * Legacy palette constants kept for not-yet-migrated surfaces.
- * New code must use MarcusColors.current instead of these fixed colours.
- */
-@Deprecated("Use MarcusColors.current — fixed colours cannot adapt to light mode.")
-object HudColors {
-    val Carbon = Color(0xFF09090B)
-    val Graphite = Color(0xFF101115)
-    val Recessed = Color(0xFF0B0C0F)
-    val Champagne = Color(0xFFC9A86A)
-    val ChampagneDim = Color(0xFF8A7147)
-    val SoftBrass = Color(0xFFE5D3B3)
-    val Ivory = Color(0xFFF3EFE6)
-    val Ash = Color(0xFF948F86)
-    val Muted = Color(0xFF5C5852)
-    val Sage = Color(0xFF5B9A7E)
-    val Amber = Color(0xFFD4884A)
-    val Oxide = Color(0xFFB85448)
-    val Hairline = Color(0xFF29262A)
-    val BrassHighlight = Color(0xFFE5D3B3)
-}
 
 object MarcusFonts {
     val Editorial = FontFamily(Font(R.font.instrument_serif, FontWeight.Normal))
@@ -191,26 +166,6 @@ fun MarcusCard(
     )
 }
 
-/** Compatibility shim for the old card name. */
-@Composable
-fun HudGlassCard(
-    modifier: Modifier = Modifier,
-    accent: Color? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val palette = MarcusColors.current
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(palette.surface)
-            .border(1.dp, accent ?: palette.outline, RoundedCornerShape(20.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        content = content
-    )
-}
-
 /** Filled primary button (black in light mode, white in dark mode). */
 @Composable
 fun MarcusPrimaryButton(
@@ -285,25 +240,6 @@ fun MarcusButton(
     }
 }
 
-@Composable
-fun HudButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    primary: Boolean = false,
-    gold: Boolean = false,
-    enabled: Boolean = true
-) {
-    MarcusButton(
-        text = text,
-        onClick = onClick,
-        modifier = modifier,
-        primary = primary,
-        gold = gold,
-        enabled = enabled
-    )
-}
-
 /**
  * Circular icon button with an accessible label. When [selected] is true the
  * button fills with the primary colour (used for the Terminal mode toggle).
@@ -335,50 +271,6 @@ fun MarcusIconButton(
             modifier = Modifier.size(22.dp)
         )
     }
-}
-
-/** Standard rounded text input used across settings forms. */
-@Composable
-fun MarcusInput(
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    placeholder: String? = null,
-    label: String? = null,
-    enabled: Boolean = true,
-    singleLine: Boolean = false,
-    minLines: Int = 1,
-    maxLines: Int = 5,
-    leadingIcon: (@Composable () -> Unit)? = null,
-    trailingIcon: (@Composable () -> Unit)? = null,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        enabled = enabled,
-        placeholder = if (placeholder != null) {
-            { Text(placeholder) }
-        } else {
-            null
-        },
-        label = if (label != null) {
-            { Text(label) }
-        } else {
-            null
-        },
-        leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon,
-        singleLine = singleLine,
-        minLines = minLines,
-        maxLines = if (singleLine) 1 else maxLines,
-        shape = RoundedCornerShape(14.dp),
-        colors = MarcusFieldColors(),
-        visualTransformation = visualTransformation,
-        keyboardOptions = keyboardOptions
-    )
 }
 
 /** Inline notice with an icon and optional dismiss action. Errors tint red. */
@@ -439,38 +331,7 @@ fun StatusDot(color: Color, modifier: Modifier = Modifier) {
     )
 }
 
-/** Plain-language section heading for settings screens. */
-@Composable
-fun SectionHeader(
-    title: String,
-    detail: String? = null,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            title,
-            color = MarcusColors.current.text,
-            fontSize = 16.sp,
-            lineHeight = 21.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        if (detail != null) {
-            Text(
-                detail,
-                color = MarcusColors.current.secondaryText,
-                fontSize = 13.sp,
-                lineHeight = 19.sp
-            )
-        }
-    }
-}
-
-@Composable
-fun LedgerSectionLabel(title: String, detail: String? = null) {
-    SectionHeader(title = title, detail = detail)
-}
-
-/** Quiet circular Marcus avatar. Tapping it opens voice/settings when wired. */
+/** Marcus avatar: the user-confirmed brand mark (same logo as the launcher). Tapping it opens voice/settings when wired. */
 @Composable
 fun MarcusMonogram(size: Int = 38, onTap: (() -> Unit)? = null) {
     val palette = MarcusColors.current
@@ -478,17 +339,15 @@ fun MarcusMonogram(size: Int = 38, onTap: (() -> Unit)? = null) {
         modifier = Modifier
             .size(size.dp)
             .clip(CircleShape)
-            .background(palette.accent)
+            .background(palette.surfaceVariant)
             .then(if (onTap != null) Modifier.tactileClickable(onClick = onTap) else Modifier)
             .semantics { contentDescription = if (onTap != null) "Speak to Marcus" else "Marcus" },
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            "M",
-            color = palette.onAccent,
-            fontFamily = MarcusFonts.Sans,
-            fontWeight = FontWeight.Bold,
-            fontSize = (size * 0.48f).sp
+        Image(
+            painter = painterResource(id = R.drawable.marcus_logo),
+            contentDescription = null,
+            modifier = Modifier.size(size.dp).clip(CircleShape)
         )
     }
 }
@@ -540,29 +399,6 @@ fun DeviceAccessRow(label: String, granted: Boolean, onGrant: () -> Unit) {
             )
         }
         HorizontalDivider(color = palette.outline)
-    }
-}
-
-@Composable
-fun HudPermRow(label: String, granted: Boolean, onGrant: () -> Unit) {
-    DeviceAccessRow(label = label, granted = granted, onGrant = onGrant)
-}
-
-@Composable
-fun MarcusGhostButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
-) {
-    val palette = MarcusColors.current
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-    ) {
-        Text(text, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
