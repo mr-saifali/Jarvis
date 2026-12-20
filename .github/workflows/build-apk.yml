@@ -50,7 +50,7 @@ jobs:
           ./gradlew testDebugUnitTest assembleDebug --no-daemon 2>&1 | tee /tmp/gradle-out.log
           EXIT=${PIPESTATUS[0]}
           if [ "$EXIT" -ne 0 ]; then
-            grep -E "^e: |error:|FAILURE: |What went wrong|Execution failed|Unresolved reference|Cannot access|Too many arguments|No value passed|cannot find|not found|expected" /tmp/gradle-out.log | head -80 | while IFS= read -r line; do
+            grep -E "^e: |error:|FAILURE: |What went wrong|Execution failed|Unresolved reference|Cannot access|Too many arguments|No value passed|cannot find|not found|expected|FAILED|not mocked|AssertionError|ComparisonFailure" /tmp/gradle-out.log | head -80 | while IFS= read -r line; do
               echo "::error::${line}"
             done
           fi

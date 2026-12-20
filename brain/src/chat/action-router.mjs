@@ -10,6 +10,7 @@
 
 import { dispatchCommand, resolveTargetDevice } from "../engine.mjs";
 import { llmConfig, llmJSON } from "../llm/index.mjs";
+import { logModelError } from "../llm/tracing.mjs";
 import { chat } from "./session.mjs";
 import { handleDirectMarcusRequest, stripWakeWord, resolveOperatorProfile } from "../marcus-request.mjs";
 import { createDeviceAutomation } from "../device-automation.mjs";
@@ -113,7 +114,7 @@ export function detectIntent(message) {
 /**
  * LLM se intent decide karwao (for unknown cases)
  */
-export async function llmDetectIntent(message) {
+export async function llmDetectIntent(message, { store = null, sessionId = null } = {}) {
   const config = llmConfig();
   if (!config.enabled) return detectIntent(message);
 
@@ -121,6 +122,8 @@ export async function llmDetectIntent(message) {
     const result = await llmJSON({
       task: "classify",
       route: "chat",
+      store,
+      sessionId,
       messages: [{
         role: "user",
         content: `Classify this message as ACTION (user wants to DO something on phone) or QUESTION (user wants information).
@@ -147,6 +150,7 @@ Examples:
       confidence: 0.85
     };
   } catch (err) {
+    await logModelError(store, "Intent classification unavailable", err);
     return detectIntent(message);
   }
 }
@@ -216,7 +220,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
 
   // If unknown, use LLM to decide
   if (intent.type === "unknown") {
-    intent = await llmDetectIntent(text);
+    intent = await llmDetectIntent(text, { store, sessionId });
   }
 
   // Step 2+3: Execute action AND generate reply in parallel (for mixed intent)
@@ -224,6 +228,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
   let actionSummary = "";
   let reply = "";
   let modelUsed = false;
+  let modelError = null;
 
   const needsAction = intent.type === "action" || intent.type === "mixed";
   const needsReply = intent.type === "question" || intent.type === "mixed" || intent.type === "unknown";
@@ -259,6 +264,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
         reply = chatResult.reply;
         sessionId = chatResult.sessionId;
         modelUsed = chatResult.modelUsed === true;
+        modelError = chatResult.modelError || null;
       }).catch(() => {
         reply = "Sorry, I couldn't process that.";
       })
@@ -315,6 +321,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
     sessionId,
     executed: commandStatus === "completed",
     dispatchStatus: commandStatus || (actionResult?.kind || null),
-    modelUsed
+    modelUsed,
+    ...(modelError ? { modelError } : {})
   };
 }

@@ -90,6 +90,8 @@ To revoke cloud access, remove or replace the phone's `JARVIS_DEVICE_TOKENS` map
 
 ### Option B: Automatic Cloud Build via GitHub Actions
 1. After tests pass on `main`, the configured release job builds and verifies the signed APK.
+
+For Vercel Brain builds, `brain/package.json` bounds Node to `^22.19.0` so Vercel selects its latest supported 22.x release rather than an open-ended future major. `brain/vercel.json` also unsets Vercel-injected `npm_config_cache_dir` and `NPM_CONFIG_CACHE_DIR` for the install command, avoiding npm 11's unsupported `cache-dir` warning without changing the app's runtime configuration.
 2. Download the compiled `jarvis-agent-apk` artifact and sideload `app-release.apk` on your phone.
 
 ### Permissions to Enable on Phone

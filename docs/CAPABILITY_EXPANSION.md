@@ -32,7 +32,7 @@ See [`COST_ANALYSIS.md`](COST_ANALYSIS.md) before selecting any host.
 
 | Area | Verified in this checkpoint | Limit / consequence |
 |---|---|---|
-| Brain dependencies | Node `>=22.19.0`; no npm runtime/dev dependencies in the manifest; lockfile contains only the root package. | Existing local `node_modules` contains extraneous E2B-era packages; clean-install reproducibility is unresolved. |
+| Brain dependencies | Node `^22.19.0` (minimum 22.19.0, bounded to the 22.x major); no npm runtime/dev dependencies in the manifest; lockfile contains only the root package. | Existing local `node_modules` contains extraneous E2B-era packages; clean-install reproducibility is unresolved. |
 | Sandbox providers | Shared conflict-aware Docker/Daytona selection, one-shot/persistent contracts, restrictive Docker options, owner validation, abort/final-frame regressions, and fake-provider tests exist. | No real Docker/Daytona daemon, isolation, egress, persistence, reconnect, or cleanup proof. Daytona public core is archived/current core private. |
 | Code intelligence | Real local ripgrep 13.0.0 literal search, authenticated owner/root allowlists, `READ_CODE`, path/symlink/exclusion/output/time bounds, heuristic outlines, and static import specifiers are implemented. | Not Tree-sitter/LSP/Semgrep semantic analysis, diagnostics, or a production coding-quality benchmark. |
 | Supabase project | Existing schema/memory foundations and prior read-only audit remain relevant. | No new migration/write or current health check occurred. Realtime was previously unhealthy; durable terminal state and pgvector recall/latency are unverified. |

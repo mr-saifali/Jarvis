@@ -6,6 +6,7 @@ import { makeId } from "../store.mjs";
 import { buildContext, remember } from "../memory/index.mjs";
 import { hasMemoryPrefix } from "../memory/extract.mjs";
 import { llmComplete, llmConfig, ModelUnavailable } from "../llm/index.mjs";
+import { logModelError, safeErrorDetail } from "../llm/tracing.mjs";
 import { resolveOperatorProfile } from "../persona/marcus-persona.mjs";
 
 const PERSONA = `You are MARCUS, a personal agent on the user's Android phone.
@@ -92,8 +93,9 @@ export async function chat(store, { sessionId = null, message, device = null, op
     return { reply: out.content, sessionId: session.id, modelUsed: true };
   } catch (err) {
     if (!(err instanceof ModelUnavailable)) throw err;
+    await logModelError(store, "Chat model unavailable", err);
     const reply = `Model abhi unreachable hai, ${profile.name}. Deterministic commands aur local MARCUS controls abhi bhi chalte hain.`;
     await append(store, session, text, reply, device?.id || null);
-    return { reply, sessionId: session.id, modelUsed: false };
+    return { reply, sessionId: session.id, modelUsed: false, modelError: safeErrorDetail(err) };
   }
 }

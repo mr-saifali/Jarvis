@@ -2,6 +2,7 @@
   "version": 2,
   "framework": null,
   "buildCommand": "",
+  "installCommand": "env -u npm_config_cache_dir -u NPM_CONFIG_CACHE_DIR npm install",
   "outputDirectory": "public",
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.mjs" }
