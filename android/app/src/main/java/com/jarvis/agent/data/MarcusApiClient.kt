@@ -166,21 +166,40 @@ class MarcusApiClient(private val config: MarcusConfig) {
         requestWithoutBody("GET", "/api/briefing")
     }
 
-    suspend fun runSandboxTerminal(command: String, timeoutMs: Int = 20_000): JSONObject =
+    suspend fun runSandboxTerminal(
+        command: String,
+        timeoutMs: Int = 20_000,
+        pipPackages: List<String> = emptyList(),
+        npmPackages: List<String> = emptyList()
+    ): JSONObject =
         withContext(Dispatchers.IO) {
             val clean = command.trim()
             require(clean.isNotEmpty() && clean.length <= 20_000) {
                 "Enter a terminal command between 1 and 20000 characters."
             }
-            require(timeoutMs in 1_000..30_000) { "Terminal timeout must be between 1 and 30 seconds." }
+            val hasInstall = pipPackages.isNotEmpty() || npmPackages.isNotEmpty()
+            val maxTimeoutMs = if (hasInstall) 120_000 else 30_000
+            require(timeoutMs in 1_000..maxTimeoutMs) {
+                "Terminal timeout must be between 1 and ${if (hasInstall) 120 else 30} seconds."
+            }
+            require(pipPackages.size <= 10 && npmPackages.size <= 10) {
+                "At most 10 pip and 10 npm packages per sandbox run."
+            }
+            val body = JSONObject()
+                .put("command", clean)
+                .put("timeoutMs", timeoutMs)
+                .put("confirm", "RUN_SANDBOX")
+                .put("deviceId", config.deviceId)
+            if (pipPackages.isNotEmpty()) {
+                body.put("pipPackages", JSONArray(pipPackages))
+            }
+            if (npmPackages.isNotEmpty()) {
+                body.put("npmPackages", JSONArray(npmPackages))
+            }
             postJson(
                 "/api/sandbox/terminal",
-                JSONObject()
-                    .put("command", clean)
-                    .put("timeoutMs", timeoutMs)
-                    .put("confirm", "RUN_SANDBOX")
-                    .put("deviceId", config.deviceId),
-                readTimeoutMs = 60_000
+                body,
+                readTimeoutMs = if (hasInstall) 150_000 else 60_000
             )
         }
 

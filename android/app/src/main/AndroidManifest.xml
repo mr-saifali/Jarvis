@@ -99,7 +99,7 @@
             </intent-filter>
         </activity-alias>
         <service android:name=".quick.CommandTile" android:exported="true"
-            android:label="Ask Marcus" android:icon="@drawable/ic_ask_marcus"
+            android:label="Ask Marcus" android:icon="@drawable/marcus_logo"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>

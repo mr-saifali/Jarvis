@@ -34,6 +34,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -353,6 +354,13 @@ class FloatingChatHeadService : Service() {
             setPadding(dp(10), 0, 0, 0)
             visibility = View.GONE
         }
+        val islandLogo = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+            setImageResource(R.drawable.marcus_logo)
+            contentDescription = "Marcus"
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        compactRow.addView(islandLogo)
         compactRow.addView(waveform)
         compactRow.addView(
             statusText,
@@ -1276,6 +1284,8 @@ class FloatingChatHeadService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_ask_marcus)
+            .setLargeIcon(com.jarvis.agent.notification.MarcusNotifications.appIconBitmap(this))
+            .setColor(com.jarvis.agent.notification.MarcusNotifications.ACCENT)
             .setContentTitle("Marcus Dynamic Island")
             .setContentText("Tap the top capsule to talk. Say Hey Marcus when wake listening is on.")
             .setStyle(

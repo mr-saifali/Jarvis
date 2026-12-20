@@ -12,6 +12,24 @@ const num = (v, min, max, fallback) => {
   return Math.max(min, Math.min(max, n));
 };
 
+import { PIP_PACKAGE_RE, NPM_PACKAGE_RE } from "../sandbox/terminal.mjs";
+
+const parsePackages = (value, pattern, label) => {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw bad(`${label}Packages must be an array of package names.`);
+  const out = [];
+  for (const raw of value) {
+    const name = String(raw ?? "").trim();
+    if (!name) continue;
+    if (name.length > 120 || !pattern.test(name)) {
+      throw bad(`Invalid ${label} package: ${name.slice(0, 60)}. Use a plain registry package name like "requests" or "lodash" (no URLs).`);
+    }
+    if (!out.includes(name)) out.push(name);
+  }
+  if (out.length > 10) throw bad(`At most 10 ${label} packages per sandbox run.`);
+  return out;
+};
+
 function base(type, label, fields = {}, requiresUnlock = false) {
   return { type, label, requiresUnlock, ...fields };
 }
@@ -312,12 +330,14 @@ const DEFINITIONS = {
     }
   },
   run_sandbox_command: {
-    description: "Run a Linux shell command or a short program inside an isolated ephemeral sandbox (a fresh machine per run, files never persist between runs, no network access, maximum 30 seconds). Use this when the user asks you to run code, execute a command or script, test a snippet, or check a result by actually running it. Requires approval before it runs.",
+    description: "Run bash commands or a short program inside an isolated ephemeral sandbox — like a fresh Linux machine for this one run: multi-line shell scripts (cd, &&, heredocs, pipes) work, but files and installed packages never persist to the next run, so install dependencies and run your code in the SAME call. Optionally request pipPackages/npmPackages (plain registry names only, max 10 each): they are installed first and network is enabled only for that install step (it stays off otherwise); install runs may use up to 120 seconds, plain runs 30 seconds. Use this when the user asks you to run code, execute a command or script, install a package and use it, test a snippet, or check a result by actually running it. Requires approval before it runs.",
     parameters: {
       type: "object",
       properties: {
-        command: { type: "string", description: "The exact shell command or program to execute." },
-        timeoutMs: { type: "integer", minimum: 1000, maximum: 30000, description: "Optional time limit in milliseconds (default 20000)." }
+        command: { type: "string", description: "The exact bash command/script to execute after any installs." },
+        pipPackages: { type: "array", items: { type: "string" }, maxItems: 10, description: "Optional pip package names (e.g. requests, pandas>=2) installed into this run only." },
+        npmPackages: { type: "array", items: { type: "string" }, maxItems: 10, description: "Optional npm package names (e.g. lodash, @scope/pkg@1.2.3) installed into this run only." },
+        timeoutMs: { type: "integer", minimum: 1000, maximum: 120000, description: "Optional time limit in milliseconds (default 20000; up to 120000 when installing packages)." }
       },
       required: ["command"]
     },
@@ -329,8 +349,18 @@ const DEFINITIONS = {
       if (!command) throw bad("run_sandbox_command needs a command.");
       if (command.length > 20000) throw bad("Sandbox command is too long (maximum 20000 characters).");
       if (command.includes("\u0000")) throw bad("Sandbox command contains a NUL character.");
-      const timeoutMs = num(a.timeoutMs, 1000, 30000, 20000);
-      return base("run_sandbox_command", `Run in sandbox: ${command.slice(0, 60)}`, { command, timeoutMs });
+      const pipPackages = parsePackages(a.pipPackages, PIP_PACKAGE_RE, "pip");
+      const npmPackages = parsePackages(a.npmPackages, NPM_PACKAGE_RE, "npm");
+      const hasInstall = pipPackages.length > 0 || npmPackages.length > 0;
+      const timeoutMs = num(a.timeoutMs, 1000, hasInstall ? 120000 : 30000, hasInstall ? 90000 : 20000);
+      const installNote = [
+        ...pipPackages.map((name) => `pip:${name}`),
+        ...npmPackages.map((name) => `npm:${name}`)
+      ].join(" ");
+      const params = { command, timeoutMs };
+      if (pipPackages.length) params.pipPackages = pipPackages;
+      if (npmPackages.length) params.npmPackages = npmPackages;
+      return base("run_sandbox_command", `Run in sandbox${installNote ? ` (install ${installNote})` : ""}: ${command.slice(0, 60)}`, params);
     }
   },
   reply_notification: {
