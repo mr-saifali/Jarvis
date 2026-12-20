@@ -257,7 +257,7 @@ object DynamicIslandPositionManager {
         collect(context, config.dynamicIslandOffsetDp)
 
     const val PILL_HEIGHT_DP = 30f
-    const val PILL_MIN_WIDTH_DP = 48f
+    const val PILL_MIN_WIDTH_DP = 64f
 
     /** Permitted calibration range, enforced here and in settings. */
     const val MIN_CALIBRATION_DP = -24
