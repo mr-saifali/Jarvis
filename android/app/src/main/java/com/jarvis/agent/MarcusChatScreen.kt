@@ -160,28 +160,29 @@ fun MarcusChatScreen(
                 }
             }
 
-            AnimatedVisibility(
-                visible = showScrollButton && messages.isNotEmpty(),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = palette.surface,
-                    shadowElevation = 4.dp,
-                    border = BorderStroke(1.dp, palette.outline)
+            if (showScrollButton && messages.isNotEmpty()) {
+                Box(
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
                 ) {
-                    IconButton(
-                        onClick = {
-                            scope.launch { listState.animateScrollToItem(messages.lastIndex) }
-                        },
-                        modifier = Modifier.size(40.dp)
+                    Surface(
+                        shape = CircleShape,
+                        color = palette.surface,
+                        shadowElevation = 4.dp,
+                        border = BorderStroke(1.dp, palette.outline)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.KeyboardArrowDown,
-                            contentDescription = "Scroll to latest message",
-                            tint = palette.text,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        IconButton(
+                            onClick = {
+                                scope.launch { listState.animateScrollToItem(messages.lastIndex) }
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                contentDescription = "Scroll to latest message",
+                                tint = palette.text,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }

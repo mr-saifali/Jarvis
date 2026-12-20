@@ -49,6 +49,11 @@ object ExecutionStore {
         return id
     }
 
+    /** Starts a fresh conversation (chat “New chat” action). Session-only, like the entries themselves. */
+    fun clear() {
+        synchronized(this) { _entries.update { emptyList() } }
+    }
+
     fun event(id: String, title: String, detail: String, tone: CommandState? = null) {
         append(id, ExecutionEvent(title, detail, System.currentTimeMillis(), tone))
     }

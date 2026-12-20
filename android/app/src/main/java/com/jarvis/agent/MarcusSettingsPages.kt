@@ -137,21 +137,27 @@ private fun parseActivity(response: JSONObject): List<AgentActivityItem> {
 
 @Composable
 internal fun AgentPageTitle(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, color = MarcusColors.current.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text(subtitle, color = MarcusColors.current.secondaryText, fontSize = 13.sp, lineHeight = 19.sp)
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(
+            title,
+            color = MarcusColors.current.text,
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            subtitle,
+            color = MarcusColors.current.secondaryText,
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
     }
 }
 
 @Composable
 private fun AgentStatus(text: String, error: Boolean = false) {
     if (text.isBlank()) return
-    Text(
-        text,
-        color = if (error) MarcusColors.current.error else MarcusColors.current.secondaryText,
-        fontSize = 12.sp,
-        lineHeight = 18.sp
-    )
+    StatusBanner(text = text, isError = error)
 }
 
 @Composable
@@ -1061,9 +1067,12 @@ internal fun ConnectionsPage(
 @Composable
 private fun PreferenceRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
-            Text(detail, color = MarcusColors.current.secondaryText, fontSize = 11.sp)
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(title, color = MarcusColors.current.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(detail, color = MarcusColors.current.secondaryText, fontSize = 12.sp, lineHeight = 17.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }
