@@ -270,8 +270,8 @@ internal class DynamicIslandPositionManager(context: Context) {
             val windowManager = appContext.getSystemService(WindowManager::class.java)
             val metrics = windowManager.maximumWindowMetrics
             return DisplayGeometry(
-                width = metrics.windowBounds.width(),
-                height = metrics.windowBounds.height(),
+                width = metrics.bounds.width(),
+                height = metrics.bounds.height(),
                 density = metrics.density
             )
         }

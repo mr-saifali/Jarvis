@@ -1,8 +1,10 @@
 # Dynamic Island positioning audit
 
-Audit date: 2026-12-20  
-Branch base: `6ab9780c9270ffa782a6334c728036bb8d16ed2f`  
-Inspected revisions: `6ab9780`, `f8f7ffe`, and current `562f715`
+Audit date: 2026-12-18
+
+Branch base: `6ab9780c9270ffa782a6334c728036bb8d16ed2f`
+
+Inspected revisions: `6ab9780`, `f8f7ffe`, `562f715`, and the unmerged positioning work beginning at `adb7318`.
 
 ## 1. Exact cause of the original low / incorrect position
 
@@ -28,9 +30,10 @@ The current `562f715` single-window rewrite removed the negative-drag behaviour,
 ## 2. Window and platform findings
 
 - Window type: `TYPE_APPLICATION_OVERLAY` on Android 8+, with `TYPE_PHONE` fallback for the app's minSdk 24.
-- Current flags: `FLAG_NOT_FOCUSABLE` while collapsed, `FLAG_NOT_TOUCH_MODAL`, and `FLAG_LAYOUT_NO_LIMITS`.
-- Current gravity: `TOP|START` with absolute manual X/Y.
-- Current cutout mode: `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES` on API 28+.
+- Flags at inspected revision `562f715`: `FLAG_NOT_FOCUSABLE` while collapsed, `FLAG_NOT_TOUCH_MODAL`, and `FLAG_LAYOUT_NO_LIMITS`.
+- Gravity at `562f715`: `TOP|START` with absolute manual X/Y.
+- Cutout mode at `562f715`: `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES` on API 28+.
+- New integration at `adb7318`: `TOP|CENTER_HORIZONTAL`, no `FLAG_LAYOUT_NO_LIMITS`, `DEFAULT` cutout mode for fallback, and best-effort-only in-screen/cutout layout modes. This revision's first CI run failed compilation; fixes are not yet CI-verified.
 - App configuration: minSdk 24, targetSdk 34, compileSdk 35. `MainActivity` calls `enableEdgeToEdge`; that activity configuration does not change the overlay window's system-window layer.
 - Android documentation states that `TYPE_APPLICATION_OVERLAY` is above activity windows but **below critical system windows such as the status bar and IME**. The system may also move or resize overlay windows.
 - `FLAG_LAYOUT_IN_SCREEN`, cutout modes, and `FLAG_LAYOUT_NO_LIMITS` can change layout bounds; none promotes the app above the status bar. `FLAG_LAYOUT_NO_LIMITS` also permits unsafe off-screen placement and will not be used by the new manager.

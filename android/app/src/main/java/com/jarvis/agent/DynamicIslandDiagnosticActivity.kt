@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,8 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-
 import androidx.core.view.doOnLayout
 import com.jarvis.agent.service.DynamicIslandDiagnosticsStore
 import com.jarvis.agent.service.DynamicIslandMode
@@ -95,7 +94,7 @@ internal fun DynamicIslandDiagnosticScreen(onClose: () -> Unit) {
             localError = ""
             localPosition = try {
                 manager.capture(
-                    windowInsets = ViewCompat.getRootWindowInsets(view)?.let { WindowInsetsCompat.toWindowInsetsCompat(it) },
+                    windowInsets = ViewCompat.getRootWindowInsets(view),
                     desiredWidth = (120 * density).roundToInt(),
                     desiredHeight = (40 * density).roundToInt(),
                     mode = mode,
@@ -287,7 +286,7 @@ internal fun DynamicIslandDiagnosticScreen(onClose: () -> Unit) {
 @Composable
 private fun SectionCard(
     title: String,
-    content: @Composable Column.() -> Unit
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
