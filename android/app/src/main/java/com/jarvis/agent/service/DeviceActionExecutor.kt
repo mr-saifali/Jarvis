@@ -243,9 +243,18 @@ class DeviceActionExecutor(private val context: Context) {
             action.put("detail", "Sandbox command is missing or too long (max 20000 characters); nothing was run.")
             return false
         }
-        val timeoutMs = action.optInt("timeoutMs", 20_000).coerceIn(1_000, 30_000)
+        fun packages(key: String): List<String> {
+            val arr = action.optJSONArray(key) ?: return emptyList()
+            return List(arr.length()) { i -> arr.optString(i).trim() }
+                .filter { it.isNotEmpty() }
+                .take(10)
+        }
+        val pipPackages = packages("pipPackages")
+        val npmPackages = packages("npmPackages")
+        val hasInstall = pipPackages.isNotEmpty() || npmPackages.isNotEmpty()
+        val timeoutMs = action.optInt("timeoutMs", 20_000).coerceIn(1_000, if (hasInstall) 120_000 else 30_000)
         val receipt = try {
-            MarcusApiClient(MarcusConfig(context)).runSandboxTerminal(command, timeoutMs)
+            MarcusApiClient(MarcusConfig(context)).runSandboxTerminal(command, timeoutMs, pipPackages, npmPackages)
         } catch (e: Exception) {
             MarcusLogStore.append("Sandbox tool run could not be confirmed: ${e.message}")
             action.put(
@@ -263,6 +272,20 @@ class DeviceActionExecutor(private val context: Context) {
             append("Sandbox exit code ")
             append(if (exitCode == Int.MIN_VALUE) "not reported" else exitCode.toString())
             append(" · cleanup: ").append(cleanup).append(".")
+            val installed = buildList {
+                receipt.optJSONArray("pipPackages")?.let { arr ->
+                    for (i in 0 until arr.length()) add("pip " + arr.optString(i))
+                }
+                receipt.optJSONArray("npmPackages")?.let { arr ->
+                    for (i in 0 until arr.length()) add("npm " + arr.optString(i))
+                }
+            }
+            if (installed.isNotEmpty()) {
+                append("\nInstalled for this run: ").append(installed.joinToString(", "))
+                append(" (network was on for installs only; packages do not persist to the next run).")
+            } else if (receipt.optString("network") == "install_enabled") {
+                append("\nNetwork was enabled for package installs in this run.")
+            }
             val stdout = receipt.optString("stdout", "").trim()
             if (stdout.isNotBlank()) append("\n").append(stdout.take(2_000))
             val stderr = receipt.optString("stderr", "").trim()
@@ -521,12 +544,13 @@ class DeviceActionExecutor(private val context: Context) {
                 NotificationChannel(ALERT_CHANNEL, "Marcus Alerts", NotificationManager.IMPORTANCE_HIGH)
             )
         }
-        val notif = NotificationCompat.Builder(context, ALERT_CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setAutoCancel(true)
-            .build()
+        val notif = com.jarvis.agent.notification.MarcusNotifications.richBuilder(
+            context, ALERT_CHANNEL,
+            header = "Marcus",
+            title = title.ifBlank { "Marcus" },
+            body = message,
+            contentIntent = com.jarvis.agent.notification.MarcusNotifications.openAppIntent(context)
+        ).setAutoCancel(true).build()
         nm.notify(System.currentTimeMillis().toInt(), notif)
         return true
     }

@@ -85,7 +85,7 @@ test("terminal input requires explicit confirmation and enforces size/time bound
   assert.throws(() => validateTerminalRequest({ ...request(), timeoutMs: 999 }), /1000 to 30000/);
   assert.throws(() => validateTerminalRequest({ ...request(), timeoutMs: 30_001 }), /1000 to 30000/);
   assert.throws(() => validateTerminalRequest({ ...request(), timeoutMs: 1.5 }), /integer/);
-  assert.deepEqual(validateTerminalRequest(request()), { command: "pwd && ls -la", timeoutMs: 5_000 });
+  assert.deepEqual(validateTerminalRequest(request()), { command: "pwd && ls -la", timeoutMs: 5_000, pipPackages: [], npmPackages: [] });
 });
 
 test("successful run uses a fresh runtime, clean guest env, bounded command and confirmed cleanup", async () => {
@@ -350,4 +350,93 @@ test("Docker wait completion drains a delayed final frame before demux end", asy
   assert.equal(receipt.stdout, "final-frame\n");
   assert.equal(receipt.cleanup, "destroyed");
   assert.equal(deleted, true);
+});
+
+
+test("package install requests validate registry-only specs and widen the timeout cap", () => {
+  const withPip = validateTerminalRequest({ ...request("python3 -c 'import requests; print(requests.get)'"), pipPackages: ["requests", "pandas>=2.0"], timeoutMs: 90_000 });
+  assert.deepEqual(withPip.pipPackages, ["requests", "pandas>=2.0"]);
+  assert.deepEqual(withPip.npmPackages, []);
+  assert.equal(withPip.timeoutMs, 90_000);
+
+  const withNpm = validateTerminalRequest({ ...request(), npmPackages: ["lodash", "@scope/pkg@1.2.3"] });
+  assert.deepEqual(withNpm.npmPackages, ["lodash", "@scope/pkg@1.2.3"]);
+
+  // Injection / URL specs are rejected, never shell-quoted into execution.
+  assert.throws(() => validateTerminalRequest({ ...request(), pipPackages: ["requests; rm -rf /"] }), /Invalid pip package/);
+  assert.throws(() => validateTerminalRequest({ ...request(), pipPackages: ["https://evil.example/pkg.tar.gz"] }), /Invalid pip package/);
+  assert.throws(() => validateTerminalRequest({ ...request(), pipPackages: ["../traversal"] }), /Invalid pip package/);
+  assert.throws(() => validateTerminalRequest({ ...request(), npmPackages: ["lodash && id"] }), /Invalid npm package/);
+  assert.throws(() => validateTerminalRequest({ ...request(), pipPackages: "requests" }), /must be an array/);
+  assert.throws(() => validateTerminalRequest({ ...request(), pipPackages: Array.from({ length: 11 }, (_, i) => `pkg${i}`) }), /At most 10 pip packages/);
+
+  // Longer timeouts only when installing; plain runs stay capped at 30s.
+  assert.throws(() => validateTerminalRequest({ ...request(), timeoutMs: 60_000 }), /1000 to 30000/);
+  assert.throws(() => validateTerminalRequest({ ...request(), pipPackages: ["requests"], timeoutMs: 120_001 }), /1000 to 120000/);
+  assert.equal(validateTerminalRequest({ ...request(), pipPackages: ["requests"], timeoutMs: 120_000 }).timeoutMs, 120_000);
+});
+
+test("buildTerminalCommand installs into the run-local prefix before the user command", () => {
+  const plain = buildTerminalCommand("pwd");
+  assert.equal(plain.includes("pip install"), false);
+  assert.equal(plain.includes("npm install"), false);
+
+  const wrapped = buildTerminalCommand("python3 -c 'import requests; print(1)'", {
+    pipPackages: ["requests"],
+    npmPackages: ["lodash"]
+  });
+  assert.match(wrapped, /pip install --quiet --no-cache-dir --target \/tmp\/marcus-pylib/);
+  assert.match(wrapped, /requests/);
+  assert.match(wrapped, /PYTHONPATH="\/tmp\/marcus-pylib/);
+  assert.match(wrapped, /npm install --prefix \/tmp\/marcus-app --no-audit --no-fund/);
+  assert.match(wrapped, /lodash/);
+  assert.match(wrapped, /NODE_PATH="\/tmp\/marcus-app\/node_modules/);
+  assert.match(wrapped, /exit 86/);
+  assert.match(wrapped, /import requests/);
+  // Installs run before the user command inside the same inner script.
+  assert.ok(wrapped.indexOf("pip install") < wrapped.indexOf("import requests"));
+});
+
+test("install runs enable network for create and report it on the receipt; plain runs stay offline", async () => {
+  const install = await execute({}, { ...request("echo ok"), pipPackages: ["requests"], timeoutMs: 60_000 });
+  assert.equal(install.receipt.ok, true);
+  assert.equal(install.runtime.calls.create[0].network, "bridge");
+  assert.equal(install.receipt.network, "install_enabled");
+  assert.deepEqual(install.receipt.pipPackages, ["requests"]);
+  assert.deepEqual(install.receipt.npmPackages, []);
+
+  const plain = await execute({}, request("echo ok"));
+  assert.equal(plain.runtime.calls.create[0].network, "none");
+  assert.equal(plain.receipt.network, "none");
+  assert.deepEqual(plain.receipt.pipPackages, []);
+});
+
+test("provider status advertises package_install with install limits", () => {
+  const configured = sandboxProviderStatus(configuredEnv);
+  assert.ok(configured.capabilities.includes("package_install"));
+  assert.equal(configured.limits.maxInstallTimeoutMs, 120_000);
+  assert.equal(configured.limits.maxPipPackages, 10);
+  assert.equal(configured.limits.maxNpmPackages, 10);
+  assert.match(configured.network.installNetwork, /only for runs that request/);
+});
+
+test("run_sandbox_command tool carries validated install packages into the action", async () => {
+  const { validateToolCall } = await import("../src/agent/tools.mjs");
+  const action = validateToolCall("run_sandbox_command", {
+    command: "python3 -c 'import requests; print(requests.__version__)'",
+    pipPackages: ["requests"],
+    timeoutMs: 90_000
+  });
+  assert.equal(action.type, "run_sandbox_command");
+  assert.deepEqual(action.pipPackages, ["requests"]);
+  assert.equal(action.timeoutMs, 90_000);
+  assert.match(action.label, /install pip:requests/);
+
+  assert.throws(
+    () => validateToolCall("run_sandbox_command", { command: "id", pipPackages: ["x; rm -rf /"] }),
+    /Invalid pip package/
+  );
+  const plain = validateToolCall("run_sandbox_command", { command: "pwd" });
+  assert.equal(plain.pipPackages, undefined);
+  assert.equal(plain.timeoutMs, 20_000);
 });

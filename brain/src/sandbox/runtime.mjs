@@ -21,12 +21,12 @@ export class DockerEphemeralRuntime {
     this.adapter = new DockerTerminalAdapter({ env, engine });
   }
 
-  async create({ session, command }) {
+  async create({ session, command, network = "none" }) {
     const { image } = this.adapter.config();
     const created = await this.adapter.engine.json(
       "POST",
       `/containers/create?name=${encodeURIComponent(`marcus-run-${session.id}`)}`,
-      dockerContainerConfig(session, { image, command, purpose: EPHEMERAL_PURPOSE })
+      dockerContainerConfig(session, { image, command, purpose: EPHEMERAL_PURPOSE, networkMode: network })
     );
     const id = created.data?.Id;
     if (!validId(id)) throw new TerminalError("INVALID_PROVIDER_RECEIPT", "Docker returned an invalid container ID.", 502);
@@ -97,10 +97,12 @@ export class DaytonaEphemeralRuntime {
     this.adapter = new DaytonaTerminalAdapter({ env, loadSdk });
   }
 
-  async create({ session }) {
+  async create({ session, network = "none" }) {
     const { image } = this.adapter.config();
     const client = await this.adapter.sdk();
     const params = this.adapter.createParams(session, image, true);
+    // Network stays blocked unless this exact run installs packages.
+    params.networkBlockAll = network !== "bridge";
     params.labels = { ...params.labels, purpose: EPHEMERAL_PURPOSE };
     const sandbox = await client.create(params, { timeout: 60 });
     if (!validId(sandbox?.id) || !sandbox.process) {

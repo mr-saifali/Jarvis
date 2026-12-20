@@ -1276,6 +1276,8 @@ class FloatingChatHeadService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_ask_marcus)
+            .setLargeIcon(com.jarvis.agent.notification.MarcusNotifications.appIconBitmap(this))
+            .setColor(com.jarvis.agent.notification.MarcusNotifications.ACCENT)
             .setContentTitle("Marcus Dynamic Island")
             .setContentText("Tap the top capsule to talk. Say Hey Marcus when wake listening is on.")
             .setStyle(

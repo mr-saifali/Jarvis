@@ -42,7 +42,7 @@ export function dockerLabels(session, purpose = PURPOSE) {
   };
 }
 
-export function dockerContainerConfig(session, { image, command = null, purpose = PURPOSE } = {}) {
+export function dockerContainerConfig(session, { image, command = null, purpose = PURPOSE, networkMode = "none" } = {}) {
   const persistent = command === null;
   const env = { ...TERMINAL_GUEST_ENV, MARCUS_SANDBOX: persistent ? "persistent_session" : "ephemeral" };
   return {
@@ -61,7 +61,7 @@ export function dockerContainerConfig(session, { image, command = null, purpose 
     StdinOnce: false,
     Labels: dockerLabels(session, purpose),
     HostConfig: {
-      NetworkMode: "none",
+      NetworkMode: networkMode === "bridge" ? "bridge" : "none",
       ReadonlyRootfs: true,
       CapDrop: ["ALL"],
       SecurityOpt: ["no-new-privileges:true"],
