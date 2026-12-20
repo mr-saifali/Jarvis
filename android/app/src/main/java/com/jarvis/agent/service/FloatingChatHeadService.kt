@@ -106,7 +106,7 @@ private val LIGHT_OVERLAY = OverlayPalette(
     hairline = 0xFFD9DAD6.toInt()
 )
 
-/** User-initiated, cutout-aware Marcus pill and live task nudge. */
+/** User-initiated, cutout-aware circular Marcus nudge with voice and live task receipts. */
 class FloatingChatHeadService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var bubbleContainer: FrameLayout
@@ -128,6 +128,9 @@ class FloatingChatHeadService : Service() {
     private var speechRecognizer: SpeechRecognizer? = null
     private var overlayOpen = false
     private var dragging = false
+    private var bubbleMoved = false
+    private var cutoutCenterX: Int? = null
+    private var cutoutCenterY: Int? = null
     private var busy = false
     private var startX = 0f
     private var startY = 0f
@@ -286,59 +289,58 @@ class FloatingChatHeadService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun createBubble() {
-        val pillWidth = dp(132)
-        val pillHeight = dp(38)
+        val containerSize = dp(44)
+        val discSize = dp(32)
         bubbleContainer = FrameLayout(this).apply {
-            contentDescription = "Open Marcus controls"
-            background = drawable(colors.recessed, dp(22).toFloat(), colors.hairline)
-            elevation = dp(3).toFloat()
-            setPadding(dp(10), 0, dp(12), 0)
+            contentDescription = "Tap to expand Marcus and talk; drag to move"
+            isClickable = true
         }
-        val mark = TextView(this).apply {
+        val disc = FrameLayout(this).apply {
+            background = drawable(colors.recessed, discSize / 2f, colors.champagneDim)
+            elevation = dp(4).toFloat()
+        }
+        disc.addView(TextView(this).apply {
             text = "M"
             setTextColor(colors.softBrass)
-            textSize = 23f
+            textSize = 16f
             typeface = font(R.font.instrument_serif)
             gravity = Gravity.CENTER
+        }, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        statusDot = View(this).apply {
+            background = drawable(colors.sage, dp(5) / 2f)
         }
-        bubbleContainer.addView(mark, FrameLayout.LayoutParams(dp(30), ViewGroup.LayoutParams.MATCH_PARENT))
-        statusDot = View(this).apply { background = drawable(colors.sage, dp(4).toFloat()) }
-        bubbleContainer.addView(statusDot, FrameLayout.LayoutParams(dp(6), dp(6)).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            leftMargin = dp(34)
+        disc.addView(statusDot, FrameLayout.LayoutParams(dp(5), dp(5)).apply {
+            gravity = Gravity.END or Gravity.BOTTOM
+            rightMargin = dp(3)
+            bottomMargin = dp(3)
         })
-        val labels = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(46), 0, 0, 0)
-        }
-        labels.addView(TextView(this).apply {
-            text = "Marcus"
-            setTextColor(colors.ivory)
-            textSize = 13f
-            typeface = font(R.font.geist)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        bubbleContainer.addView(disc, FrameLayout.LayoutParams(discSize, discSize).apply {
+            gravity = Gravity.CENTER
+        })
+        // Kept for receipt state updates; the collapsed design exposes only the disc and dot.
         pillState = TextView(this).apply {
             text = "ON DEVICE"
-            setTextColor(colors.ash)
-            textSize = 7f
-            typeface = font(R.font.ibm_plex_mono)
-            letterSpacing = 0.08f
+            visibility = View.GONE
         }
-        labels.addView(pillState, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        bubbleContainer.addView(labels, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         bubbleParams = WindowManager.LayoutParams(
-            pillWidth,
-            pillHeight,
+            containerSize,
+            containerSize,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (displayWidth() - pillWidth) / 2
-            y = dp(4)
-            if (Build.VERSION.SDK_INT >= 28) {
+            x = (displayWidth() - containerSize) / 2
+            y = 0
+            if (Build.VERSION.SDK_INT >= 30) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= 28) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
@@ -357,6 +359,7 @@ class FloatingChatHeadService : Service() {
                     val dy = event.rawY - startY
                     if (Math.abs(dx) > dp(5) || Math.abs(dy) > dp(5)) dragging = true
                     if (dragging) {
+                        bubbleMoved = true
                         bubbleParams.x = initialX + dx.toInt()
                         bubbleParams.y = initialY + dy.toInt()
                         constrainBubble()
@@ -367,9 +370,10 @@ class FloatingChatHeadService : Service() {
                 MotionEvent.ACTION_UP -> {
                     if (!dragging) {
                         expandNudge()
-                        startListening()
+                        if (overlayOpen) startListening()
                     } else {
                         constrainBubble()
+                        runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
                     }
                     true
                 }
@@ -378,10 +382,8 @@ class FloatingChatHeadService : Service() {
             }
         }
         windowManager.addView(bubbleContainer, bubbleParams)
+        positionBubbleAtCutout()
         observeInsets(bubbleContainer, false)
-        bubbleParams.y = safeTop + dp(4)
-        constrainBubble()
-        runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
     }
 
     private fun createNudge() {
@@ -605,6 +607,7 @@ class FloatingChatHeadService : Service() {
             .withEndAction {
                 runCatching { windowManager.removeView(nudgeView) }
                 bubbleContainer.visibility = View.VISIBLE
+                positionBubbleAtCutout()
             }
             .start()
     }
@@ -778,37 +781,70 @@ class FloatingChatHeadService : Service() {
     }
 
     private fun observeInsets(view: View, nudge: Boolean) {
-        ViewCompat.setOnApplyWindowInsetsListener(view) { v, windowInsets ->
+        ViewCompat.setOnApplyWindowInsetsListener(view) { _, windowInsets ->
             val insets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.statusBars() or
                     WindowInsetsCompat.Type.displayCutout() or
                     WindowInsetsCompat.Type.navigationBars()
             )
+            val cutoutInsets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
             safeLeft = insets.left
             safeTop = insets.top
             safeRight = insets.right
             safeBottom = insets.bottom
+
+            val cutoutRect = windowInsets.displayCutout?.boundingRects?.firstOrNull()
+            cutoutCenterX = cutoutRect?.centerX()
+            cutoutCenterY = cutoutRect?.centerY()
+            if (cutoutRect == null && cutoutInsets.top > 0) {
+                // Centered punch-hole fallback when the OEM does not expose bounds.
+                cutoutCenterX = displayWidth() / 2
+                cutoutCenterY = cutoutInsets.top / 2
+            }
+
             if (nudge && overlayOpen) {
                 nudgeParams.width = nudgeWidth()
                 nudgeParams.y = safeTop + dp(8)
                 runCatching { windowManager.updateViewLayout(nudgeView, nudgeParams) }
             } else if (!overlayOpen && ::bubbleParams.isInitialized) {
-                constrainBubble()
-                runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
+                if (bubbleMoved) {
+                    constrainBubble()
+                    runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
+                } else {
+                    positionBubbleAtCutout()
+                }
             }
             windowInsets
         }
         ViewCompat.requestApplyInsets(view)
     }
 
+    private fun positionBubbleAtCutout() {
+        if (!::bubbleParams.isInitialized || overlayOpen || bubbleMoved) return
+        val geometry = collapsedNudgeGeometry(
+            displayWidth = displayWidth(),
+            containerSize = bubbleParams.width,
+            discSize = dp(32),
+            cutoutCenterX = cutoutCenterX,
+            cutoutCenterY = cutoutCenterY,
+            safeTop = safeTop,
+            fallbackMargin = dp(4)
+        )
+        bubbleParams.x = geometry.containerX
+        bubbleParams.y = geometry.containerY
+        runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
+    }
+
     private fun constrainBubble() {
         if (!::bubbleParams.isInitialized) return
         val width = bubbleParams.width
         val height = bubbleParams.height
-        val minX = safeLeft + dp(6)
-        val maxX = (displayWidth() - safeRight - width - dp(6)).coerceAtLeast(minX)
-        val minY = safeTop + dp(6)
-        val maxY = (displayHeight() - safeBottom - height - dp(6)).coerceAtLeast(minY)
+        val horizontalInset = (width - dp(32)) / 2
+        val verticalInset = (height - dp(32)) / 2
+        val minX = -horizontalInset
+        val maxX = (displayWidth() - width + horizontalInset).coerceAtLeast(minX)
+        val minY = -verticalInset
+        val maxY = (displayHeight() - safeBottom - height + verticalInset).coerceAtLeast(minY)
         bubbleParams.x = bubbleParams.x.coerceIn(minX, maxX)
         bubbleParams.y = bubbleParams.y.coerceIn(minY, maxY)
     }
@@ -883,8 +919,8 @@ class FloatingChatHeadService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_ask_marcus)
-            .setContentTitle("Marcus floating pill")
-            .setContentText("Active while Android allows this foreground service. Open Marcus for session receipts.")
+            .setContentTitle("Marcus camera nudge")
+            .setContentText("Tap the circle to expand and talk. Active while Android allows this foreground service.")
             .setStyle(NotificationCompat.BigTextStyle().bigText("User-initiated overlay. Android may restrict or stop background work; voice and actions still require their normal permissions and approvals."))
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setOnlyAlertOnce(true)
