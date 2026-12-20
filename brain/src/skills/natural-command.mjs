@@ -1,5 +1,5 @@
-import { getWeather, getNews, translate, convertUnit, defineWord, convertCurrency } from "./utility-skills.mjs";
-import { webSearch } from "./web-skills.mjs";
+import { getWeather, getNews, translate, convertUnit, defineWord, convertCurrency, getStockPrice, getWikipediaSummary, readRssFeed, getYoutubeTranscript } from "./utility-skills.mjs";
+import { webSearch, readWebPage } from "./web-skills.mjs";
 import { analyzeSentiment } from "./ai-skills.mjs";
 import { analyzeText } from "./web-skills.mjs";
 import { createEmailDraft, planStudy, planWorkout, findRecipe } from "./productivity-skills.mjs";
@@ -155,6 +155,51 @@ export async function executeNaturalSkill(store, input, { deviceId = null } = {}
     const data = await webSearch({ query, count: 5 });
     const answers = (data.results || []).slice(0, 3).map((item) => `${item.title ? `${item.title}: ` : ""}${item.text || ""}${item.url ? ` (${item.url})` : ""}`).join("\n");
     return result("web_search", failed(data) || (answers || `No instant answer was returned for “${query}”. Try a more specific query or use the browser tools.`), data);
+  }
+
+  match = text.match(/^(?:what is |what's |check |get )?(?:the )?(?:price of |stock price of |share price of |quote for )?([A-Za-z0-9 .\-^=&]{1,30}?)(?:\s+(?:stock|share) price|\s+price)?\??$/i)
+    || text.match(/^([A-Za-z0-9 .\-^=&]{1,30}?)\s+(?:stock|share) price\??$/i);
+  // light intent gate so plain questions don't become ticker guesses:
+  const stockIntent = /\b(stock|share) (price|quote)\b/i.test(text)
+    || /^(?:price of|quote for|what is (?:the )?(?:price|quote) of)\b/i.test(text);
+  if (match && stockIntent) {
+    const symbol = clean(match[1].replace(/^stock (?:price|quote) of /i, "").replace(/^share (?:price|quote) of /i, "").replace(/^(?:the\s+)?price of\s+/i, ""), 40).trim();
+    if (symbol) {
+      const data = await getStockPrice({ symbol });
+      return result("stock_price", failed(data) || `${data.name || data.symbol} (${data.symbol}${data.exchange ? `, ${data.exchange}` : ""}): ${data.price}${data.changePercent !== null && data.changePercent !== undefined ? ` (${data.changePercent > 0 ? "+" : ""}${data.changePercent}% today)` : ""}${data.marketState ? `, market ${data.marketState}` : ""}.`, data);
+    }
+  }
+
+  // Explicit signals only ("who is", "tell me about", "wikipedia...") or a
+  // capitalised topic after "what is" — generic questions still reach the LLM.
+  match = text.match(/^(?:who is|tell(?: me)? about|wikipedia(?: for)?)\s+([^?.!]{2,120})\??$/i)
+    || text.match(/^what(?:'s| is)\s+([A-Z][^?.!]{1,119})\??$/);
+  if (match) {
+    const topic = clean(match[1], 200).replace(/\s+(?:according to wikipedia|please)$/i, "").trim();
+    if (topic) {
+      const data = await getWikipediaSummary({ query: topic });
+      return result("wikipedia", failed(data) || `${data.title}: ${clip(data.extract, 1200)} (${data.url})`, data);
+    }
+  }
+
+  match = text.match(/^(?:read|open and read|summarize|summerize)\s+(https?:\/\/\S+)$/i);
+  if (match) {
+    const url = match[1];
+    const data = await readWebPage({ url, maxLength: 4000 });
+    return result("read_page", failed(data) || `${data.title || url}: ${clip(data.content, 1500)}`, data);
+  }
+
+  match = text.match(/^(?:read|check|get|show).{0,20}?\b(?:rss|feed)\b(?: from)?\s+(https?:\/\/\S+)$/i);
+  if (match) {
+    const data = await readRssFeed({ url: match[1], count: 5 });
+    const headlines = (data.items || []).map((item, index) => `${index + 1}. ${item.title}${item.link ? ` (${item.link})` : ""}`).join("\n");
+    return result("rss", failed(data) || (headlines || "This feed returned no readable items."), data);
+  }
+
+  if (/transcript|subtitle|caption/i.test(text) && /youtube|youtu\.be/i.test(text)) {
+    const urlMatch = text.match(/https?:\/\/\S+/);
+    const data = await getYoutubeTranscript({ url: urlMatch ? urlMatch[0] : text });
+    return result("youtube_transcript", failed(data) || `Transcript (${data.charCount} characters): ${clip(data.transcript, 1500)}`, data);
   }
 
   match = text.match(/^define\s+([a-zA-Z][a-zA-Z-]{0,79})$/i);

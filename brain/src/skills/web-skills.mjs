@@ -8,9 +8,62 @@ import { fetchPublic, PublicFetchError } from "../security/public-fetch.mjs";
 // ═══════════════════════════════════════════
 // WEB SEARCH (DuckDuckGo — free, no key)
 // ═══════════════════════════════════════════
+function decodeHtmlEntities(text) {
+  return String(text || "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n) || 0))
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function duckDuckGoHtmlSearch(query, count) {
+  const res = await fetch(
+    `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
+    { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36" } }
+  );
+  if (!res.ok) return [];
+  const html = await res.text();
+  const anchors = [...html.matchAll(/<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
+  const snippets = [...html.matchAll(/<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi)];
+  const results = [];
+  anchors.slice(0, count).forEach((m, index) => {
+    let url = m[1].replace(/&amp;/g, "&");
+    const uddg = url.match(/[?&]uddg=([^&]+)/);
+    if (uddg) {
+      try { url = decodeURIComponent(uddg[1]); } catch { /* keep raw url */ }
+    } else if (url.startsWith("//")) {
+      url = `https:${url}`;
+    }
+    const title = decodeHtmlEntities(m[2]);
+    const text = snippets[index] ? decodeHtmlEntities(snippets[index][1]) : "";
+    if (title && url.startsWith("http")) results.push({ type: "result", title, text, url });
+  });
+  return results;
+}
+
 export async function webSearch({ query, count = 5 }) {
   try {
-    // DuckDuckGo Instant Answer API
+    const htmlResults = await duckDuckGoHtmlSearch(query, count);
+    if (htmlResults.length) {
+      return {
+        query,
+        count: htmlResults.length,
+        results: htmlResults,
+        answer: htmlResults[0]?.text || null,
+        source: "duckduckgo-html"
+      };
+    }
+  } catch {
+    // fall through to Instant Answer below
+  }
+  try {
+    // DuckDuckGo Instant Answer API (fallback)
     const res = await fetch(
       `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`
     );
@@ -57,7 +110,8 @@ export async function webSearch({ query, count = 5 }) {
       query,
       count: results.length,
       results,
-      answer: data.AbstractText || null
+      answer: data.AbstractText || null,
+      source: "duckduckgo-instant"
     };
   } catch (err) {
     return { error: `Search failed: ${err.message}` };

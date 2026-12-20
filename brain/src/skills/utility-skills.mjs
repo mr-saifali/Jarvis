@@ -5,6 +5,7 @@
  */
 
 import { evaluateMathExpression } from "./math-expression.mjs";
+import { fetchPublic } from "../security/public-fetch.mjs";
 
 // ═══════════════════════════════════════════
 // WEATHER (Open-Meteo — free, no key)
@@ -336,6 +337,203 @@ export async function convertCurrency({ amount, from = "USD", to = "INR" }) {
 }
 
 // ═══════════════════════════════════════════
+// STOCK PRICE (Yahoo chart API — free, no key)
+// ═══════════════════════════════════════════
+export async function getStockPrice({ symbol = "" } = {}) {
+  const sym = String(symbol || "").trim().toUpperCase();
+  if (!/^[A-Z0-9.\-^=&]{1,20}$/.test(sym)) {
+    return { error: "Provide a ticker symbol like RELIANCE, AAPL or BTC-USD. For NSE use the .NS suffix (e.g. RELIANCE.NS), BSE .BO." };
+  }
+  try {
+    const res = await fetch(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=5d`,
+      { headers: { "User-Agent": "Mozilla/5.0" } }
+    );
+    if (!res.ok) return { error: `Stock fetch failed for ${sym} (HTTP ${res.status}). Check the symbol; NSE = .NS, BSE = .BO.` };
+    const data = await res.json();
+    const result = data?.chart?.result?.[0];
+    const meta = result?.meta;
+    if (!meta || typeof meta.regularMarketPrice !== "number") {
+      return { error: `No market data returned for ${sym}. Check the symbol; NSE = .NS, BSE = .BO.` };
+    }
+    const closes = (result.indicators?.quote?.[0]?.close || []).filter((v) => typeof v === "number");
+    const prev = closes.length > 1 ? closes[closes.length - 2] : meta.chartPreviousClose;
+    const price = meta.regularMarketPrice;
+    const change = typeof prev === "number" && prev > 0 ? ((price - prev) / prev) * 100 : null;
+    return {
+      symbol: sym,
+      name: meta.longName || meta.shortName || sym,
+      exchange: meta.exchangeName || "",
+      price: `${price} ${meta.currency || ""}`.trim(),
+      previousClose: typeof prev === "number" ? `${prev} ${meta.currency || ""}`.trim() : null,
+      changePercent: change === null ? null : Number(change.toFixed(2)),
+      marketState: meta.marketState || null
+    };
+  } catch (err) {
+    return { error: `Stock fetch failed: ${err.message}` };
+  }
+}
+
+// ═══════════════════════════════════════════
+// WIKIPEDIA SUMMARY (MediaWiki API — free, no key)
+// ═══════════════════════════════════════════
+export async function getWikipediaSummary({ query = "" } = {}) {
+  const q = String(query || "").trim().slice(0, 200);
+  if (!q) return { error: "Provide a topic to look up on Wikipedia." };
+  const api = "https://en.wikipedia.org/w/api.php";
+  try {
+    let title = q;
+    const probe = await fetch(`${api}?action=query&format=json&redirects=1&prop=info&inprop=url&titles=${encodeURIComponent(q)}`);
+    const probeData = await probe.json();
+    const firstPage = Object.values(probeData?.query?.pages || {})[0];
+    if (!firstPage || firstPage.missing !== undefined) {
+      const searchRes = await fetch(`${api}?action=query&format=json&list=search&srsearch=${encodeURIComponent(q)}&srlimit=1`);
+      const searchData = await searchRes.json();
+      const hit = searchData?.query?.search?.[0];
+      if (!hit) return { error: `Wikipedia has no article matching "${q}".` };
+      title = hit.title;
+    } else {
+      title = firstPage.title;
+    }
+    const res = await fetch(`${api}?action=query&format=json&redirects=1&prop=extracts&explaintext=1&exintro=1&titles=${encodeURIComponent(title)}`);
+    const data = await res.json();
+    const page = Object.values(data?.query?.pages || {})[0];
+    if (!page || page.missing !== undefined) return { error: `Wikipedia article "${title}" was not found.` };
+    const extract = String(page.extract || "").trim();
+    if (!extract) return { error: `Wikipedia article "${page.title}" has no readable summary text.` };
+    return {
+      title: page.title,
+      url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(page.title).replace(/ /g, "_"))}`,
+      extract: extract.slice(0, 4000),
+      truncated: extract.length > 4000
+    };
+  } catch (err) {
+    return { error: `Wikipedia fetch failed: ${err.message}` };
+  }
+}
+
+// ═══════════════════════════════════════════
+// RSS / ATOM READER (any public feed URL)
+// ═══════════════════════════════════════════
+function decodeXmlEntities(text) {
+  return String(text || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export async function readRssFeed({ url = "", count = 5, fetchImpl = fetchPublic } = {}) {
+  const target = String(url || "").trim();
+  if (!/^https?:\/\//i.test(target)) return { error: "Provide an http(s) RSS or Atom feed URL." };
+  const limit = Math.max(1, Math.min(20, Number.isFinite(Number(count)) ? Math.floor(Number(count)) : 5));
+  try {
+    const res = await fetchImpl(target, { timeoutMs: 12_000, maxBytes: 1_000_000 });
+    if (!res.ok) return { error: `Feed fetch failed: HTTP ${res.status}` };
+    const xml = await res.text();
+    const items = [];
+    const rssItems = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)];
+    if (rssItems.length) {
+      for (const m of rssItems.slice(0, limit)) {
+        const item = m[1];
+        const title = decodeXmlEntities(item.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "");
+        const link = decodeXmlEntities(item.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || "");
+        const date = decodeXmlEntities(item.match(/<(?:pubDate|date)>([\s\S]*?)<\/(?:pubDate|date)>/i)?.[1] || "");
+        if (title) items.push({ title, link, date });
+      }
+    } else {
+      const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/gi)];
+      for (const m of entries.slice(0, limit)) {
+        const entry = m[1];
+        const title = decodeXmlEntities(entry.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "");
+        const alternate = entry.match(/<link[^>]+\bhref="([^"]+)"[^>]*>/i);
+        const link = alternate ? decodeXmlEntities(alternate[1]) : "";
+        const date = decodeXmlEntities(entry.match(/<(?:published|updated)>([\s\S]*?)<\/(?:published|updated)>/i)?.[1] || "");
+        if (title) items.push({ title, link, date });
+      }
+    }
+    return { url: target, count: items.length, items };
+  } catch (err) {
+    return { error: `Feed fetch failed: ${err.message}` };
+  }
+}
+
+// ═══════════════════════════════════════════
+// YOUTUBE TRANSCRIPT (timedtext — free, no key; best effort)
+// ═══════════════════════════════════════════
+export function youtubeVideoId(input) {
+  const s = String(input || "").trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+  const m = s.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+function timedtextJsonToText(data) {
+  const parts = [];
+  for (const ev of data?.events || []) {
+    const text = (ev.segs || []).map((seg) => seg.utf8 || "").join("").replace(/\s+/g, " ").trim();
+    if (text) parts.push(text);
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+async function fetchTimedtextJson(url) {
+  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+  if (!res.ok) return null;
+  return res.json().catch(() => null);
+}
+
+export async function getYoutubeTranscript({ url = "", videoId = "" } = {}) {
+  const id = youtubeVideoId(videoId) || youtubeVideoId(url);
+  if (!id) return { error: "Provide a YouTube video URL or its 11-character video ID." };
+  try {
+    let text = timedtextJsonToText(
+      await fetchTimedtextJson(`https://www.youtube.com/api/timedtext?v=${id}&lang=en&fmt=json3`)
+    );
+    if (!text) {
+      const listRes = await fetch(
+        `https://www.youtube.com/api/timedtext?v=${id}&type=list`,
+        { headers: { "User-Agent": "Mozilla/5.0" } }
+      );
+      const listText = listRes.ok ? await listRes.text() : "";
+      const tracks = [];
+      for (const m of listText.matchAll(/<track[^>]*baseUrl="([^"]+)"[^>]*lang_code="([^"]+)"/g)) {
+        tracks.push({ baseUrl: m[1].replace(/&amp;/g, "&"), lang: m[2] });
+      }
+      if (!tracks.length) {
+        for (const m of listText.matchAll(/<track[^>]*lang_code="([^"]+)"[^>]*baseUrl="([^"]+)"/g)) {
+          tracks.push({ baseUrl: m[2].replace(/&amp;/g, "&"), lang: m[1] });
+        }
+      }
+      tracks.sort((a, b) => (a.lang === "en" ? -1 : b.lang === "en" ? 1 : 0));
+      for (const track of tracks.slice(0, 3)) {
+        const sep = track.baseUrl.includes("?") ? "&" : "?";
+        text = timedtextJsonToText(await fetchTimedtextJson(`${track.baseUrl}${sep}fmt=json3`));
+        if (text) break;
+      }
+    }
+    if (!text) {
+      return { error: "No captions are available for this video, or YouTube blocked the caption request. Try a video with subtitles." };
+    }
+    return {
+      videoId: id,
+      url: `https://www.youtube.com/watch?v=${id}`,
+      charCount: text.length,
+      truncated: text.length > 12000,
+      transcript: text.slice(0, 12000)
+    };
+  } catch (err) {
+    return { error: `YouTube transcript fetch failed: ${err.message}` };
+  }
+}
+
+// ═══════════════════════════════════════════
 // SKILL REGISTRY
 // ═══════════════════════════════════════════
 export const utilitySkills = [
@@ -408,6 +606,34 @@ export const utilitySkills = [
     category: "fun",
     parameters: {},
     execute: getFact
+  },
+  {
+    name: "get_stock_price",
+    description: "Get live stock/crypto price and daily change for a ticker symbol",
+    category: "finance",
+    parameters: { symbol: "string" },
+    execute: getStockPrice
+  },
+  {
+    name: "get_wikipedia",
+    description: "Get the Wikipedia summary for a topic",
+    category: "knowledge",
+    parameters: { query: "string" },
+    execute: getWikipediaSummary
+  },
+  {
+    name: "read_rss",
+    description: "Read latest items from any public RSS/Atom feed URL",
+    category: "news",
+    parameters: { url: "string", count: "number?" },
+    execute: readRssFeed
+  },
+  {
+    name: "youtube_transcript",
+    description: "Extract captions/transcript text from a YouTube video",
+    category: "media",
+    parameters: { url: "string", videoId: "string?" },
+    execute: getYoutubeTranscript
   },
   {
     name: "convert_currency",
