@@ -234,3 +234,26 @@ ALTER TABLE public.jarvis_goals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jarvis_nudges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jarvis_skills ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jarvis_sessions ENABLE ROW LEVEL SECURITY;
+
+-- ============================================================================
+-- Account users (merged from users.sql so one schema run is enough)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.jarvis_users (
+  id TEXT PRIMARY KEY,
+  email TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'operator',
+  last_login TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_jarvis_users_email ON public.jarvis_users (email);
+
+ALTER TABLE public.jarvis_users ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Service role full access" ON public.jarvis_users
+  FOR ALL USING (true) WITH CHECK (true);
+
+GRANT ALL ON public.jarvis_users TO service_role;

@@ -16,6 +16,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -33,6 +34,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -159,7 +162,7 @@ fun MarcusChatScreen(
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
-                EmptyChat()
+                EmptyChat(onSuggestion = onCommandTextChange)
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -350,14 +353,20 @@ private fun NoticeBanner(text: String, onDismiss: () -> Unit, modifier: Modifier
 }
 
 @Composable
-private fun EmptyChat() {
+private fun EmptyChat(onSuggestion: (String) -> Unit) {
     val palette = MarcusColors.current
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    val suggestions = remember {
+        listOf("What can you do?", "Status report", "Turn on flashlight", "Open WhatsApp")
+    }
+    Box(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.Center
+    ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 32.dp)
+            modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp)
         ) {
-            MarcusMonogram(size = 48)
+            MarcusMonogram(size = 56)
             val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
             Text(
                 when (hour) {
@@ -365,13 +374,44 @@ private fun EmptyChat() {
                     in 12..16 -> "Good afternoon"
                     else -> "Good evening"
                 },
-                modifier = Modifier.padding(top = 20.dp),
+                modifier = Modifier.padding(top = 18.dp),
                 color = palette.text,
                 fontSize = 24.sp,
                 lineHeight = 30.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
+            Text(
+                "Ask anything. I can answer, control this phone, or run tasks.",
+                modifier = Modifier.padding(top = 8.dp),
+                color = palette.secondaryText,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Column(
+                modifier = Modifier.padding(top = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                suggestions.forEach { suggestion ->
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = palette.surfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { onSuggestion(suggestion) }
+                    ) {
+                        Text(
+                            suggestion,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            color = palette.text,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -139,7 +139,7 @@ function deviceIdentity(req) {
   } catch { return null; }
   if (!devices || typeof devices !== "object" || Array.isArray(devices)) return null;
   const matches = Object.entries(devices)
-    .filter(([, secret]) => secret === token);
+    .filter(([, secret]) => safeEqualString(secret, token));
   return matches.length === 1 && !["sim-pixel-9", "auto"].includes(matches[0][0]) ? matches[0][0] : null;
 }
 function publicSettings({confirm_sensitive_actions, timezone, llm_config = {}, operator_profile = {}}) {
@@ -165,7 +165,29 @@ async function claimCommands(store, id) {
 }
 
 // ---------- Auth helpers (crypto.scrypt + HMAC tokens) ----------
-const AUTH_SECRET = process.env.JARVIS_AUTH_SECRET || "jarvis-auth-secret-change-in-production";
+// Fail-closed: there is NO fallback signing secret. If JARVIS_AUTH_SECRET is
+// missing or too short, account token issuance/verification is disabled until
+// the owner configures a strong secret. This prevents forged tokens.
+const MIN_AUTH_SECRET_LENGTH = 32;
+
+function authSecret() {
+  const secret = process.env.JARVIS_AUTH_SECRET;
+  if (typeof secret !== "string" || secret.length < MIN_AUTH_SECRET_LENGTH) return null;
+  return secret;
+}
+
+// Constant-time comparison that never throws on mismatched lengths or bad hex.
+function safeEqualString(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const left = Buffer.from(a, "utf8");
+  const right = Buffer.from(b, "utf8");
+  if (left.length !== right.length) {
+    // Still burn a comparison on equal-length buffers for a stable path.
+    crypto.timingSafeEqual(right, right);
+    return false;
+  }
+  return crypto.timingSafeEqual(left, right);
+}
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -174,28 +196,35 @@ function hashPassword(password) {
 }
 
 function verifyPassword(password, stored) {
+  if (typeof stored !== "string") return false;
   const [salt, hash] = stored.split(":");
   if (!salt || !hash) return false;
   const verify = crypto.scryptSync(password, salt, 64).toString("hex");
-  return crypto.timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(verify, "hex"));
+  return safeEqualString(hash, verify);
 }
 
 function createAuthToken(userId) {
+  const secret = authSecret();
+  if (!secret) return null;
   const payload = { uid: userId, iat: Date.now(), exp: Date.now() + 7 * 24 * 60 * 60 * 1000 };
   const data = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const sig = crypto.createHmac("sha256", AUTH_SECRET).update(data).digest("base64url");
+  const sig = crypto.createHmac("sha256", secret).update(data).digest("base64url");
   return `${data}.${sig}`;
 }
 
 function verifyAuthToken(token) {
-  if (!token) return null;
-  const [data, sig] = token.split(".");
+  if (typeof token !== "string" || !token) return null;
+  const secret = authSecret();
+  if (!secret) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [data, sig] = parts;
   if (!data || !sig) return null;
-  const expected = crypto.createHmac("sha256", AUTH_SECRET).update(data).digest("base64url");
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  const expected = crypto.createHmac("sha256", secret).update(data).digest("base64url");
+  if (!safeEqualString(sig, expected)) return null;
   try {
     const payload = JSON.parse(Buffer.from(data, "base64url").toString());
-    if (payload.exp < Date.now()) return null;
+    if (!payload.exp || payload.exp < Date.now()) return null;
     return payload.uid;
   } catch { return null; }
 }
@@ -203,12 +232,18 @@ function verifyAuthToken(token) {
 // Local user fallback (when Supabase jarvis_users table is missing)
 import fs from "node:fs";
 import path from "node:path";
-const LOCAL_USERS_PATH = path.resolve(process.cwd(), "brain/data/users.json");
+const LOCAL_USERS_PATH = () => process.env.JARVIS_LOCAL_USERS_PATH || path.resolve(process.cwd(), "brain/data/users.json");
 function readLocalUsers() {
-  try { return JSON.parse(fs.readFileSync(LOCAL_USERS_PATH, "utf8")); } catch { return []; }
+  try { return JSON.parse(fs.readFileSync(LOCAL_USERS_PATH(), "utf8")); } catch { return []; }
 }
 function writeLocalUsers(users) {
-  try { fs.mkdirSync(path.dirname(LOCAL_USERS_PATH), { recursive: true }); fs.writeFileSync(LOCAL_USERS_PATH, JSON.stringify(users, null, 2)); } catch {}
+  try {
+    const file = LOCAL_USERS_PATH();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(users, null, 2));
+    // Hashed credentials live here; keep it owner-readable only.
+    try { fs.chmodSync(file, 0o600); } catch {}
+  } catch {}
 }
 async function findUserByEmail(store, email) {
   try { const u = await store.getUserByEmail(email); if (u) return u; } catch {}
@@ -348,9 +383,26 @@ export function createApiHandler(
         });
       }
 
-      // ---------------- Auth: Register (public) ----------------
+      // ---------------- Auth: Register (owner-controlled, NOT public signup) ----------------
+      // MARCUS is a single-owner personal agent. New accounts may only be created:
+      //   1) by the owner using the operator Bearer token, or
+      //   2) by presenting the exact invite code in JARVIS_REGISTRATION_CODE.
+      // Without one of those, registration is closed (403).
       if (method === "POST" && pathname === "/api/auth/register") {
+        const regHeader = req.headers.authorization || "";
+        const regBearer = regHeader.startsWith("Bearer ") ? regHeader.slice(7) : null;
+        const regOperator = !!process.env.JARVIS_OPERATOR_TOKEN && safeEqualString(regBearer, process.env.JARVIS_OPERATOR_TOKEN);
+        const regCode = process.env.JARVIS_REGISTRATION_CODE || "";
         const body = await readBody(req);
+        const suppliedCode = typeof body.inviteCode === "string" ? body.inviteCode.slice(0, 256) : "";
+        const codeOk = regCode.length > 0 && safeEqualString(suppliedCode, regCode);
+        if (!regOperator && !codeOk) {
+          return sendJson(res, 403, { ok: false, error: "Registration is closed. Use the owner operator token or a valid invite code." });
+        }
+        const secret = authSecret();
+        if (!secret) {
+          return sendJson(res, 503, { ok: false, error: "Account auth is not configured (set JARVIS_AUTH_SECRET, min 32 chars)." });
+        }
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
         const name = String(body.name || "").trim() || email.split("@")[0];
@@ -369,6 +421,9 @@ export function createApiHandler(
 
       // ---------------- Auth: Login (public) ----------------
       if (method === "POST" && pathname === "/api/auth/login") {
+        if (!authSecret()) {
+          return sendJson(res, 503, { ok: false, error: "Account auth is not configured (set JARVIS_AUTH_SECRET, min 32 chars)." });
+        }
         const body = await readBody(req);
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
@@ -395,10 +450,10 @@ export function createApiHandler(
 
       const authHeader = req.headers.authorization || "";
       const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
-      const operator = !!process.env.JARVIS_OPERATOR_TOKEN && bearerToken === process.env.JARVIS_OPERATOR_TOKEN;
+      const operator = !!process.env.JARVIS_OPERATOR_TOKEN && safeEqualString(bearerToken, process.env.JARVIS_OPERATOR_TOKEN);
       const authUserId = operator ? null : verifyAuthToken(bearerToken);
       const authenticated = operator || !!authUserId;
-      const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && bearerToken === process.env.CRON_SECRET;
+      const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && safeEqualString(bearerToken, process.env.CRON_SECRET);
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
       const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
