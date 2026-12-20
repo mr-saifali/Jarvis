@@ -126,11 +126,6 @@ fun MarcusSettingsSheet(
                     lineHeight = 26.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Text(
-                    "Memory, automation and connections",
-                    color = palette.secondaryText,
-                    fontSize = 12.sp
-                )
             }
         }
 

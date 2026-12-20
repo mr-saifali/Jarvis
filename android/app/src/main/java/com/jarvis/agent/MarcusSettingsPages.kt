@@ -190,7 +190,7 @@ internal fun MemoryPage(
                 val response = client.saveMemory(text)
                 val count = response.optJSONArray("remembered")?.length() ?: 0
                 if (count == 0) {
-                    status = "No new fact was saved. Write a clear fact or preference and try again."
+                    status = "Not saved. Write a clear fact and try again."
                     statusError = true
                 } else {
                     draft = ""
@@ -199,7 +199,7 @@ internal fun MemoryPage(
                         status = "Memory saved."
                         statusError = false
                     } catch (e: Exception) {
-                        status = "Memory saved, but the list could not refresh. Reopen Memory to verify."
+                        status = "Saved. List did not refresh — reopen to verify."
                         statusError = true
                     }
                 }
@@ -224,7 +224,7 @@ internal fun MemoryPage(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { AgentPageTitle("Memory", "Tell Marcus about yourself. Explicit saves and agent-created memories appear here.") }
+            item { AgentPageTitle("Memory", "Facts Marcus remembers about you.") }
             item {
                 MarcusCard {
                     OutlinedTextField(
@@ -234,7 +234,7 @@ internal fun MemoryPage(
                         enabled = enabled && !busy,
                         minLines = 3,
                         maxLines = 5,
-                        placeholder = { Text("For example: I work from Patna and prefer short morning briefs.") },
+                        placeholder = { Text("e.g. I live in Patna. I prefer short morning briefs.") },
                         colors = MarcusFieldColors()
                     )
                     MarcusButton(
@@ -318,7 +318,7 @@ internal fun MemoryPage(
                             append("Review the exact memory:\n\n")
                             append(memory.text)
                             if (memory.source.isNotBlank()) append("\n\nSource: ").append(memory.source)
-                            append("\n\nThis permanently removes it from this device's Marcus memory.")
+                            append("\n\nThis deletes it permanently.")
                         },
                         color = MarcusColors.current.secondaryText,
                         fontSize = 13.sp,
@@ -413,7 +413,7 @@ internal fun AutomationPage(
                 val rule = response.optJSONObject("rule")
                 val accepted = task != null || rule != null
                 if (!accepted) {
-                    status = "No automation was created. ${response.optString("summary", "Use a time-based reminder or notification request.")}"
+                    status = "No automation was created. ${response.optString("summary", "Describe a timed reminder or notification.")}"
                     statusError = true
                 } else {
                     prompt = ""
@@ -425,7 +425,7 @@ internal fun AutomationPage(
                         }
                         statusError = false
                     } catch (e: Exception) {
-                        status = "Brain accepted the change, but the list could not refresh. Reopen Automation to verify."
+                        status = "Saved. List did not refresh — reopen to verify."
                         statusError = true
                     }
                 }
@@ -468,7 +468,7 @@ internal fun AutomationPage(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { AgentPageTitle("Automation", "Describe the work and time. Marcus will only create a validated schedule or rule it can actually store.") }
+            item { AgentPageTitle("Automation", "Create a schedule or rule.") }
             item {
                 MarcusCard {
                     OutlinedTextField(
@@ -526,7 +526,7 @@ internal fun AutomationPage(
                     }
                     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            if (automation.enabled) "Enabled · next run is not execution proof" else "Disabled",
+                            if (automation.enabled) "Enabled" else "Disabled",
                             color = MarcusColors.current.mutedText,
                             fontSize = 11.sp,
                             modifier = Modifier.weight(1f)
@@ -639,10 +639,10 @@ internal fun BriefPage(
             try {
                 val response = client.createAutomation("Every day at 08:00 notify me to open my Marcus brief")
                 if (response.optJSONObject("task") == null) {
-                    status = "The daily reminder was not created. No schedule is assumed."
+                    status = "Reminder was not created."
                     statusError = true
                 } else {
-                    status = "Daily 08:00 reminder saved. Open Brief for a fresh report; the reminder itself is not an AI brief."
+                    status = "Reminder saved for 08:00 daily."
                     statusError = false
                 }
             } catch (e: CancellationException) {
@@ -663,20 +663,20 @@ internal fun BriefPage(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { AgentPageTitle("Daily brief", "A short report from this phone's reported battery, unread notifications and today's tasks.") }
+        item { AgentPageTitle("Daily brief", "Battery, unread notifications and today's tasks.") }
         item {
             MarcusCard {
                 if (busy && brief.isBlank()) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
                 Text(
-                    brief.ifBlank { "No brief loaded yet. Tap Refresh to request one." },
+                    brief.ifBlank { "No brief yet. Tap Refresh." },
                     color = MarcusColors.current.text,
                     fontSize = 15.sp,
                     lineHeight = 23.sp
                 )
                 Text(
-                    if (modelUsed) "AI-polished from reported facts" else "Deterministic facts · no model used",
+                    if (modelUsed) "Uses AI" else "Phone data only · no AI",
                     color = MarcusColors.current.accent,
                                         fontSize = 11.sp
                 )
@@ -691,15 +691,15 @@ internal fun BriefPage(
         }
         item {
             MarcusCard {
-                Text("Optional daily nudge", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+                Text("Daily reminder", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                 Text(
-                    "Set an 08:00 notification reminder, then open Brief yourself for a fresh report. The reminder does not generate or deliver an AI brief in the background.",
+                    "Sends a reminder at 08:00. Open this page for a fresh brief.",
                     color = MarcusColors.current.secondaryText,
                     fontSize = 12.sp,
                     lineHeight = 18.sp
                 )
                 MarcusButton(
-                    "Remind me daily at 08:00",
+                    "Remind daily at 08:00",
                     ::remindDaily,
                     modifier = Modifier.fillMaxWidth(),
                     enabled = enabled && !busy
@@ -760,7 +760,7 @@ internal fun ConnectionsPage(
             MarcusCard {
                 Text("Brain pairing", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                 Text(
-                    if (pairingPaused) "Pairing needs attention" else "Credentials configured · Pair now verifies registration",
+                    if (pairingPaused) "Pairing needs attention" else "Paired · Pair now verifies the link",
                     color = if (pairingPaused) MarcusColors.current.warning else MarcusColors.current.secondaryText,
                     fontSize = 12.sp
                 )
@@ -782,7 +782,7 @@ internal fun ConnectionsPage(
                     )
                 }
                 Text(
-                    "Download JSON, merge this phone's entry into Vercel JARVIS_DEVICE_TOKENS without replacing other phones, redeploy, then tap Pair now.",
+                    "Merge this phone into JARVIS_DEVICE_TOKENS (keep other phones), redeploy, then tap Pair now.",
                     color = MarcusColors.current.mutedText,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
@@ -824,7 +824,7 @@ internal fun ConnectionsPage(
                         enabled = !busy
                     )
                     Text(
-                        "Save connection checks registration. Clear both fields and tap Remove pairing to clear the token and restore the default URL.",
+                        "Clear both fields and tap Remove pairing to reset.",
                         color = MarcusColors.current.mutedText,
                         fontSize = 11.sp,
                         lineHeight = 16.sp
@@ -836,11 +836,11 @@ internal fun ConnectionsPage(
             item {
                 MarcusCard {
                     Text("Preferences", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
-                    PreferenceRow("Voice feedback", "Speak responses with Android text-to-speech", voiceFeedback) {
+                    PreferenceRow("Voice feedback", "Speak replies aloud", voiceFeedback) {
                         voiceFeedback = it
                         onVoiceFeedbackChange(it)
                     }
-                    PreferenceRow("Local-first safe commands", "Keep recognized safe commands on this phone", localFirst) {
+                    PreferenceRow("Local-first safe commands", "Run safe commands on-device first", localFirst) {
                         localFirst = it
                         onLocalFirstChange(it)
                     }
@@ -929,7 +929,7 @@ private fun DeviceAccessSection(
 ) {
     MarcusCard {
         Text("Device access", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
-        Text("Granted rows open the relevant system settings for review", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
+        Text("Tap a row to open system settings.", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
         DeviceAccessRow("Display over other apps (Dynamic Island)", state.overlay) {
             runCatching {
                 context.startActivity(
@@ -1031,7 +1031,7 @@ internal fun IslandPage(
         item {
             AgentPageTitle(
                 "Dynamic Island",
-                "Top-centre capsule around the camera area, positioned from real device geometry. Android system limits apply — see strategy below."
+                "Top capsule status, position and voice."
             )
         }
         item {
@@ -1082,7 +1082,7 @@ internal fun IslandPage(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    "Rotate the phone, then Refresh: the pill position must stay anchored to the same top centre (no random downward drift).",
+                    "Rotate the phone and tap Refresh. Position must stay at the top centre.",
                     color = MarcusColors.current.mutedText,
                     fontSize = 12.sp,
                     lineHeight = 17.sp
@@ -1093,7 +1093,7 @@ internal fun IslandPage(
             MarcusCard {
                 Text("Calibration offset", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Nudge the capsule within the permitted range (${DynamicIslandPositionManager.MIN_CALIBRATION_DP}dp to +${DynamicIslandPositionManager.MAX_CALIBRATION_DP}dp). Current: ${offsetDp.roundToInt()}dp. Negative tucks it closer to the camera; positive moves it down.",
+                    "Range ${DynamicIslandPositionManager.MIN_CALIBRATION_DP}dp to +${DynamicIslandPositionManager.MAX_CALIBRATION_DP}dp. Current: ${offsetDp.roundToInt()}dp. Negative = up, positive = down.",
                     color = MarcusColors.current.secondaryText,
                     fontSize = 12.sp,
                     lineHeight = 17.sp
@@ -1123,7 +1123,7 @@ internal fun IslandPage(
                             config.dynamicIslandOffsetDp = value
                             FloatingChatHeadService.recalibrate(context)
                             refreshKey++
-                            onStatus("Island offset saved (${value}dp). Start the Marcus nudge if it is not running.")
+                            onStatus("Offset saved (${value}dp).")
                         },
                         modifier = Modifier.weight(1f),
                         primary = true
@@ -1136,7 +1136,7 @@ internal fun IslandPage(
                 Text("Voice session", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 PreferenceRow(
                     "Wake listening",
-                    "Say “Hey Marcus” in a user-started session. Visible pill + mic indicator — not always-on background hotword detection.",
+                    "Say “Hey Marcus” to start a voice session. Listening state shows on the capsule.",
                     wakeOn
                 ) { checked ->
                     if (checked && !Settings.canDrawOverlays(context)) {
@@ -1153,20 +1153,20 @@ internal fun IslandPage(
                         onRequestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO))
                         onStatus("Allow microphone access, then turn on wake listening.")
                     } else if (checked && muted) {
-                        onStatus("Voice is muted. Turn off Global mute first, my lord.")
+                        onStatus("Voice is muted. Turn off Global mute first.")
                     } else {
                         wakeOn = checked
                         config.islandWakeListening = checked
                         FloatingChatHeadService.setWakeListening(context, checked)
                         onStatus(
-                            if (checked) "Wake listening on. Say Hey Marcus to the pill."
+                            if (checked) "Wake listening on. Say Hey Marcus."
                             else "Wake listening off."
                         )
                     }
                 }
                 PreferenceRow(
                     "Proactive voice",
-                    "After 10 seconds of silence in a session you started, Marcus speaks one contextual follow-up. Never repeated, never ambient.",
+                    "One follow-up after 10 seconds of silence in an active voice session.",
                     proactiveOn
                 ) { checked ->
                     proactiveOn = checked
@@ -1191,9 +1191,9 @@ internal fun IslandPage(
                         FloatingChatHeadService.emergencyStop(context)
                         onStopVoice()
                         wakeOn = false
-                        onStatus("Voice muted. Session stopped, my lord.")
+                        onStatus("Voice muted. Session stopped.")
                     } else {
-                        onStatus("Voice on, my lord.")
+                        onStatus("Voice on.")
                     }
                 }
                 MarcusSecondaryButton(
@@ -1201,7 +1201,7 @@ internal fun IslandPage(
                     onClick = {
                         FloatingChatHeadService.emergencyStop(context)
                         onStopVoice()
-                        onStatus("Voice session stopped, my lord.")
+                        onStatus("Voice session stopped.")
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1212,14 +1212,14 @@ internal fun IslandPage(
                 Text("Notifications", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 PreferenceRow(
                     "Notification intelligence",
-                    "Answers “What was that?”, reads notifications aloud and replies via supported quick-reply actions only. OTP/bank items are redacted, never stored or forwarded.",
+                    "Handles “What was that?”, read-aloud and quick replies. OTP and bank items stay hidden.",
                     notifIntelOn
                 ) { checked ->
                     notifIntelOn = checked
                     config.notificationIntelligence = checked
                 }
                 Text(
-                    "Try: “What was that?” · “Reply: I will reach in 20 minutes.” Replies are sent only when the target notification has a compatible reply action.",
+                    "Try: “What was that?” or “Reply: …”. Sends only if the notification supports a reply.",
                     color = MarcusColors.current.mutedText,
                     fontSize = 12.sp,
                     lineHeight = 17.sp
@@ -1228,7 +1228,7 @@ internal fun IslandPage(
         }
         item {
             MarcusCard {
-                Text("How positioning works", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("Positioning", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "Android keeps overlays below system windows, so the capsule draws into the camera area where your device allows it, otherwise it sits flush below the status bar. Live coordinates and the active strategy are in Diagnostics above — the calibration slider fine-tunes it.",
                     color = MarcusColors.current.secondaryText,

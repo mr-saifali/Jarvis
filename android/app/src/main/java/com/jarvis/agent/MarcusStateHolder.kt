@@ -334,11 +334,11 @@ class MarcusStateHolder(
     fun toggleOverlay() {
         if (FloatingChatHeadService.running.value) {
             FloatingChatHeadService.stop(appContext)
-            _settingsStatus.value = "Marcus nudge stop requested."
+            _settingsStatus.value = "Dynamic Island stopped."
             return
         }
         if (!Settings.canDrawOverlays(appContext)) {
-            _settingsStatus.value = "Grant Display over other apps access, then return to enable the Marcus nudge."
+            _settingsStatus.value = "Grant Display over other apps, then turn on Dynamic Island."
             runCatching {
                 appContext.startActivity(
                     Intent(
