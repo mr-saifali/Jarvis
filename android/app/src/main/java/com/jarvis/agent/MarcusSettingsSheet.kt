@@ -302,7 +302,6 @@ fun MarcusSettingsSheet(
                     config = config,
                     phoneState = phoneState,
                     pairingPaused = pairingPaused,
-                    overlayRunning = overlayRunning,
                     operatorProfile = operatorProfile,
                     busy = busy,
                     onSaveConnection = onSaveConnection,
@@ -311,10 +310,8 @@ fun MarcusSettingsSheet(
                     onProfileChange = onProfileChange,
                     onVoiceFeedbackChange = onVoiceFeedbackChange,
                     onLocalFirstChange = onLocalFirstChange,
-                    onToggleOverlay = onToggleOverlay,
                     onRequestPermissions = onRequestPermissions,
-                    onStatus = onStatus,
-                    onStopVoice = onStopVoice
+                    onStatus = onStatus
                 )
                 MarcusSettingsPage.BRIEF -> BriefPage(
                     config = config,
@@ -324,6 +321,8 @@ fun MarcusSettingsSheet(
                 MarcusSettingsPage.ISLAND -> IslandPage(
                     config = config,
                     phoneState = phoneState,
+                    overlayRunning = overlayRunning,
+                    onToggleOverlay = onToggleOverlay,
                     onRequestPermissions = onRequestPermissions,
                     onStatus = onStatus,
                     onStopVoice = onStopVoice

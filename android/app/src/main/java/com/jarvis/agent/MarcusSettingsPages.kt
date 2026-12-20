@@ -1,6 +1,8 @@
 package com.jarvis.agent
 
 import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -52,15 +54,6 @@ internal data class AgentAutomationItem(
     val kind: String,
     val enabled: Boolean,
     val detail: String
-)
-
-internal data class AgentActivityItem(
-    val id: String,
-    val title: String,
-    val status: String,
-    val detail: String,
-    val source: String,
-    val createdAt: String
 )
 
 private fun errorText(error: Exception): String {
@@ -122,21 +115,6 @@ private fun parseAutomations(response: JSONObject): List<AgentAutomationItem> {
         )
     }
     return result.filter { it.id.isNotBlank() }
-}
-
-private fun parseActivity(response: JSONObject): List<AgentActivityItem> {
-    val json = response.optJSONArray("activity") ?: JSONArray()
-    return (0 until json.length()).mapNotNull { index ->
-        val item = json.optJSONObject(index) ?: return@mapNotNull null
-        AgentActivityItem(
-            id = item.optString("id", "activity-$index"),
-            title = item.optString("title", "Marcus request"),
-            status = item.optString("status", "not reported"),
-            detail = item.optString("detail", ""),
-            source = item.optString("source", "chat"),
-            createdAt = item.optString("createdAt", "")
-        )
-    }
 }
 
 @Composable
@@ -622,8 +600,6 @@ internal fun BriefPage(
     val client = remember(config) { MarcusApiClient(config) }
     val scope = rememberCoroutineScope()
     var brief by rememberSaveable { mutableStateOf("") }
-    var activity by remember { mutableStateOf<List<AgentActivityItem>>(emptyList()) }
-    var activityError by remember { mutableStateOf(false) }
     var modelUsed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by rememberSaveable { mutableStateOf("") }
@@ -634,8 +610,6 @@ internal fun BriefPage(
         val text = response.optString("text", response.optString("summary", "")).trim()
         if (text.isEmpty()) throw IllegalStateException("Brain returned an empty brief.")
         brief = text
-        activity = parseActivity(response)
-        activityError = response.optBoolean("activityError", false)
         modelUsed = response.optBoolean("modelUsed", false)
     }
 
@@ -716,67 +690,6 @@ internal fun BriefPage(
             }
         }
         item {
-            AgentPageTitle(
-                "Recent agent activity",
-                "Real command records for this phone. Queued or awaiting approval is not shown as completed work."
-            )
-        }
-        if (activityError) {
-            item {
-                Text(
-                    "Activity history is temporarily unavailable. The phone report above is still shown; no activity is assumed.",
-                    color = MarcusColors.current.warning,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-            }
-        }
-        items(items = activity, key = { it.id }) { item ->
-            MarcusCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        item.title,
-                        modifier = Modifier.weight(1f),
-                        color = MarcusColors.current.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        item.status.replace('_', ' '),
-                        color = when (item.status) {
-                            "completed" -> MarcusColors.current.accent
-                            "failed", "cancelled" -> MarcusColors.current.error
-                            else -> MarcusColors.current.warning
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                if (item.detail.isNotBlank()) {
-                    Text(
-                        item.detail,
-                        color = MarcusColors.current.secondaryText,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp
-                    )
-                }
-                Text(
-                    "${item.source.replace('_', ' ')} · ${item.createdAt}",
-                    color = MarcusColors.current.mutedText,
-                    fontSize = 11.sp
-                )
-            }
-        }
-        if (activity.isEmpty() && !activityError && !busy) {
-            item {
-                Text(
-                    "No command activity is recorded for this phone yet.",
-                    color = MarcusColors.current.secondaryText,
-                    fontSize = 13.sp
-                )
-            }
-        }
-        item {
             MarcusCard {
                 Text("Optional daily nudge", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                 Text(
@@ -804,26 +717,11 @@ internal fun BriefPage(
     }
 }
 
-private data class AppShortcut(val name: String, val packageName: String)
-
-private val marcusAppShortcuts = listOf(
-    AppShortcut("WhatsApp", "com.whatsapp"),
-    AppShortcut("Telegram", "org.telegram.messenger"),
-    AppShortcut("Gmail", "com.google.android.gm"),
-    AppShortcut("Google Calendar", "com.google.android.calendar"),
-    AppShortcut("Notion", "notion.id"),
-    AppShortcut("Slack", "com.Slack"),
-    AppShortcut("Spotify", "com.spotify.music"),
-    AppShortcut("YouTube", "com.google.android.youtube"),
-    AppShortcut("Google Maps", "com.google.android.apps.maps")
-)
-
 @Composable
 internal fun ConnectionsPage(
     config: MarcusConfig,
     phoneState: StarkPhoneState,
     pairingPaused: Boolean,
-    overlayRunning: Boolean,
     operatorProfile: OperatorProfile,
     busy: Boolean,
     onSaveConnection: (String, String) -> Unit,
@@ -832,20 +730,16 @@ internal fun ConnectionsPage(
     onProfileChange: (OperatorProfile) -> Unit,
     onVoiceFeedbackChange: (Boolean) -> Unit,
     onLocalFirstChange: (Boolean) -> Unit,
-    onToggleOverlay: () -> Unit,
     onRequestPermissions: (Array<String>) -> Unit,
-    onStatus: (String) -> Unit,
-    onStopVoice: () -> Unit
+    onStatus: (String) -> Unit
 ) {
     val context = LocalContext.current
     var brainUrl by remember { mutableStateOf(config.brainUrl) }
     var pairingToken by remember { mutableStateOf(config.pairingToken) }
     var showToken by remember { mutableStateOf(false) }
     var advancedExpanded by rememberSaveable { mutableStateOf(false) }
-    var accessExpanded by rememberSaveable { mutableStateOf(false) }
     var profileExpanded by rememberSaveable { mutableStateOf(false) }
     var assistantExpanded by rememberSaveable { mutableStateOf(false) }
-    var selectedShortcut by remember { mutableStateOf<AppShortcut?>(null) }
     var voiceFeedback by remember { mutableStateOf(config.voiceFeedback) }
     var localFirst by remember { mutableStateOf(config.localFirst) }
     var profileDraft by remember(operatorProfile) { mutableStateOf(operatorProfile) }
@@ -855,24 +749,13 @@ internal fun ConnectionsPage(
         pairingToken = config.pairingToken
     }
 
-    fun openShortcut(shortcut: AppShortcut) {
-        val intent = context.packageManager.getLaunchIntentForPackage(shortcut.packageName)
-        if (intent != null) {
-            runCatching { context.startActivity(intent) }
-                .onSuccess { onStatus("${shortcut.name} opened. No Marcus authorization was granted.") }
-                .onFailure { onStatus("${shortcut.name} could not open. No connection was made.") }
-        } else {
-            onStatus("${shortcut.name} is not available to this app. Open it manually; no connection was made.")
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-        item { AgentPageTitle("Connections", "Brain pairing, real phone permissions and clearly labelled app shortcuts.") }
+        item { AgentPageTitle("Connections", "Brain pairing, preferences and phone permissions.") }
         item {
             MarcusCard {
                 Text("Brain pairing", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
@@ -949,67 +832,6 @@ internal fun ConnectionsPage(
                 }
             }
         }
-        item {
-            MarcusCard {
-                Text("App shortcuts", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
-                Text(
-                    "Setup explains each app's availability and can open the installed app. It does not OAuth-connect an account or mark an app as connected. Real connectors appear here only after a server-side auth/API flow is configured.",
-                    color = MarcusColors.current.secondaryText,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-                marcusAppShortcuts.forEach { shortcut ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(shortcut.name, color = MarcusColors.current.text, fontSize = 13.sp)
-                            Text("Shortcut only · not connected", color = MarcusColors.current.mutedText, fontSize = 11.sp)
-                        }
-                        TextButton(onClick = { selectedShortcut = shortcut }) {
-                            Text("Setup", color = MarcusColors.current.accent, fontSize = 12.sp)
-                        }
-                    }
-                    HorizontalDivider(color = MarcusColors.current.outline)
-                }
-            }
-        }
-        item {
-            MarcusCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Marcus nudge", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
-                        Text(
-                            when {
-                                overlayRunning -> "Camera-circle nudge active · tap to talk"
-                                phoneState.overlay -> "Permission granted · nudge stopped"
-                                else -> "Display-over-apps permission needed"
-                            },
-                            color = MarcusColors.current.secondaryText,
-                            fontSize = 11.sp
-                        )
-                    }
-                    Switch(checked = overlayRunning, onCheckedChange = { onToggleOverlay() }, enabled = !busy)
-                }
-                Text(
-                    "Tap the circle to expand and talk; replies use your Voice feedback setting. Cutout alignment and touch vary by OEM/status bar. This is tap-to-talk, not always-listening, and Android may stop the foreground service.",
-                    color = MarcusColors.current.mutedText,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-            }
-        }
-        item {
-            TextButton(onClick = { accessExpanded = !accessExpanded }) {
-                Text(
-                    if (accessExpanded) "Hide device access & preferences" else "Device access & preferences",
-                    color = MarcusColors.current.accent
-                )
-            }
-        }
-        if (accessExpanded) {
             item { DeviceAccessSection(phoneState, onRequestPermissions, onStatus, context) }
             item {
                 MarcusCard {
@@ -1022,7 +844,6 @@ internal fun ConnectionsPage(
                         localFirst = it
                         onLocalFirstChange(it)
                     }
-                    TextButton(onClick = onStopVoice) { Text("Stop current voice", color = MarcusColors.current.secondaryText) }
                 }
             }
             item {
@@ -1038,32 +859,6 @@ internal fun ConnectionsPage(
                     if (assistantExpanded) AssistantSetup()
                 }
             }
-        }
-        }
-        selectedShortcut?.let { shortcut ->
-            AlertDialog(
-                onDismissRequest = { selectedShortcut = null },
-                title = { Text("${shortcut.name} connection") },
-                text = {
-                    Text(
-                        "Status: not connected. Marcus does not yet have a configured authentication/API connector for this app. " +
-                            "You can open the app and sign in there, but returning to Marcus will not grant account access. " +
-                            "Never enter your app password into Marcus. A Connected status will appear only after a real connector is configured and authorized.",
-                        color = MarcusColors.current.secondaryText,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        selectedShortcut = null
-                        openShortcut(shortcut)
-                    }) { Text("Open app") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { selectedShortcut = null }) { Text("Close") }
-                }
-            )
         }
     }
 }
@@ -1093,7 +888,7 @@ private fun ProfileFields(
         value = profile.name,
         onValueChange = { onChange(profile.copy(name = it.take(40))) },
         enabled = !busy,
-        label = { Text("Name") },
+        label = { Text("Your name") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
         colors = MarcusFieldColors()
@@ -1102,7 +897,7 @@ private fun ProfileFields(
         value = profile.callSign,
         onValueChange = { onChange(profile.copy(callSign = it.take(24))) },
         enabled = !busy,
-        label = { Text("Short label (optional)") },
+        label = { Text("Short label / call sign (optional)") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
         colors = MarcusFieldColors()
@@ -1111,7 +906,7 @@ private fun ProfileFields(
         value = profile.title,
         onValueChange = { onChange(profile.copy(title = it.take(60))) },
         enabled = !busy,
-        label = { Text("Interface title") },
+        label = { Text("Display title (optional)") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
         colors = MarcusFieldColors()
@@ -1135,6 +930,19 @@ private fun DeviceAccessSection(
     MarcusCard {
         Text("Device access", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
         Text("Granted rows open the relevant system settings for review", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
+        DeviceAccessRow("Display over other apps (Dynamic Island)", state.overlay) {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                )
+            }.onFailure { onStatus("Overlay settings are unavailable: ${it.message}") }
+        }
+        DeviceAccessRow(
+            "Contacts (for voice calling)",
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        ) {
+            onRequestPermissions(arrayOf(Manifest.permission.READ_CONTACTS))
+        }
         DeviceAccessRow("SMS & phone call", state.sms && state.phone) {
             onRequestPermissions(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE))
         }
@@ -1184,6 +992,8 @@ private fun IslandDiagnosticRow(label: String, value: String) {
 internal fun IslandPage(
     config: MarcusConfig,
     phoneState: StarkPhoneState,
+    overlayRunning: Boolean,
+    onToggleOverlay: () -> Unit,
     onRequestPermissions: (Array<String>) -> Unit,
     onStatus: (String) -> Unit,
     onStopVoice: () -> Unit
@@ -1223,6 +1033,31 @@ internal fun IslandPage(
                 "Dynamic Island",
                 "Top-centre capsule around the camera area, positioned from real device geometry. Android system limits apply — see strategy below."
             )
+        }
+        item {
+            MarcusCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Dynamic Island", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+                        Text(
+                            when {
+                                overlayRunning -> "Active · tap the top capsule to talk"
+                                phoneState.overlay -> "Permission granted · island is off"
+                                else -> "Needs Display over other apps permission (Connections → Device access)"
+                            },
+                            color = MarcusColors.current.secondaryText,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(checked = overlayRunning, onCheckedChange = { onToggleOverlay() })
+                }
+                Text(
+                    "The capsule stays at the top of the screen for talk and status. Wake listening and voice controls are below.",
+                    color = MarcusColors.current.mutedText,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+            }
         }
         item {
             MarcusCard {
@@ -1393,54 +1228,9 @@ internal fun IslandPage(
         }
         item {
             MarcusCard {
-                Text("Permissions", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Granted rows open the relevant Android settings for review.",
-                    color = MarcusColors.current.secondaryText,
-                    fontSize = 12.sp
-                )
-                DeviceAccessRow("Display over other apps (island)", permissions.overlay) {
-                    runCatching {
-                        context.startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}")
-                            )
-                        )
-                    }.onFailure { onStatus("Overlay settings are unavailable: ${it.message}") }
-                }
-                DeviceAccessRow("Microphone", permissions.microphone) {
-                    onRequestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO))
-                }
-                DeviceAccessRow("Contacts (for “call Mom”)", permissions.contacts) {
-                    onRequestPermissions(arrayOf(Manifest.permission.READ_CONTACTS))
-                }
-                DeviceAccessRow("Phone call (direct calling)", permissions.callPhone) {
-                    onRequestPermissions(arrayOf(Manifest.permission.CALL_PHONE))
-                }
-                DeviceAccessRow("Notification access", permissions.notificationAccess) {
-                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                }
-                DeviceAccessRow("Posted notifications", permissions.notificationsPosted) {
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        onRequestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
-                    } else {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        )
-                    }
-                }
-            }
-        }
-        item {
-            MarcusCard {
                 Text("How positioning works", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Android puts app overlays below critical system windows, so no overlay can truly sit above the status bar. " +
-                        "Strategy A centres the capsule on the real camera cutout and draws into that region where the OEM allows it. " +
-                        "Strategy B (Android 16 Live Updates) needs compile/target SDK 36 and is not claimed by this build. " +
-                        "Strategy C sits flush below the status-bar inset. The diagnostics above show which strategy your device actually gets.",
+                    "Android keeps overlays below system windows, so the capsule draws into the camera area where your device allows it, otherwise it sits flush below the status bar. Live coordinates and the active strategy are in Diagnostics above — the calibration slider fine-tunes it.",
                     color = MarcusColors.current.secondaryText,
                     fontSize = 12.sp,
                     lineHeight = 18.sp
