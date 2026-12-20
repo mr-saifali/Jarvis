@@ -1,17 +1,15 @@
 package com.jarvis.agent.service
 
 import com.jarvis.agent.data.OperatorProfile
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ModelDiagnosticTest {
     @Test
     fun modelErrorIsTrimmedAndBounded() {
-        val response = JSONObject().put("modelError", "  ${"x".repeat(600)}  ")
-
-        assertEquals("x".repeat(500), modelErrorDetail(response))
-        assertEquals("", modelErrorDetail(JSONObject()))
+        assertEquals("x".repeat(500), cleanModelErrorDetail("  ${"x".repeat(600)}  "))
+        assertEquals("", cleanModelErrorDetail(null))
+        assertEquals("", cleanModelErrorDetail("  \n"))
     }
 
     @Test

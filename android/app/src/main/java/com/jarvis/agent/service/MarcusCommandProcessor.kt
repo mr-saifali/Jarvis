@@ -101,7 +101,10 @@ data class CommandOutcome(
 }
 
 internal fun modelErrorDetail(response: JSONObject): String =
-    response.optString("modelError", "").trim().take(500)
+    cleanModelErrorDetail(response.optString("modelError", ""))
+
+internal fun cleanModelErrorDetail(value: String?): String =
+    value.orEmpty().trim().take(500)
 
 enum class AutonomyMode(val label: String, val description: String, val requiresReview: Boolean) {
     AUTO("Auto", "Local-first when safe; existing cloud approvals stay unchanged.", false),
