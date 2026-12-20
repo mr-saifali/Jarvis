@@ -18,6 +18,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 class MarcusNotificationService : NotificationListenerService() {
 
+    enum class NotificationReplyResult { Sent, NoListener, NoAction, Failed }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
@@ -29,7 +31,6 @@ class MarcusNotificationService : NotificationListenerService() {
 
         private val replyActionsByKey = ConcurrentHashMap<String, Notification.Action>()
 
-        enum class NotificationReplyResult { Sent, NoListener, NoAction, Failed }
 
         /**
          * Reply through the target notification's own RemoteInput action.

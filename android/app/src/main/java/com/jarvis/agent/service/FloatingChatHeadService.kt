@@ -149,6 +149,9 @@ class FloatingChatHeadService : Service() {
         const val ACTION_EMERGENCY_STOP = "com.jarvis.agent.DYNAMIC_ISLAND_EMERGENCY_STOP"
         const val EXTRA_WAKE_ENABLED = "wake_enabled"
 
+        private val IVORY = Color.rgb(236, 236, 236)
+        private val ASH = Color.rgb(180, 180, 180)
+
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running
 
@@ -1331,8 +1334,4 @@ class FloatingChatHeadService : Service() {
         }
     }
 
-    companion object {
-        private val IVORY = Color.rgb(236, 236, 236)
-        private val ASH = Color.rgb(180, 180, 180)
-    }
 }
