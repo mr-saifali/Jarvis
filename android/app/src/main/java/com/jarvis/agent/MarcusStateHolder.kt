@@ -31,12 +31,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class SandboxCheck(
-    val ready: Boolean,
-    val label: String,
-    val notice: String
-)
-
 /**
  * Single owner of chat/settings state and command logic (v3 refactor).
  *
@@ -85,22 +79,8 @@ class MarcusStateHolder(
     private val _pairingPaused = MutableStateFlow(config.pairingPaused)
     val pairingPaused: StateFlow<Boolean> = _pairingPaused.asStateFlow()
 
-    private val _sandboxMode = MutableStateFlow(false)
-    val sandboxMode: StateFlow<Boolean> = _sandboxMode.asStateFlow()
-
-    private val _sandboxReady = MutableStateFlow(false)
-    val sandboxReady: StateFlow<Boolean> = _sandboxReady.asStateFlow()
-
-    private val _sandboxStatusLabel = MutableStateFlow("Setup required / not connected")
-    val sandboxStatusLabel: StateFlow<String> = _sandboxStatusLabel.asStateFlow()
-
-    private val _pendingSandboxCommand = MutableStateFlow<String?>(null)
-    val pendingSandboxCommand: StateFlow<String?> = _pendingSandboxCommand.asStateFlow()
-
     private val _pendingApprovalId = MutableStateFlow<String?>(null)
     val pendingApprovalId: StateFlow<String?> = _pendingApprovalId.asStateFlow()
-
-    private var sandboxStatusGeneration = 0
 
     fun close() {
         scope.cancel()
@@ -112,7 +92,7 @@ class MarcusStateHolder(
     }
 
     fun updateCommandText(text: String) {
-        _commandText.value = text.take(if (_sandboxMode.value) 20_000 else 1_000)
+        _commandText.value = text.take(1_000)
         _chatNotice.value = ""
     }
 
@@ -138,31 +118,12 @@ class MarcusStateHolder(
         ExecutionStore.clear()
         _commandText.value = ""
         _chatNotice.value = ""
-        _pendingSandboxCommand.value = null
         _pendingApprovalId.value = null
-        _sandboxMode.value = false
-        _sandboxReady.value = false
-        _sandboxStatusLabel.value = "Setup required / not connected"
     }
 
     fun submitCommand(raw: String, source: String = "Text") {
         val prompt = raw.trim()
         if (prompt.isBlank() || _busy.value) return
-        val sandboxPrefix = prompt.startsWith("sandbox:", ignoreCase = true)
-        if (_sandboxMode.value || sandboxPrefix) {
-            val command = if (sandboxPrefix) prompt.substringAfter(':', "").trim() else prompt
-            if (command.isBlank() || command.length > 20_000) {
-                _chatNotice.value = "Enter a terminal command between 1 and 20000 characters. Nothing was submitted."
-                return
-            }
-            if (!_sandboxReady.value) {
-                _chatNotice.value = "Terminal: ${_sandboxStatusLabel.value}. Open Terminal to refresh provider setup; nothing was submitted."
-                return
-            }
-            _commandText.value = ""
-            _pendingSandboxCommand.value = command
-            return
-        }
         _commandText.value = ""
         executeRequest(prompt.take(1_000), source)
     }
@@ -210,108 +171,6 @@ class MarcusStateHolder(
             } finally {
                 _activeEntryId.value = null
                 _busy.value = false
-            }
-        }
-    }
-
-    private fun executeSandbox(command: String) {
-        if (_busy.value) return
-        if (!_sandboxReady.value) {
-            _pendingSandboxCommand.value = null
-            _chatNotice.value = "Terminal: ${_sandboxStatusLabel.value}. Provider setup changed or is unconfirmed; nothing was submitted."
-            return
-        }
-        val id = ExecutionStore.begin(command, AutonomyMode.CODE, "Sandbox")
-        _activeEntryId.value = id
-        _busy.value = true
-        _chatNotice.value = ""
-        scope.launch {
-            try {
-                ExecutionStore.event(
-                    id,
-                    "Confirmed external sandbox request",
-                    "Requesting a fresh external VM. No execution or cleanup is assumed yet."
-                )
-                val result = commandProcessor.process(
-                    rawInput = command,
-                    phoneState = PhoneStateMonitor.collect(appContext),
-                    speakResponse = false,
-                    mode = AutonomyMode.CODE,
-                    reviewConfirmed = true
-                )
-                ExecutionStore.complete(id, result)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                MarcusLogStore.append("Sandbox command error: ${e.message}")
-                ExecutionStore.complete(
-                    id,
-                    CommandOutcome(
-                        "The sandbox result could not be confirmed. Check the provider dashboard before retrying; no success or cleanup is assumed.",
-                        CommandState.SANDBOX_FAILED,
-                        _operatorProfile.value
-                    )
-                )
-            } finally {
-                _activeEntryId.value = null
-                _busy.value = false
-            }
-        }
-    }
-
-    fun confirmSandbox() {
-        val command = _pendingSandboxCommand.value ?: return
-        _pendingSandboxCommand.value = null
-        executeSandbox(command)
-    }
-
-    fun dismissSandbox() {
-        if (!_busy.value) _pendingSandboxCommand.value = null
-    }
-
-    fun setSandboxMode(enabled: Boolean) {
-        if (_busy.value) return
-        val generation = sandboxStatusGeneration + 1
-        sandboxStatusGeneration = generation
-        _sandboxMode.value = enabled
-        _sandboxReady.value = false
-        _sandboxStatusLabel.value = if (enabled) "Checking setup / not connected" else "Setup required / not connected"
-        _pendingSandboxCommand.value = null
-        _commandText.value = ""
-        _chatNotice.value = ""
-        if (!enabled) return
-        _chatNotice.value = "Checking sandbox provider setup. This is not a live execution or internet test."
-        scope.launch {
-            val check = try {
-                val status = MarcusApiClient(config).sandboxStatus()
-                val configured = status.optBoolean("configured", false)
-                if (configured) {
-                    SandboxCheck(
-                        ready = true,
-                        label = "Configured / live connection unverified",
-                        notice = "${status.optString("provider", "sandbox")} provider is configured. This is setup state, not live reachability or isolation proof. Each confirmed run uses a fresh sandbox and returns a cleanup receipt."
-                    )
-                } else {
-                    SandboxCheck(
-                        ready = false,
-                        label = "Setup required / not connected",
-                        notice = "Terminal setup required / not connected: ${status.optString("status", "setup_required").replace('_', ' ')}. Configure the Brain provider and reopen Terminal; nothing can be submitted yet."
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                MarcusLogStore.append("Sandbox status unavailable: ${e.message}")
-                SandboxCheck(
-                    ready = false,
-                    label = "Status unavailable / not connected",
-                    notice = "Sandbox provider status is unavailable and connection is unverified. No active connection or execution is assumed."
-                )
-            }
-            if (_sandboxMode.value && generation == sandboxStatusGeneration) {
-                _sandboxReady.value = check.ready
-                _sandboxStatusLabel.value = check.label
-                _chatNotice.value = check.notice
             }
         }
     }

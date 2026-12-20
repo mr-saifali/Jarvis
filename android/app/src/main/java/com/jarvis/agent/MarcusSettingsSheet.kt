@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -88,9 +87,6 @@ fun MarcusSettingsSheet(
     onRequestPermissions: (Array<String>) -> Unit,
     onStatus: (String) -> Unit,
     onStopVoice: () -> Unit,
-    sandboxMode: Boolean,
-    sandboxStatusLabel: String,
-    onSandboxModeChange: (Boolean) -> Unit,
     onNewChat: () -> Unit
 ) {
     val palette = MarcusColors.current
@@ -190,48 +186,6 @@ fun MarcusSettingsSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Terminal,
-                            contentDescription = null,
-                            tint = palette.text,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
-                        ) {
-                            Text(
-                                "Terminal mode",
-                                color = palette.text,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                if (sandboxMode) {
-                                    sandboxStatusLabel
-                                } else {
-                                    "Run isolated Linux sandbox commands"
-                                },
-                                color = palette.secondaryText,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp
-                            )
-                        }
-                        Switch(
-                            checked = sandboxMode,
-                            onCheckedChange = onSandboxModeChange,
-                            enabled = !busy
-                        )
-                    }
-                    HorizontalDivider(
-                        color = palette.outline,
-                        modifier = Modifier.padding(start = 46.dp)
-                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

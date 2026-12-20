@@ -154,10 +154,6 @@ class MarcusApiClient(private val config: MarcusConfig) {
         requestWithoutBody("GET", "/api/briefing")
     }
 
-    suspend fun sandboxStatus(): JSONObject = withContext(Dispatchers.IO) {
-        requestWithoutBody("GET", "/api/sandbox/status")
-    }
-
     suspend fun runSandboxTerminal(command: String, timeoutMs: Int = 20_000): JSONObject =
         withContext(Dispatchers.IO) {
             val clean = command.trim()

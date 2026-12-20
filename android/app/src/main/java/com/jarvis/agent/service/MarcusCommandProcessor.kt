@@ -139,29 +139,10 @@ class MarcusCommandProcessor(context: Context) {
     ): CommandOutcome {
         val input = rawInput.trim()
         val profile = profiles.profile
-        val sandboxPrefix = input.startsWith("sandbox:", ignoreCase = true)
-        val sandboxRequested = mode == AutonomyMode.CODE || sandboxPrefix
-        val inputLimit = if (sandboxRequested) 20_000 else 1_000
-        if (input.isEmpty() || input.length > inputLimit) {
-            return finish(CommandOutcome("Enter a command between 1 and $inputLimit characters.", CommandState.ERROR, profile), speakResponse)
-        }
-        if (sandboxRequested && mode != AutonomyMode.CODE) {
-            return CommandOutcome(
-                "Terminal commands run only in Sandbox mode after your explicit confirmation. No provider request was made. Open Terminal mode in Marcus chat and review the command there.",
-                CommandState.APPROVAL,
-                profile
-            )
-        }
-        if (mode == AutonomyMode.CODE) {
-            if (!reviewConfirmed) {
-                return CommandOutcome(
-                    "Review this terminal command before anything is submitted. No sandbox was created and no command was run.",
-                    CommandState.APPROVAL,
-                    profile
-                )
-            }
-            val command = if (sandboxPrefix) input.substringAfter(':', "").trim() else input
-            return runSandbox(command, profile)
+        // No manual terminal mode: code execution happens only when the Brain
+        // plans the run_sandbox_command tool action and the user approves it.
+        if (input.isEmpty() || input.length > 1_000) {
+            return finish(CommandOutcome("Enter a command between 1 and 1000 characters.", CommandState.ERROR, profile), speakResponse)
         }
         if (mode.requiresReview && !reviewConfirmed) {
             return CommandOutcome(
@@ -344,41 +325,6 @@ class MarcusCommandProcessor(context: Context) {
             ),
             modelError = modelErrorDetail(response)
         )
-    }
-
-    private suspend fun runSandbox(command: String, profile: OperatorProfile): CommandOutcome {
-        if (command.isEmpty() || command.length > 20_000) {
-            return CommandOutcome(
-                "Enter a terminal command between 1 and 20000 characters. No sandbox was created.",
-                CommandState.SANDBOX_FAILED,
-                profile
-            )
-        }
-        return try {
-            val response = apiClient.runSandboxTerminal(command)
-            sandboxCommandOutcome(response, profile, command)
-        } catch (_: PairingRequired) {
-            CommandOutcome(
-                "Brain pairing needs attention before a sandbox can be requested. Execution is not confirmed; open Settings → Connections and tap Pair now.",
-                CommandState.SANDBOX_FAILED,
-                profile
-            )
-        } catch (e: IllegalArgumentException) {
-            CommandOutcome(
-                "Sandbox request was not accepted: ${e.message ?: "invalid request"}. No success is assumed.",
-                CommandState.SANDBOX_FAILED,
-                profile
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            MarcusLogStore.append("Sandbox result unconfirmed: ${e.message}")
-            CommandOutcome(
-                "The sandbox result could not be confirmed. The request may have reached the provider; check the provider dashboard before retrying. No success or cleanup is assumed.",
-                CommandState.SANDBOX_FAILED,
-                profile
-            )
-        }
     }
 
     /** Second-turn answer to "Which one shall I call?" clarification. */
@@ -680,57 +626,3 @@ internal fun localExecutionSucceeded(
     failedSteps: Int
 ): Boolean = status == "completed" && expectedActions > 0 &&
     resultCount == expectedActions && accepted == expectedActions && failedSteps == 0
-
-/** Maps only an explicit external-VM receipt; missing fields never become success. */
-internal fun sandboxCommandOutcome(
-    response: JSONObject,
-    profile: OperatorProfile,
-    command: String
-): CommandOutcome {
-    val exitCode = response.optInt("exitCode", Int.MIN_VALUE)
-    val cleanup = response.optString("cleanup", "not reported").ifBlank { "not reported" }
-    val reportedOk = response.optBoolean("ok", false)
-    val cleanupConfirmed = cleanup == "destroyed" || cleanup == "already_absent"
-    val ok = reportedOk && exitCode == 0 && cleanupConfirmed
-    val stdout = response.optString("stdout", "").take(12_000)
-    val stderr = response.optString("stderr", "").take(4_000)
-    val duration = response.optLong("durationMs", -1L)
-    val provider = response.optString("provider", "not reported").ifBlank { "not reported" }
-    val error = response.optString("error", "").trim()
-    val headline = when {
-        ok -> "Ephemeral sandbox command completed with exit code 0."
-        reportedOk -> "The sandbox returned an incomplete receipt. No success is assumed."
-        error.isNotBlank() -> error
-        else -> "Sandbox execution failed or could not be confirmed. No success is assumed."
-    }
-    val message = buildString {
-        append(headline)
-        append("\n\nProvider: ").append(provider)
-        append("\nMode: ").append(response.optString("mode", "not reported"))
-        append("\nExit code: ").append(if (exitCode == Int.MIN_VALUE) "not reported" else exitCode.toString())
-        append("\nCleanup: ").append(cleanup)
-        if (duration >= 0) append("\nDuration: ").append(duration).append(" ms")
-        response.optString("errorKind", "").takeIf { it.isNotBlank() }?.let {
-            append("\nError kind: ").append(it)
-        }
-        if (stdout.isNotBlank()) append("\n\nstdout:\n").append(stdout)
-        if (stderr.isNotBlank()) append("\n\nstderr:\n").append(stderr)
-        append("\n\nFresh VM per run; files do not persist between runs. Output is capped. Public internet is requested and private/metadata deny rules are configured; provider enforcement and live effects are not independently verified.")
-    }
-    val detail = "provider=$provider · exitCode=${if (exitCode == Int.MIN_VALUE) "not reported" else exitCode} · cleanup=$cleanup" +
-        if (duration >= 0) " · duration=${duration}ms" else ""
-    return CommandOutcome(
-        message = message,
-        state = if (ok) CommandState.SANDBOX_SUCCEEDED else CommandState.SANDBOX_FAILED,
-        profile = profile,
-        actionReceipts = listOf(
-            CommandActionReceipt(
-                label = "Terminal: ${command.take(120)}",
-                type = "sandbox_terminal",
-                status = if (ok) "done" else "failed",
-                detail = detail,
-                source = "sandbox"
-            )
-        )
-    )
-}

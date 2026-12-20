@@ -108,10 +108,6 @@ fun MarcusApp(
     val settingsStatus by stateHolder.settingsStatus.collectAsState()
     val phoneState by stateHolder.phoneState.collectAsState()
     val pairingPaused by stateHolder.pairingPaused.collectAsState()
-    val sandboxMode by stateHolder.sandboxMode.collectAsState()
-    val sandboxReady by stateHolder.sandboxReady.collectAsState()
-    val sandboxStatusLabel by stateHolder.sandboxStatusLabel.collectAsState()
-    val pendingSandboxCommand by stateHolder.pendingSandboxCommand.collectAsState()
     val pendingApprovalId by stateHolder.pendingApprovalId.collectAsState()
 
     val runtimePermissionsLauncher = rememberLauncherForActivityResult(
@@ -198,10 +194,6 @@ fun MarcusApp(
                     entries = entries,
                     commandText = commandText,
                     onCommandTextChange = stateHolder::updateCommandText,
-                    sandboxMode = sandboxMode,
-                    sandboxReady = sandboxReady,
-                    sandboxStatusLabel = sandboxStatusLabel,
-                    onSandboxModeChange = stateHolder::setSandboxMode,
                     busy = busy,
                     activeEntryId = activeEntryId,
                     notice = chatNotice,
@@ -240,9 +232,6 @@ fun MarcusApp(
                     onRequestPermissions = { runtimePermissionsLauncher.launch(it) },
                     onStatus = stateHolder::setSettingsStatus,
                     onStopVoice = stateHolder::stopVoice,
-                    sandboxMode = sandboxMode,
-                    sandboxStatusLabel = sandboxStatusLabel,
-                    onSandboxModeChange = stateHolder::setSandboxMode,
                     onNewChat = {
                         stateHolder.newChat()
                         routeName = MarcusRoute.CHAT.name
@@ -265,15 +254,6 @@ fun MarcusApp(
         }
     }
 
-    pendingSandboxCommand?.let { command ->
-        SandboxDialog(
-            command = command,
-            canRun = !busy && sandboxReady,
-            busy = busy,
-            onDismiss = stateHolder::dismissSandbox,
-            onConfirm = stateHolder::confirmSandbox
-        )
-    }
 }
 
 @Composable
@@ -343,70 +323,6 @@ private fun ApprovalDialog(
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !busy) {
                 Text("Back", color = palette.text)
-            }
-        }
-    )
-}
-
-@Composable
-private fun SandboxDialog(
-    command: String,
-    canRun: Boolean,
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit
-) {
-    val palette = MarcusColors.current
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        shape = RoundedCornerShape(24.dp),
-        containerColor = palette.surface,
-        title = {
-            Text(
-                "Run in external sandbox?",
-                color = palette.text,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        text = {
-            Text(
-                modifier = Modifier
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-                text = buildString {
-                    append("Command:\n")
-                    append(command)
-                    if (command.length > 4_000) append("\n\nScroll above to review the full ${command.length}-character command.")
-                    append("\n\nThis requests a one-shot external Linux sandbox; it is not a persistent interactive session. ")
-                    append("Guest files are temporary and do not persist between runs. ")
-                    append("Network access is blocked by provider policy; live isolation and egress enforcement are not verified here. ")
-                    append("Brain credentials are not forwarded. Maximum command time is 30 seconds. ")
-                    append("A result is successful only with exit code 0 and confirmed cleanup.")
-                },
-                color = palette.secondaryText,
-                fontSize = 14.sp,
-                lineHeight = 21.sp
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                enabled = canRun,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.accent,
-                    contentColor = palette.onAccent,
-                    disabledContainerColor = palette.surfaceVariant,
-                    disabledContentColor = palette.mutedText
-                )
-            ) {
-                Text("Run in sandbox", fontWeight = FontWeight.SemiBold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) {
-                Text("Cancel", color = palette.text)
             }
         }
     )
