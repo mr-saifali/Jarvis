@@ -8,6 +8,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +31,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
@@ -35,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,8 +55,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -82,12 +93,18 @@ fun MarcusMessageBubble(
     onCancel: (WorkbenchEntry) -> Unit,
     onReplay: (CommandOutcome) -> Unit,
     onStopVoice: () -> Unit,
-    onRetry: (String) -> Unit
+    onRetry: (String) -> Unit,
+    onEditPrompt: (WorkbenchEntry) -> Unit = {},
+    entranceSeen: (String) -> Boolean = { false },
+    markEntranceSeen: (String) -> Unit = {}
 ) {
     val palette = MarcusColors.current
     val density = LocalDensity.current
     val liftPx = with(density) { 16.dp.toPx() }
-    val userEntrance = rememberEntranceAlpha("user-${entry.id}")
+    val userEntrance = rememberEntranceAlpha(
+        "user-${entry.id}",
+        skipInitial = entranceSeen("user-${entry.id}")
+    ) { markEntranceSeen("user-${entry.id}") }
     Column(modifier = Modifier.fillMaxWidth()) {
         // User turn
         Column(
@@ -120,6 +137,14 @@ fun MarcusMessageBubble(
                 color = palette.mutedText,
                 fontSize = 11.sp
             )
+            if (isLatest && !busy) {
+                TextButton(
+                    onClick = { onEditPrompt(entry) },
+                    modifier = Modifier.padding(end = 2.dp)
+                ) {
+                    Text("Edit", color = palette.accent, fontSize = 12.sp)
+                }
+            }
         }
 
         // Marcus turn
@@ -157,7 +182,9 @@ fun MarcusMessageBubble(
                     onCancel = onCancel,
                     onReplay = onReplay,
                     onStopVoice = onStopVoice,
-                    onRetry = onRetry
+                    onRetry = onRetry,
+                    entranceSeen = entranceSeen,
+                    markEntranceSeen = markEntranceSeen
                 )
             }
         }
@@ -169,9 +196,16 @@ fun MarcusMessageBubble(
  * first composes (and again when a pending turn resolves into an outcome).
  */
 @Composable
-private fun rememberEntranceAlpha(key: Any?): Float {
-    var shown by remember(key) { mutableStateOf(false) }
-    LaunchedEffect(key) { shown = true }
+private fun rememberEntranceAlpha(
+    key: Any?,
+    skipInitial: Boolean = false,
+    onShown: () -> Unit = {}
+): Float {
+    var shown by remember(key) { mutableStateOf(skipInitial) }
+    LaunchedEffect(key) {
+        shown = true
+        onShown()
+    }
     val alpha by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
@@ -190,12 +224,17 @@ private fun AssistantBody(
     onCancel: (WorkbenchEntry) -> Unit,
     onReplay: (CommandOutcome) -> Unit,
     onStopVoice: () -> Unit,
-    onRetry: (String) -> Unit
+    onRetry: (String) -> Unit,
+    entranceSeen: (String) -> Boolean = { false },
+    markEntranceSeen: (String) -> Unit = {}
 ) {
     val outcome = entry.outcome
     val density = LocalDensity.current
     val liftPx = with(density) { 16.dp.toPx() }
-    val entrance = rememberEntranceAlpha("${entry.id}:${outcome?.state?.name ?: "pending"}")
+    val entranceKey = "${entry.id}:${outcome?.state?.name ?: "pending"}"
+    val entrance = rememberEntranceAlpha(entranceKey, skipInitial = entranceSeen(entranceKey)) {
+        markEntranceSeen(entranceKey)
+    }
     val animatedModifier = Modifier.graphicsLayer {
         this.alpha = entrance
         translationY = (1f - entrance) * liftPx
@@ -311,6 +350,86 @@ private fun TypingDots() {
 }
 
 @Composable
+private fun AssistantMessageText(message: String, animateReveal: Boolean, codeBackground: Color) {
+    val visibleText = rememberAssistantRevealText(message, animateReveal)
+    val revealing = visibleText.length < message.length
+    val segments = remember(visibleText) { markdownSegments(visibleText) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        segments.forEachIndexed { index, segment ->
+            if (segment.isCode) {
+                CodeBlockSegment(segment.text.trimEnd('\n'), index, codeBackground, showCopy = !revealing)
+            } else if (segment.text.isNotBlank()) {
+                SelectionContainer {
+                    Text(
+                        buildAssistantMarkdown(
+                            segment.text.trim(),
+                            codeBackground,
+                            MarcusColors.current.accent
+                        ),
+                        color = MarcusColors.current.text,
+                        fontSize = 15.sp,
+                        lineHeight = 23.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodeBlockSegment(code: String, index: Int, codeBackground: Color, showCopy: Boolean) {
+    val palette = MarcusColors.current
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(index, code) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_600)
+            copied = false
+        }
+    }
+    val scroll = rememberScrollState()
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = codeBackground,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            if (showCopy) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(end = 4.dp, top = 2.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    IconButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(code))
+                            copied = true
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                            contentDescription = if (copied) "Code copied" else "Copy code",
+                            tint = palette.secondaryText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+            Text(
+                code,
+                color = palette.text,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                modifier = Modifier
+                    .horizontalScroll(scroll)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun OutcomeContent(
     entry: WorkbenchEntry,
     outcome: CommandOutcome,
@@ -343,14 +462,7 @@ private fun OutcomeContent(
             )
         }
 
-        SelectionContainer {
-            Text(
-                rememberAssistantReveal(outcome.message, isLatest, palette.surfaceVariant),
-                color = palette.text,
-                fontSize = 15.sp,
-                lineHeight = 23.sp
-            )
-        }
+        AssistantMessageText(outcome.message, isLatest, palette.surfaceVariant)
 
         if (outcome.modelError.isNotBlank()) {
             Surface(
@@ -390,7 +502,17 @@ private fun OutcomeContent(
         ApprovalContent(entry, outcome, busy, onApprove, onCancel)
 
         if (isLatest && outcome.state != CommandState.SANDBOX_SUCCEEDED && outcome.state != CommandState.SANDBOX_FAILED) {
-            ReplyActions(outcome, entry.prompt, onReplay, onStopVoice, onRetry)
+            val errorState = outcome.state == CommandState.ERROR || outcome.state == CommandState.FAILED ||
+                outcome.state == CommandState.LOCAL_FAILED || outcome.state == CommandState.SANDBOX_FAILED
+            ReplyActions(
+                outcome = outcome,
+                prompt = entry.prompt,
+                onReplay = onReplay,
+                onStopVoice = onStopVoice,
+                onRetry = onRetry,
+                showRegenerate = !errorState && outcome.state != CommandState.APPROVAL &&
+                    outcome.state != CommandState.QUEUED
+            )
         }
     }
 }
@@ -435,7 +557,8 @@ private fun ReplyActions(
     prompt: String,
     onReplay: (CommandOutcome) -> Unit,
     onStopVoice: () -> Unit,
-    onRetry: (String) -> Unit
+    onRetry: (String) -> Unit,
+    showRegenerate: Boolean
 ) {
     val showRetry = outcome.state == CommandState.ERROR ||
         outcome.state == CommandState.FAILED ||
@@ -450,11 +573,40 @@ private fun ReplyActions(
             copied = false
         }
     }
+    val context = LocalContext.current
+    var pendingSaveText by remember { mutableStateOf<String?>(null) }
+    var saveFeedback by remember { mutableStateOf("") }
+    val saveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/markdown")
+    ) { uri ->
+        val text = pendingSaveText
+        pendingSaveText = null
+        if (uri != null && text != null) {
+            val ok = runCatching {
+                val stream = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: error("Could not open the selected file")
+                stream.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            }.isSuccess
+            saveFeedback = if (ok) "Saved" else "Save failed"
+        }
+    }
+    LaunchedEffect(saveFeedback) {
+        if (saveFeedback.isNotBlank()) {
+            delay(1_800)
+            saveFeedback = ""
+        }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (showRetry) {
             BubbleActionButton(
                 icon = Icons.Filled.Refresh,
                 description = "Retry request"
+            ) { onRetry(prompt) }
+        }
+        if (showRegenerate) {
+            BubbleActionButton(
+                icon = Icons.Filled.Refresh,
+                description = "Regenerate reply"
             ) { onRetry(prompt) }
         }
         BubbleActionButton(
@@ -463,6 +615,13 @@ private fun ReplyActions(
         ) {
             clipboard.setText(AnnotatedString(outcome.message))
             copied = true
+        }
+        BubbleActionButton(
+            icon = Icons.Filled.Save,
+            description = "Save reply as file"
+        ) {
+            pendingSaveText = outcome.message
+            saveLauncher.launch("marcus-reply.md")
         }
         BubbleActionButton(
             icon = Icons.Filled.VolumeUp,
@@ -474,6 +633,8 @@ private fun ReplyActions(
         ) { onStopVoice() }
         if (copied) {
             Text("Copied", color = palette.secondaryText, fontSize = 12.sp)
+        } else if (saveFeedback.isNotBlank()) {
+            Text(saveFeedback, color = palette.secondaryText, fontSize = 12.sp)
         }
     }
 }
@@ -635,7 +796,7 @@ private fun ApprovalContent(
  * fenced code blocks, headings and simple bullets. Unclosed markers stay
  * literal — reply text is styled, never invented or dropped.
  */
-internal fun buildAssistantMarkdown(raw: String, codeBackground: Color): AnnotatedString {
+internal fun buildAssistantMarkdown(raw: String, codeBackground: Color, linkColor: Color = Color.Unspecified): AnnotatedString {
     val builder = AnnotatedString.Builder()
     val codeBlockStyle = SpanStyle(
         fontFamily = FontFamily.Monospace,
@@ -665,25 +826,25 @@ internal fun buildAssistantMarkdown(raw: String, codeBackground: Color): Annotat
         when {
             trimmedStart.startsWith("## ") -> {
                 builder.pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp))
-                builder.appendInlineMarkdown(trimmedStart.drop(3), codeBackground)
+                builder.appendInlineMarkdown(trimmedStart.drop(3), codeBackground, linkColor)
                 builder.pop()
             }
             trimmedStart.startsWith("# ") -> {
                 builder.pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 17.sp))
-                builder.appendInlineMarkdown(trimmedStart.drop(2), codeBackground)
+                builder.appendInlineMarkdown(trimmedStart.drop(2), codeBackground, linkColor)
                 builder.pop()
             }
             trimmedStart.startsWith("- ") || trimmedStart.startsWith("• ") -> {
                 builder.append("•  ")
-                builder.appendInlineMarkdown(trimmedStart.drop(2), codeBackground)
+                builder.appendInlineMarkdown(trimmedStart.drop(2), codeBackground, linkColor)
             }
-            else -> builder.appendInlineMarkdown(line, codeBackground)
+            else -> builder.appendInlineMarkdown(line, codeBackground, linkColor)
         }
     }
     return builder.toAnnotatedString()
 }
 
-private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, codeBackground: Color) {
+private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, codeBackground: Color, linkColor: Color) {
     var i = 0
     while (i < text.length) {
         when {
@@ -723,6 +884,26 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, codeBackg
                     i++
                 }
             }
+            (text.startsWith("http://", i) || text.startsWith("https://", i)) &&
+                (i == 0 || text[i - 1].isWhitespace()) -> {
+                var j = i
+                while (j < text.length && !text[j].isWhitespace() && text[j] != ')' && text[j] != ']') j++
+                val url = text.substring(i, j).trimEnd('.', ',', ';', ':', '!', '?')
+                if (url.length > 10) {
+                    val linkStyle = if (linkColor == Color.Unspecified) {
+                        null
+                    } else {
+                        TextLinkStyles(
+                            style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
+                        )
+                    }
+                    withLink(LinkAnnotation.Url(url, linkStyle)) { append(url) }
+                    i += url.length
+                } else {
+                    append(text[i])
+                    i++
+                }
+            }
             else -> {
                 var j = i + 1
                 while (j < text.length && text[j] != '*' && text[j] != '`') j++
@@ -740,10 +921,8 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, codeBackg
  * Older turns and very long messages render in full immediately.
  */
 @Composable
-private fun rememberAssistantReveal(message: String, animate: Boolean, codeBackground: Color): AnnotatedString {
-    if (!animate || message.length > 4000) {
-        return buildAssistantMarkdown(message, codeBackground)
-    }
+private fun rememberAssistantRevealText(message: String, animate: Boolean): String {
+    if (!animate || message.length > 8000) return message
     var shown by remember(message) { mutableIntStateOf(0) }
     LaunchedEffect(message) {
         shown = 0
@@ -753,7 +932,33 @@ private fun rememberAssistantReveal(message: String, animate: Boolean, codeBackg
             delay(12)
         }
     }
-    return buildAssistantMarkdown(message.take(shown), codeBackground)
+    return message.take(shown)
+}
+
+/** Splits a reply into plain-text and fenced-code segments (fence lines dropped). */
+internal data class MarkdownSegment(val text: String, val isCode: Boolean)
+
+internal fun markdownSegments(raw: String): List<MarkdownSegment> {
+    val segments = mutableListOf<MarkdownSegment>()
+    val current = StringBuilder()
+    var inFence = false
+    fun flush() {
+        if (current.isNotEmpty()) {
+            segments += MarkdownSegment(current.toString(), inFence)
+            current.clear()
+        }
+    }
+    for (line in raw.lines()) {
+        if (line.trimStart().startsWith("```")) {
+            flush()
+            inFence = !inFence
+            continue
+        }
+        if (current.isNotEmpty()) current.append("\n")
+        current.append(line)
+    }
+    flush()
+    return segments
 }
 
 private fun chatTime(at: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))

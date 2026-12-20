@@ -40,6 +40,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.AttachFile
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
@@ -104,6 +114,12 @@ fun MarcusChatScreen(
     onReplay: (CommandOutcome) -> Unit,
     onStopVoice: () -> Unit,
     onDismissNotice: () -> Unit,
+    queuedPrompt: String?,
+    onCancelQueued: () -> Unit,
+    onSubmitImage: (String, String) -> Unit,
+    onEditPrompt: (WorkbenchEntry) -> Unit,
+    entranceSeen: (String) -> Boolean,
+    markEntranceSeen: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = MarcusColors.current
@@ -162,7 +178,10 @@ fun MarcusChatScreen(
                             onCancel = onCancel,
                             onReplay = onReplay,
                             onStopVoice = onStopVoice,
-                            onRetry = onSubmit
+                            onRetry = onSubmit,
+                            onEditPrompt = onEditPrompt,
+                            entranceSeen = entranceSeen,
+                            markEntranceSeen = markEntranceSeen
                         )
                         }
                     }
@@ -214,11 +233,35 @@ fun MarcusChatScreen(
             )
         }
 
+        if (queuedPrompt != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Queued: ${queuedPrompt.take(70)}",
+                    color = palette.secondaryText,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onCancelQueued, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Remove queued message",
+                        tint = palette.secondaryText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
         ChatComposer(
             value = commandText,
             onValueChange = onCommandTextChange,
             busy = busy,
             onSubmit = onSubmit,
+            onSubmitImage = onSubmitImage,
             onVoice = onVoice,
             onStopActive = onStopActive
         )
@@ -333,17 +376,77 @@ private fun EmptyChat() {
     }
 }
 
+private fun encodeImageDownscaled(
+    context: android.content.Context,
+    uri: Uri
+): Pair<String, ImageBitmap>? {
+    val resolver = context.contentResolver
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        ?: return null
+    var sample = 1
+    while (bounds.outWidth / sample > 1280 || bounds.outHeight / sample > 1280) sample *= 2
+    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+        ?: return null
+    val scaled = if (bitmap.width > 1280 || bitmap.height > 1280) {
+        val ratio = minOf(1280f / bitmap.width, 1280f / bitmap.height)
+        android.graphics.Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * ratio).toInt().coerceAtLeast(1),
+            (bitmap.height * ratio).toInt().coerceAtLeast(1),
+            true
+        )
+    } else {
+        bitmap
+    }
+    val out = java.io.ByteArrayOutputStream()
+    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
+    val b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    return b64 to scaled.asImageBitmap()
+}
+
 @Composable
 private fun ChatComposer(
     value: String,
     onValueChange: (String) -> Unit,
     busy: Boolean,
     onSubmit: (String) -> Unit,
+    onSubmitImage: (String, String) -> Unit,
     onVoice: () -> Unit,
     onStopActive: () -> Unit
 ) {
     val palette = MarcusColors.current
-    val canSend = !busy && value.isNotBlank()
+    val context = LocalContext.current
+    val ioScope = rememberCoroutineScope()
+    var attachedBase64 by remember { mutableStateOf<String?>(null) }
+    var attachedThumb by remember { mutableStateOf<ImageBitmap?>(null) }
+    val canSend = (value.isNotBlank() || attachedBase64 != null) && (attachedBase64 == null || !busy)
+    fun handleSubmit() {
+        val image = attachedBase64
+        if (image != null) {
+            if (!busy) {
+                onSubmitImage(value, image)
+                attachedBase64 = null
+                attachedThumb = null
+            }
+        } else if (value.isNotBlank()) {
+            onSubmit(value)
+        }
+    }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && !busy) {
+            ioScope.launch(Dispatchers.IO) {
+                val packed = runCatching { encodeImageDownscaled(context, uri) }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    if (packed != null) {
+                        attachedBase64 = packed.first
+                        attachedThumb = packed.second
+                    }
+                }
+            }
+        }
+    }
     val sendInteraction = remember { MutableInteractionSource() }
 
     Column(
@@ -351,6 +454,35 @@ private fun ChatComposer(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
+        if (attachedThumb != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    bitmap = attachedThumb!!,
+                    contentDescription = "Attached image",
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                )
+                Text(
+                    "Image attached",
+                    color = palette.secondaryText,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f).padding(start = 10.dp)
+                )
+                IconButton(
+                    onClick = { attachedBase64 = null; attachedThumb = null },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Remove image",
+                        tint = palette.secondaryText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = palette.surface,
@@ -359,14 +491,26 @@ private fun ChatComposer(
             modifier = Modifier.fillMaxWidth().animateContentSize(tween(220))
         ) {
             Row(
-                modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                modifier = Modifier.padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
+                if (!busy) {
+                    IconButton(
+                        onClick = { imagePicker.launch("image/*") },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AttachFile,
+                            contentDescription = "Attach image",
+                            tint = palette.secondaryText,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
                 TextField(
                     value = value,
                     onValueChange = onValueChange,
                     modifier = Modifier.weight(1f),
-                    enabled = !busy,
                     placeholder = {
                         Text(
                             "Message Marcus…",
@@ -393,7 +537,7 @@ private fun ChatComposer(
                         imeAction = ImeAction.Send
                     ),
                     keyboardActions = KeyboardActions(
-                        onSend = { if (canSend) onSubmit(value) }
+                        onSend = { if (canSend) handleSubmit() }
                     )
                 )
 
@@ -404,8 +548,8 @@ private fun ChatComposer(
                 )
                 AnimatedContent(
                     targetState = when {
-                        busy -> "busy"
-                        value.isBlank() -> "mic"
+                        busy && value.isBlank() && attachedBase64 == null -> "busy"
+                        value.isBlank() && attachedBase64 == null -> "mic"
                         else -> "send"
                     },
                     transitionSpec = {
@@ -444,7 +588,7 @@ private fun ChatComposer(
                                     label = "send-press"
                                 )
                                 IconButton(
-                                    onClick = { onSubmit(value) },
+                                    onClick = { handleSubmit() },
                                     enabled = canSend,
                                     interactionSource = sendInteraction,
                                     modifier = Modifier
@@ -464,6 +608,18 @@ private fun ChatComposer(
                         }
                     }
                 }
+            }
+        }
+        if (value.length > 3400) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Text(
+                    "${value.length} / 4000",
+                    color = palette.mutedText,
+                    fontSize = 10.sp
+                )
             }
         }
     }

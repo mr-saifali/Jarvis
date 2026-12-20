@@ -150,6 +150,18 @@ class MarcusApiClient(private val config: MarcusConfig) {
         requestWithoutBody("DELETE", "/api/memory?id=${encodedId(id)}")
     }
 
+    /** Vision describe via Brain perception (explicit vision route required server-side). */
+    suspend fun describeImage(imageBase64: String, prompt: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            postJson(
+                "/api/perception/describe",
+                JSONObject()
+                    .put("imageBase64", imageBase64)
+                    .put("prompt", prompt),
+                readTimeoutMs = 90_000
+            )
+        }
+
     suspend fun dailyBriefing(): JSONObject = withContext(Dispatchers.IO) {
         requestWithoutBody("GET", "/api/briefing")
     }

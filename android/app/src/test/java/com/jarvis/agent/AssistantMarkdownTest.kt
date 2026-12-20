@@ -57,4 +57,27 @@ class AssistantMarkdownTest {
         val result = render("This is **broken")
         assertEquals("This is **broken", result.text)
     }
+
+    @Test
+    fun segmentsSplitTextAndCodeBlocks() {
+        val segments = markdownSegments("before\n```\nval x = 1\n```\nafter")
+        assertEquals(3, segments.size)
+        assertEquals(MarkdownSegment("before", false), segments[0])
+        assertEquals(MarkdownSegment("val x = 1", true), segments[1])
+        assertEquals(MarkdownSegment("after", false), segments[2])
+    }
+
+    @Test
+    fun unclosedFenceKeepsRestAsCode() {
+        val segments = markdownSegments("intro\n```\ncode line")
+        assertEquals(2, segments.size)
+        assertEquals(MarkdownSegment("intro", false), segments[0])
+        assertEquals(MarkdownSegment("code line", true), segments[1])
+    }
+
+    @Test
+    fun linksKeepVisibleTextUnchanged() {
+        val result = buildAssistantMarkdown("See https://example.com/docs today", Color.Black)
+        assertEquals("See https://example.com/docs today", result.text)
+    }
 }

@@ -103,6 +103,7 @@ fun MarcusApp(
     val operatorProfile by stateHolder.operatorProfile.collectAsState()
     val commandText by stateHolder.commandText.collectAsState()
     val busy by stateHolder.busy.collectAsState()
+    val queuedPrompt by stateHolder.queuedPrompt.collectAsState()
     val activeEntryId by stateHolder.activeEntryId.collectAsState()
     val chatNotice by stateHolder.chatNotice.collectAsState()
     val settingsStatus by stateHolder.settingsStatus.collectAsState()
@@ -210,6 +211,12 @@ fun MarcusApp(
                     onReplay = stateHolder::replay,
                     onStopVoice = stateHolder::stopVoice,
                     onDismissNotice = { stateHolder.setChatNotice("") },
+                    queuedPrompt = queuedPrompt,
+                    onCancelQueued = stateHolder::cancelQueued,
+                    onSubmitImage = { text, image -> stateHolder.submitWithImage(text, image) },
+                    onEditPrompt = stateHolder::editPrompt,
+                    entranceSeen = { stateHolder.entranceSeen(it) },
+                    markEntranceSeen = { stateHolder.markEntranceSeen(it) },
                     modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding()
                 )
                 MarcusRoute.SETTINGS -> MarcusSettingsSheet(

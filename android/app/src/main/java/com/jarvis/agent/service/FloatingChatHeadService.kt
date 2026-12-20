@@ -158,8 +158,24 @@ class FloatingChatHeadService : Service() {
         }
     }
     private val silenceFollowUpRunnable = Runnable { fireSilenceFollowUp() }
+    private var wakeFailureCount = 0
+
+    /** Exponential backoff so a recognizer that keeps failing cannot busy-loop the battery. */
+    private fun wakeBackoffMs(): Long =
+        minOf(500L * (1L shl wakeFailureCount.coerceAtMost(6)), 30_000L)
+
     private val wakeRestartRunnable = Runnable {
-        if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) startWakeRecognizer()
+        if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
+            handler.postDelayed(
+                {
+                    if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
+                        startWakeRecognizer()
+                    }
+                },
+                wakeBackoffMs()
+            )
+            wakeFailureCount++
+        }
     }
 
     companion object {
@@ -234,6 +250,7 @@ class FloatingChatHeadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        ExecutionStore.init(applicationContext)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
@@ -719,7 +736,7 @@ class FloatingChatHeadService : Service() {
         try {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                 setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onReadyForSpeech(params: Bundle?) { wakeFailureCount = 0 }
                     override fun onBeginningOfSpeech() {
                         cancelSilenceFollowUp()
                         if (listenMode == ListenMode.ONE_SHOT) statusText.text = "Listening, my lord."
@@ -742,7 +759,7 @@ class FloatingChatHeadService : Service() {
                         stopListeningInternal()
                         if (wasWake && wakeSessionActive && !isMuted()) {
                             // Visible, throttled restart — never a silent busy loop.
-                            handler.postDelayed(wakeRestartRunnable, 600)
+                            handler.postDelayed(wakeRestartRunnable, 250)
                             return
                         }
                         if (listenMode == ListenMode.ONE_SHOT || wasWake) {
@@ -763,7 +780,7 @@ class FloatingChatHeadService : Service() {
                             )
                         }
                         if (wakeSessionActive && !isMuted()) {
-                            handler.postDelayed(wakeRestartRunnable, 900)
+                            handler.postDelayed(wakeRestartRunnable, 250)
                         }
                     }
 
@@ -778,7 +795,7 @@ class FloatingChatHeadService : Service() {
                         cancelSilenceFollowUp()
                         if (spoken.isEmpty()) {
                             if (mode == ListenMode.WAKE && wakeSessionActive) {
-                                handler.postDelayed(wakeRestartRunnable, 500)
+                                handler.postDelayed(wakeRestartRunnable, 250)
                             } else {
                                 showExpandedMessage("No speech was returned, my lord.", DynamicIslandState.ERROR)
                                 scheduleSilenceFollowUp()
@@ -789,7 +806,7 @@ class FloatingChatHeadService : Service() {
                             if (IntentRouter.containsWakePhrase(spoken)) {
                                 handleWakeTranscript(spoken)
                             } else if (wakeSessionActive) {
-                                handler.postDelayed(wakeRestartRunnable, 500)
+                                handler.postDelayed(wakeRestartRunnable, 250)
                             }
                         } else {
                             submitCommand(spoken, "Voice")
@@ -938,7 +955,7 @@ class FloatingChatHeadService : Service() {
                 if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted() &&
                     uiState != DynamicIslandState.RESULT && uiState != DynamicIslandState.ERROR
                 ) {
-                    handler.postDelayed(wakeRestartRunnable, 700)
+                    handler.postDelayed(wakeRestartRunnable, 250)
                 }
             }
         }

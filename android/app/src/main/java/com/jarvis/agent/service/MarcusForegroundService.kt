@@ -58,6 +58,7 @@ class MarcusForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        ExecutionStore.init(applicationContext)
         MarcusVoiceEngine.init(applicationContext)
         createNotificationChannel()
         startForeground(NOTIF_ID, commandNotification("Expand and tap Ask Marcus to give a command"))
