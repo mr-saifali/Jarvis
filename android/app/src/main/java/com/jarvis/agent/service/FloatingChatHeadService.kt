@@ -448,7 +448,6 @@ class FloatingChatHeadService : Service() {
             textSize = 12.5f
             typeface = font(R.font.geist)
             setTextColor(Color.rgb(212, 212, 220))
-            lineSpacing = 0f
             setLineSpacing(0f, 1.22f)
             setPadding(0, dp(10), 0, 0)
         }
