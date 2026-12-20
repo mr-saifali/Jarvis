@@ -49,6 +49,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.agent.service.CommandActionReceipt
@@ -311,7 +314,7 @@ private fun OutcomeContent(
 
         SelectionContainer {
             Text(
-                outcome.message,
+                buildAssistantMarkdown(outcome.message, palette.surfaceVariant),
                 color = palette.text,
                 fontSize = 15.sp,
                 lineHeight = 23.sp
@@ -580,6 +583,110 @@ private fun ApprovalContent(
             }
         }
         else -> Unit
+    }
+}
+
+
+/**
+ * Lightweight markdown for Marcus replies: bold, italic, inline code,
+ * fenced code blocks, headings and simple bullets. Unclosed markers stay
+ * literal — reply text is styled, never invented or dropped.
+ */
+internal fun buildAssistantMarkdown(raw: String, codeBackground: Color): AnnotatedString {
+    val builder = AnnotatedString.Builder()
+    val codeBlockStyle = SpanStyle(
+        fontFamily = FontFamily.Monospace,
+        fontSize = 13.sp,
+        background = codeBackground
+    )
+    var inFence = false
+    var firstLine = true
+    fun newLine() {
+        if (!firstLine) builder.append("\n")
+        firstLine = false
+    }
+    for (rawLine in raw.lines()) {
+        val line = rawLine.trimEnd()
+        if (line.trimStart().startsWith("```")) {
+            inFence = !inFence
+            continue
+        }
+        newLine()
+        if (inFence) {
+            builder.pushStyle(codeBlockStyle)
+            builder.append(line)
+            builder.pop()
+            continue
+        }
+        val trimmedStart = line.trimStart()
+        when {
+            trimmedStart.startsWith("## ") -> {
+                builder.pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp))
+                builder.appendInlineMarkdown(trimmedStart.drop(3), codeBackground)
+                builder.pop()
+            }
+            trimmedStart.startsWith("# ") -> {
+                builder.pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 17.sp))
+                builder.appendInlineMarkdown(trimmedStart.drop(2), codeBackground)
+                builder.pop()
+            }
+            trimmedStart.startsWith("- ") || trimmedStart.startsWith("• ") -> {
+                builder.append("•  ")
+                builder.appendInlineMarkdown(trimmedStart.drop(2), codeBackground)
+            }
+            else -> builder.appendInlineMarkdown(line, codeBackground)
+        }
+    }
+    return builder.toAnnotatedString()
+}
+
+private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, codeBackground: Color) {
+    var i = 0
+    while (i < text.length) {
+        when {
+            text.startsWith("**", i) -> {
+                val end = text.indexOf("**", i + 2)
+                if (end > i + 2) {
+                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                    append(text.substring(i + 2, end))
+                    pop()
+                    i = end + 2
+                } else {
+                    append("**")
+                    i += 2
+                }
+            }
+            text[i] == '`' -> {
+                val end = text.indexOf('`', i + 1)
+                if (end > i + 1) {
+                    pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground))
+                    append(text.substring(i + 1, end))
+                    pop()
+                    i = end + 1
+                } else {
+                    append("`")
+                    i++
+                }
+            }
+            text[i] == '*' -> {
+                val end = text.indexOf('*', i + 1)
+                if (end > i + 1) {
+                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                    append(text.substring(i + 1, end))
+                    pop()
+                    i = end + 1
+                } else {
+                    append("*")
+                    i++
+                }
+            }
+            else -> {
+                var j = i + 1
+                while (j < text.length && text[j] != '*' && text[j] != '`') j++
+                append(text.substring(i, j))
+                i = j
+            }
+        }
     }
 }
 

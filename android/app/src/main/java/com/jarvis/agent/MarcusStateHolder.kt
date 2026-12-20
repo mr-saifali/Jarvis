@@ -21,6 +21,7 @@ import com.jarvis.agent.service.MarcusVoiceEngine
 import com.jarvis.agent.service.PhoneStateMonitor
 import com.jarvis.agent.service.StarkPhoneState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -81,6 +82,8 @@ class MarcusStateHolder(
 
     private val _pendingApprovalId = MutableStateFlow<String?>(null)
     val pendingApprovalId: StateFlow<String?> = _pendingApprovalId.asStateFlow()
+
+    private var activeJob: Job? = null
 
     fun close() {
         scope.cancel()
@@ -144,7 +147,7 @@ class MarcusStateHolder(
         _activeEntryId.value = id
         _busy.value = true
         _chatNotice.value = ""
-        scope.launch {
+        activeJob = scope.launch {
             try {
                 ExecutionStore.event(
                     id,
@@ -169,9 +172,33 @@ class MarcusStateHolder(
                 )
                 ExecutionStore.complete(id, error)
             } finally {
+                activeJob = null
                 _activeEntryId.value = null
                 _busy.value = false
             }
+        }
+    }
+
+    /**
+     * Stop the in-flight command from the chat composer. Anything already
+     * completed stays completed; the entry is closed as cancelled so the
+     * timeline never implies success.
+     */
+    fun stopActiveCommand() {
+        val job = activeJob ?: return
+        if (!_busy.value) return
+        val id = _activeEntryId.value
+        job.cancel()
+        MarcusVoiceEngine.stop(appContext)
+        if (id != null) {
+            ExecutionStore.complete(
+                id,
+                CommandOutcome(
+                    "Stopped by you. Anything already completed stays completed; nothing further is assumed.",
+                    CommandState.CANCELLED,
+                    _operatorProfile.value
+                )
+            )
         }
     }
 

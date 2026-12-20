@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -518,7 +519,7 @@ internal fun AutomationPage(
                             Text(automation.name, color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                             Text(automation.detail, color = MarcusColors.current.secondaryText, fontSize = 11.sp)
                         }
-                        Switch(
+                        MarcusSwitch(
                             checked = automation.enabled,
                             onCheckedChange = { toggle(automation, it) },
                             enabled = !busy
@@ -863,6 +864,25 @@ internal fun ConnectionsPage(
     }
 }
 
+/** Switch tinted with the app accent so every toggle matches the theme. */
+@Composable
+private fun MarcusSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
+    val palette = MarcusColors.current
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        colors = SwitchDefaults.colors(
+            checkedTrackColor = palette.accent,
+            checkedThumbColor = palette.onAccent,
+            checkedBorderColor = Color.Transparent,
+            uncheckedTrackColor = palette.surfaceVariant,
+            uncheckedThumbColor = palette.mutedText,
+            uncheckedBorderColor = palette.outline
+        )
+    )
+}
+
 @Composable
 private fun PreferenceRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -873,7 +893,7 @@ private fun PreferenceRow(title: String, detail: String, checked: Boolean, onCha
             Text(title, color = MarcusColors.current.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(detail, color = MarcusColors.current.secondaryText, fontSize = 12.sp, lineHeight = 17.sp)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        MarcusSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -1049,7 +1069,7 @@ internal fun IslandPage(
                             fontSize = 11.sp
                         )
                     }
-                    Switch(checked = overlayRunning, onCheckedChange = { onToggleOverlay() })
+                    MarcusSwitch(checked = overlayRunning, onCheckedChange = onToggleOverlay)
                 }
                 Text(
                     "The capsule stays at the top of the screen for talk and status. Wake listening and voice controls are below.",

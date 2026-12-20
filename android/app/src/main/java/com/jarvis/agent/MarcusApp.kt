@@ -199,6 +199,7 @@ fun MarcusApp(
                     notice = chatNotice,
                     onSubmit = { stateHolder.submitCommand(it) },
                     onVoice = ::launchVoice,
+                    onStopActive = stateHolder::stopActiveCommand,
                     onOpenSettings = {
                         stateHolder.setSettingsStatus("")
                         stateHolder.refreshDeviceState()

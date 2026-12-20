@@ -40,9 +40,9 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,6 +93,7 @@ fun MarcusChatScreen(
     notice: String,
     onSubmit: (String) -> Unit,
     onVoice: () -> Unit,
+    onStopActive: () -> Unit,
     onOpenSettings: () -> Unit,
     onApprove: (WorkbenchEntry) -> Unit,
     onCancel: (WorkbenchEntry) -> Unit,
@@ -205,7 +206,8 @@ fun MarcusChatScreen(
             onValueChange = onCommandTextChange,
             busy = busy,
             onSubmit = onSubmit,
-            onVoice = onVoice
+            onVoice = onVoice,
+            onStopActive = onStopActive
         )
     }
 }
@@ -309,7 +311,8 @@ private fun ChatComposer(
     onValueChange: (String) -> Unit,
     busy: Boolean,
     onSubmit: (String) -> Unit,
-    onVoice: () -> Unit
+    onVoice: () -> Unit,
+    onStopActive: () -> Unit
 ) {
     val palette = MarcusColors.current
     val canSend = !busy && value.isNotBlank()
@@ -385,11 +388,20 @@ private fun ChatComposer(
                 ) { action ->
                     Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         when (action) {
-                            "busy" -> CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.dp,
-                                color = palette.text
-                            )
+                            "busy" -> IconButton(
+                                onClick = onStopActive,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.text)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Stop,
+                                    contentDescription = "Stop current command",
+                                    tint = palette.background,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                             "mic" -> MarcusIconButton(
                                 icon = Icons.Filled.Mic,
                                 contentDescription = "Voice input",

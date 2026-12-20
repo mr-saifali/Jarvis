@@ -3,8 +3,11 @@ package com.jarvis.agent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -154,7 +157,7 @@ fun MarcusSettingsSheet(
                         ) {
                             Text(
                                 mode.label,
-                                color = if (active) palette.onAccent else palette.secondaryText,
+                                color = pillContent,
                                 fontSize = 13.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                             )
@@ -231,9 +234,19 @@ fun MarcusSettingsSheet(
         ) {
             MarcusSettingsPage.values().forEach { page ->
                 val active = page == selected
+                val pillContainer by animateColorAsState(
+                    targetValue = if (active) palette.accent else palette.surfaceVariant,
+                    animationSpec = tween(220),
+                    label = "tab-bg-${page.name}"
+                )
+                val pillContent by animateColorAsState(
+                    targetValue = if (active) palette.onAccent else palette.secondaryText,
+                    animationSpec = tween(220),
+                    label = "tab-fg-${page.name}"
+                )
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = if (active) palette.accent else palette.surfaceVariant,
+                    color = pillContainer,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { open(page) }
@@ -246,12 +259,12 @@ fun MarcusSettingsSheet(
                         Icon(
                             imageVector = page.icon,
                             contentDescription = null,
-                            tint = if (active) palette.onAccent else palette.secondaryText,
+                            tint = pillContent,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             page.label,
-                            color = if (active) palette.onAccent else palette.secondaryText,
+                            color = pillContent,
                             fontSize = 13.sp,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1
@@ -277,7 +290,13 @@ fun MarcusSettingsSheet(
 
         AnimatedContent(
             targetState = selected,
-            transitionSpec = { fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(180)) },
+            transitionSpec = {
+                val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                (fadeIn(animationSpec = tween(200)) +
+                    slideInHorizontally(animationSpec = tween(200)) { direction * it / 4 }) togetherWith
+                    (fadeOut(animationSpec = tween(160)) +
+                        slideOutHorizontally(animationSpec = tween(160)) { -direction * it / 4 })
+            },
             label = "settings-page",
             modifier = Modifier.weight(1f).fillMaxWidth()
         ) { page ->
