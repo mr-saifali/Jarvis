@@ -466,13 +466,5 @@ private fun ChatComposer(
                 }
             }
         }
-        Text(
-            "Marcus can make mistakes. Review every action before approving it.",
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
-            color = palette.mutedText,
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
     }
 }
