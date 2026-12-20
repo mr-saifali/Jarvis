@@ -157,7 +157,7 @@ fun MarcusSettingsSheet(
                         ) {
                             Text(
                                 mode.label,
-                                color = pillContent,
+                                color = if (active) palette.onAccent else palette.secondaryText,
                                 fontSize = 13.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                             )

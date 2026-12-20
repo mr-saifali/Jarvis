@@ -1069,7 +1069,7 @@ internal fun IslandPage(
                             fontSize = 11.sp
                         )
                     }
-                    MarcusSwitch(checked = overlayRunning, onCheckedChange = onToggleOverlay)
+                    MarcusSwitch(checked = overlayRunning, onCheckedChange = { onToggleOverlay() })
                 }
                 Text(
                     "The capsule stays at the top of the screen for talk and status. Wake listening and voice controls are below.",
