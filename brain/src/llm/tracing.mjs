@@ -10,6 +10,25 @@ export function promptHash(text) {
   return crypto.createHash("sha256").update(String(text || "")).digest("hex").slice(0, 16);
 }
 
+/** Keep provider diagnostics useful without persisting credentials or request bodies. */
+export function safeErrorDetail(error) {
+  const code = error?.code || (error?.name && error.name !== "Error" ? error.name : "");
+  const message = String(error?.message || error || "Unknown error")
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]")
+    .replace(/((?:api[_-]?key|token|secret|password)\s*[=:]\s*)\S+/gi, "$1[redacted]")
+    .slice(0, 500);
+  return `${code ? `[${String(code).slice(0, 80)}] ` : ""}${message}`.slice(0, 500);
+}
+
+export async function logModelError(store, scope, error) {
+  if (!store || typeof store.addLog !== "function") return;
+  try {
+    await store.addLog("warn", "llm", `${String(scope).slice(0, 100)}: ${safeErrorDetail(error)}`);
+  } catch {
+    // Diagnostics must never replace the original model result or error.
+  }
+}
+
 export async function traceCall({
   store = null,
   route = "unknown",
@@ -34,11 +53,10 @@ export async function traceCall({
     output_tokens: Number(usage.output || 0),
     cache_read_tokens: Number(usage.cacheRead || 0),
     cost_usd: Number(estimatedCostUsd(model, usage).toFixed(6)),
-    cost_estimate: "conservative_local_not_provider_invoice",
     latency_ms: Math.round(latencyMs),
     prompt_hash: hash,
     tool_calls: Array.isArray(toolCalls) ? toolCalls.slice(0, 20) : [],
-    error: error ? String(error).slice(0, 500) : null,
+    error: error ? safeErrorDetail(error) : null,
     created_at: new Date().toISOString()
   };
   try {
@@ -51,7 +69,8 @@ export async function traceCall({
         `${route}/${task} ${model || "no-model"} ${record.input_tokens}in/${record.output_tokens}out $${record.cost_usd}`
       );
     }
-  } catch {
+  } catch (error) {
+    await logModelError(store, "Model trace save failed", error);
     // Tracing kabhi bhi main flow ko nahi rokta.
   }
   return record;

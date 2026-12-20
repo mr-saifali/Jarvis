@@ -249,3 +249,27 @@ test("Gemini network failures preserve the model-unavailable fallback contract",
     return true;
   });
 });
+
+test("chat model failures persist sanitized diagnostics and traces", async (t) => {
+  isolateProviderEnv(t);
+  process.env.GEMINI_API_KEY = "dummy-test-key";
+  process.env.JARVIS_LLM_MODEL = "google:gemini-3.8-flash";
+  const store = chatStore();
+  const logs = [];
+  store.addLog = async (...args) => { logs.push(args); };
+  t.mock.method(globalThis, "fetch", async () => response({
+    error: { message: "Quota exceeded" }
+  }, 429));
+
+  const result = await chat(store, { message: "hello" });
+
+  assert.equal(result.modelUsed, false);
+  assert.match(result.modelError, /Google 429/);
+  assert.match(result.modelError, /Quota exceeded/);
+  assert.equal(result.modelError.includes("dummy-test-key"), false);
+  assert.equal(store.traces.length, 1);
+  assert.match(store.traces[0].error, /Google 429/);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0][2], /Chat model unavailable/);
+  assert.match(logs[0][2], /Quota exceeded/);
+});

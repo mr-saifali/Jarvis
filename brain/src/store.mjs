@@ -972,8 +972,27 @@ export class SupabaseRestStore {
 
   // ---------- Marcus X: traces / cost ----------
   async addTrace(trace) {
-    const rows = await this._safe(this._rest("jarvis_traces", { method: "POST", body: trace }), null);
-    return rows?.[0] || trace;
+    // PostgREST rejects unknown columns. Keep this whitelist aligned with the
+    // deployed jarvis_traces schema and let failures reach traceCall's logger.
+    const row = {
+      id: trace.id,
+      session_id: trace.session_id ?? null,
+      route: trace.route ?? null,
+      task: trace.task ?? null,
+      provider: trace.provider ?? null,
+      model: trace.model ?? null,
+      input_tokens: Number(trace.input_tokens || 0),
+      output_tokens: Number(trace.output_tokens || 0),
+      cache_read_tokens: Number(trace.cache_read_tokens || 0),
+      cost_usd: Number(trace.cost_usd || 0),
+      latency_ms: Math.round(Number(trace.latency_ms || 0)),
+      prompt_hash: trace.prompt_hash ?? null,
+      tool_calls: Array.isArray(trace.tool_calls) ? trace.tool_calls : [],
+      error: trace.error ?? null,
+      created_at: trace.created_at || new Date().toISOString()
+    };
+    const rows = await this._rest("jarvis_traces", { method: "POST", body: row });
+    return rows?.[0] || row;
   }
 
   async listTraces(limit = 50) {
