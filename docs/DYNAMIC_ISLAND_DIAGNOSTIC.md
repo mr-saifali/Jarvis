@@ -122,8 +122,17 @@ Android unit tests + debug APK build):
   recalculation, `Gravity.TOP | CENTER_HORIZONTAL` with x = 0.
 - `FloatingChatHeadService` rewritten as ONE morphing capsule window with the
   unified state machine (IDLE, WAKE_DETECTED, EXPANDING, LISTENING, THINKING,
-  SPEAKING, EXECUTING, WAITING, RESULT, ERROR, COLLAPSING), animated waveform,
-  spring morph between compact/expanded widths, emergency stop and global mute.
+  SPEAKING, EXECUTING, WAITING, RESULT, ERROR, COLLAPSING), spring morph
+  between compact/expanded widths, emergency stop and global mute.
+- Spotify-style capsule (v3.7.3): near-solid OLED black `#09090b` with a faint
+  top gloss and a hairline white (15%) border, 42dp tall, min width 168dp,
+  20dp radius, no coloured neon stroke. Compact row = 28dp rounded-square
+  Marcus artwork thumbnail + bold white title ("Marcus") + small ash subtitle
+  (state line, "Ready" when idle) + a 4-bar mini equalizer in Marcus green (grey when idle).
+  The expanded capsule keeps the same art/title header, then detail, controls
+  (Talk is the only green primary; secondary buttons are quiet dark) and the
+  approval row. Geometry constants: `PILL_HEIGHT_DP = 42f`,
+  `PILL_MIN_WIDTH_DP = 168f`, `COMPACT_PILL_HORIZONTAL_PADDING_DP = 20f`.
 - Wake listening ("Hey Marcus") via SpeechRecognizer partial results inside a
   user-started, visible foreground session. This is **not** always-on hotword
   detection — SpeechRecognizer provides no such guarantee, and the pill shows

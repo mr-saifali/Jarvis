@@ -17,6 +17,7 @@ Rules:
 - Do not claim an action succeeded; execution happens after the plan.
 - If the request is ambiguous, conditional, or not an immediate phone action, return a short notify step asking for clarification.
 - Reply in the same language as the user (Hindi/Hinglish/English).
+- You are the user's calm chief of staff: write "summary" in a composed, concise voice that addresses the user as 'my lord' where it reads naturally, never theatrical and never claiming success.
 - Return the structured plan only.`;
 
 export const PLAN_SCHEMA = {

@@ -95,6 +95,8 @@ class FloatingChatHeadService : Service() {
     private lateinit var rootView: FrameLayout
     private lateinit var capsule: LinearLayout
     private lateinit var waveform: WaveformView
+    private lateinit var pillArt: ImageView
+    private lateinit var pillTitle: TextView
     private lateinit var statusText: TextView
     private lateinit var detailText: TextView
     private lateinit var controlsRow: LinearLayout
@@ -335,7 +337,7 @@ class FloatingChatHeadService : Service() {
             orientation = LinearLayout.VERTICAL
             background = capsuleBackground()
             elevation = dp(6).toFloat()
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(8), dp(5), dp(8), dp(5))
         }
 
         val compactRow = LinearLayout(this).apply {
@@ -343,29 +345,52 @@ class FloatingChatHeadService : Service() {
             gravity = Gravity.CENTER
         }
         waveform = WaveformView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(20))
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(18))
         }
-        statusText = TextView(this).apply {
-            textSize = 12f
-            typeface = font(R.font.geist)
-            setTextColor(IVORY)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(10), 0, 0, 0)
-            visibility = View.GONE
-        }
-        val islandLogo = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+        // Rounded-square artwork thumbnail (Spotify-style album art slot).
+        pillArt = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(8) }
             setImageResource(R.drawable.marcus_logo)
             contentDescription = "Marcus"
             scaleType = ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.rgb(9, 9, 11))
+            }
+            clipToOutline = true
         }
-        compactRow.addView(islandLogo)
-        compactRow.addView(waveform)
+        pillTitle = TextView(this).apply {
+            text = "Marcus"
+            textSize = 12.5f
+            typeface = Typeface.create(font(R.font.geist), Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        statusText = TextView(this).apply {
+            text = "Ready"
+            textSize = 10f
+            typeface = font(R.font.geist)
+            setTextColor(ASH)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = View.VISIBLE
+        }
+        val textColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        textColumn.addView(pillTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        textColumn.addView(statusText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        compactRow.addView(pillArt)
         compactRow.addView(
-            statusText,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            textColumn,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) }
         )
+        compactRow.addView(waveform)
         capsule.addView(compactRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         detailText = TextView(this).apply {
@@ -444,26 +469,30 @@ class FloatingChatHeadService : Service() {
         }
     }
 
+    /**
+     * Spotify-style capsule: near-solid OLED black (#09090b) with only a faint
+     * top gloss and a hairline light border — no coloured neon stroke.
+     */
     private fun capsuleBackground(): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(Color.argb(242, 38, 38, 44), Color.argb(242, 5, 5, 7))
+        intArrayOf(Color.argb(252, 20, 20, 24), Color.argb(252, 9, 9, 11))
     ).apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(30).toFloat()
-        setStroke(dp(1), Color.argb(110, 103, 232, 249))
+        cornerRadius = dp(20).toFloat()
+        setStroke(dp(1), Color.argb(38, 255, 255, 255))
     }
 
     private fun pillButton(text: String, primary: Boolean = false): TextView = TextView(this).apply {
         this.text = text
         gravity = Gravity.CENTER
         textSize = 11f
-        typeface = font(R.font.geist)
-        setTextColor(if (primary) Color.WHITE else IVORY)
+        typeface = Typeface.create(font(R.font.geist), Typeface.BOLD)
+        setTextColor(if (primary) Color.rgb(4, 12, 6) else IVORY)
         background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(18).toFloat()
-            setColor(if (primary) Color.rgb(14, 116, 144) else Color.rgb(31, 31, 36))
-            if (!primary) setStroke(dp(1), Color.rgb(63, 63, 70))
+            setColor(if (primary) Color.rgb(3, 236, 93) else Color.rgb(28, 28, 32))
+            if (!primary) setStroke(dp(1), Color.argb(38, 255, 255, 255))
         }
         setPadding(dp(6), dp(8), dp(6), dp(8))
         minHeight = dp(38)
@@ -581,9 +610,9 @@ class FloatingChatHeadService : Service() {
         if (expanded) return
         expanded = true
         lastIslandActivityMs = SystemClock.uptimeMillis()
-        if (::capsule.isInitialized) capsule.setPadding(dp(16), dp(7), dp(16), dp(7))
+        if (::capsule.isInitialized) capsule.setPadding(dp(14), dp(9), dp(14), dp(9))
         if (::statusText.isInitialized) statusText.visibility = View.VISIBLE
-        if (::waveform.isInitialized) waveform.layoutParams.width = dp(30)
+        if (::waveform.isInitialized) waveform.layoutParams.width = dp(24)
         handler.removeCallbacks(idleCollapseRunnable)
         handler.postDelayed(idleCollapseRunnable, 700)
         setUiState(DynamicIslandState.EXPANDING)
@@ -610,9 +639,9 @@ class FloatingChatHeadService : Service() {
         if (!expanded && uiState == DynamicIslandState.IDLE) return
         setUiState(DynamicIslandState.COLLAPSING)
         handler.removeCallbacks(idleCollapseRunnable)
-        if (::capsule.isInitialized) capsule.setPadding(dp(8), dp(6), dp(8), dp(6))
-        if (::statusText.isInitialized) statusText.visibility = View.GONE
-        if (::waveform.isInitialized) waveform.layoutParams.width = dp(24)
+        if (::capsule.isInitialized) capsule.setPadding(dp(8), dp(5), dp(8), dp(5))
+        if (::statusText.isInitialized) statusText.visibility = View.VISIBLE
+        if (::waveform.isInitialized) waveform.layoutParams.width = dp(20)
         cancelAutoCollapse()
         cancelSilenceFollowUp()
         if (listenMode == ListenMode.ONE_SHOT) stopListeningInternal()
@@ -661,7 +690,7 @@ class FloatingChatHeadService : Service() {
             uiState == DynamicIslandState.EXECUTING -> "Working"
             uiState == DynamicIslandState.SPEAKING -> "Speaking"
             wakeSessionActive -> "Hey Marcus"
-            else -> ""
+            else -> "Ready"
         }
     }
 
@@ -1238,7 +1267,7 @@ class FloatingChatHeadService : Service() {
         setUiState(state)
         statusText.text = when (state) {
             DynamicIslandState.ERROR -> "Needs attention"
-            else -> "Marcus"
+            else -> "Ready"
         }
         detailText.visibility = View.VISIBLE
         detailText.text = message
@@ -1318,7 +1347,11 @@ class FloatingChatHeadService : Service() {
         super.onDestroy()
     }
 
-    /** Animated 5-bar waveform; level comes from recognizer RMS when available. */
+    /**
+     * Spotify-style mini equalizer: four rounded bars in the Marcus green,
+     * animated while listening/thinking/speaking and resting low when idle.
+     * Level comes from recognizer RMS when available.
+     */
     private class WaveformView(context: Context) : View(context) {
 
         enum class Mode { IDLE, LISTENING, THINKING, SPEAKING, ERROR }
@@ -1332,7 +1365,7 @@ class FloatingChatHeadService : Service() {
         }
 
         private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 900
+            duration = 820
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.REVERSE
             addUpdateListener { animation ->
@@ -1360,29 +1393,29 @@ class FloatingChatHeadService : Service() {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val barCount = 5
+            val barCount = 4
             val totalWidth = width.toFloat()
             val slot = totalWidth / barCount
-            val barWidth = slot * 0.52f
+            val barWidth = slot * 0.5f
             val centerY = height / 2f
-            val maxHalf = height * 0.42f
+            val maxHalf = height * 0.46f
             for (index in 0 until barCount) {
-                val wave = abs(sin((phase * 6.283f) + index * 1.15f))
+                val wave = abs(sin((phase * 6.283f) + index * 1.35f))
                 val heightFraction = when (mode) {
-                    Mode.IDLE -> 0.18f + index * 0.03f
-                    Mode.ERROR -> 0.3f
-                    Mode.THINKING -> 0.25f + wave * 0.55f
-                    Mode.SPEAKING -> 0.3f + wave * 0.65f
-                    Mode.LISTENING -> (0.25f + wave * 0.45f) * (0.55f + rmsLevel * 0.8f)
+                    Mode.IDLE -> 0.22f + index * 0.06f
+                    Mode.ERROR -> 0.32f
+                    Mode.THINKING -> 0.28f + wave * 0.55f
+                    Mode.SPEAKING -> 0.32f + wave * 0.66f
+                    Mode.LISTENING -> (0.26f + wave * 0.48f) * (0.55f + rmsLevel * 0.8f)
                 }
                 val halfHeight = (maxHalf * heightFraction.coerceIn(0.08f, 1f)).coerceAtLeast(1.5f)
                 val left = slot * index + (slot - barWidth) / 2f
-                paint.color = when {
-                    mode == Mode.ERROR -> Color.rgb(248, 113, 113)
-                    index % 2 == 0 -> Color.rgb(103, 232, 249)
-                    else -> Color.rgb(59, 130, 246)
+                paint.color = when (mode) {
+                    Mode.ERROR -> Color.rgb(248, 113, 113)
+                    Mode.IDLE -> Color.rgb(122, 122, 130)
+                    else -> Color.rgb(3, 236, 93)
                 }
-                paint.alpha = if (mode == Mode.IDLE) 150 else 235
+                paint.alpha = if (mode == Mode.IDLE) 200 else 245
                 canvas.drawRoundRect(
                     left, centerY - halfHeight, left + barWidth, centerY + halfHeight,
                     barWidth / 2f, barWidth / 2f, paint

@@ -12,7 +12,7 @@ import { SafetyGuard, SAFETY_LEVELS } from "../src/agent/safety-guard.mjs";
 import { evaluateRules } from "../src/engine.mjs";
 import { stripWakeWord } from "../src/marcus-request.mjs";
 import { ABILITY_CATALOG, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
-import { handlePersonaRequest, sanitizeOperatorProfile } from "../src/persona/marcus-persona.mjs";
+import { PERSONALITY_INSTRUCTION, handlePersonaRequest, sanitizeOperatorProfile } from "../src/persona/marcus-persona.mjs";
 import { enableRemoteRequestsForTests } from "./remote-test-helper.mjs";
 
 const restoreRemoteRequests = enableRemoteRequestsForTests();
@@ -281,6 +281,42 @@ test("Brain persona uses neutral defaults and refuses to activate a Stark mode",
   const refusal = handlePersonaRequest({ prompt: "stark mode", operator: profile });
   assert.match(refusal.summary, /No special mode was activated/);
   assert.doesNotMatch(refusal.summary, /HUD active|Stark-style|Stark Industries/i);
+});
+
+test("Enriched MARCUS persona keeps the chief-of-staff voice and honest receipts", () => {
+  const instruction = PERSONALITY_INSTRUCTION;
+  assert.match(instruction, /my lord/);
+  assert.match(instruction, /Never claim an action succeeded without a real receipt/);
+  assert.match(instruction, /Hindi, Hinglish or English/);
+  assert.match(instruction, /never roleplaying as a human/);
+  assert.doesNotMatch(instruction, /Stark|J\.?A\.?R\.?V\.?I\.?S/i);
+
+  const profile = sanitizeOperatorProfile({});
+  const thanks = handlePersonaRequest({ prompt: "thanks", operator: profile });
+  assert.equal(thanks.summary, "Always a pleasure, my lord.");
+  const night = handlePersonaRequest({ prompt: "good night", operator: profile });
+  assert.equal(night.summary, "Good night, my lord. I will be here when you need me.");
+});
+
+test("Persona answers real time and date questions from the zoned clock", () => {
+  // 2026-12-20T14:32:00Z is Sunday 20 December, 8:02 PM in Asia/Kolkata.
+  const now = new Date("2026-12-20T14:32:00Z");
+  const time = handlePersonaRequest({ prompt: "what time is it", now });
+  assert.match(time.summary, /8:02 PM/);
+  assert.match(time.summary, /Sunday/);
+  assert.match(time.summary, /Asia\/Kolkata/);
+
+  const date = handlePersonaRequest({ prompt: "aaj ki date", now });
+  assert.match(date.summary, /Sunday, 20 December 2026/);
+  assert.doesNotMatch(time.summary, /AM/);
+
+  const there = handlePersonaRequest({ prompt: "are you there", now });
+  assert.equal(there.summary, "I am here, my lord. Listening.");
+
+  const named = handlePersonaRequest({ prompt: "who am i", operator: sanitizeOperatorProfile({ name: "Saif" }) });
+  assert.equal(named.summary, "You are Saif, my lord.");
+  const unnamed = handlePersonaRequest({ prompt: "who am i", operator: sanitizeOperatorProfile({}) });
+  assert.match(unnamed.summary, /default name/);
 });
 
 test("Ability catalog keeps approval-gated device actions truthful", () => {

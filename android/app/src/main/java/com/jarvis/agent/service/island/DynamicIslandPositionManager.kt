@@ -215,7 +215,7 @@ object DynamicIslandPositionManager {
             calibrationOffsetPx = (calibrationOffsetDp * density).roundToInt(),
             compactPillHeightPx = dpToPx(appContext, PILL_HEIGHT_DP),
             compactPillMinWidthPx = dpToPx(appContext, PILL_MIN_WIDTH_DP),
-            compactPillHorizontalPaddingPx = dpToPx(appContext, 14f),
+            compactPillHorizontalPaddingPx = dpToPx(appContext, COMPACT_PILL_HORIZONTAL_PADDING_DP),
             windowVerticalPaddingPx = dpToPx(appContext, 10f)
         )
         return CollectedGeometry(
@@ -256,8 +256,10 @@ object DynamicIslandPositionManager {
     fun collectGeometry(context: Context, config: MarcusConfig): CollectedGeometry =
         collect(context, config.dynamicIslandOffsetDp)
 
-    const val PILL_HEIGHT_DP = 30f
-    const val PILL_MIN_WIDTH_DP = 64f
+    /** Spotify-style capsule: 42dp tall, wide enough for art + title/subtitle + equalizer. */
+    const val PILL_HEIGHT_DP = 42f
+    const val PILL_MIN_WIDTH_DP = 168f
+    const val COMPACT_PILL_HORIZONTAL_PADDING_DP = 20f
 
     /** Permitted calibration range, enforced here and in settings. */
     const val MIN_CALIBRATION_DP = -24

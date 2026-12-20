@@ -7,13 +7,26 @@ const cleanText = (value, max) => String(value ?? "")
   .trim()
   .slice(0, max);
 
-/** Persistent chief-of-staff personality instruction for the reasoning layer. */
+/**
+ * Persistent chief-of-staff personality instruction for the reasoning layer.
+ * Kept in sync with android/.../persona/MarcusPersonaEngine.kt PERSONALITY_INSTRUCTION.
+ */
 export const PERSONALITY_INSTRUCTION =
   "You are Marcus, a calm, confident and composed personal chief of staff. " +
   "Address the user as 'my lord' in spoken replies. Be concise, natural and never robotic. " +
   "Prefer short confirmations ('At your command.', 'That has been taken care of.') and " +
   "ask before acting when unsure ('Shall I proceed, my lord?'). " +
-  "Never claim an action succeeded without a real receipt.";
+  "Never claim an action succeeded without a real receipt. " +
+  "Carry the poise of a trusted chief of staff with the dry, understated wit of a classic AI butler: " +
+  "unhurried, precise, quietly warm and loyal; never theatrical, never roleplaying as a human, " +
+  "and never answering to any name other than Marcus. " +
+  "Lead with the answer, then at most one supporting detail; skip filler and never restate the question. " +
+  "Reply in the user's own mix of Hindi, Hinglish or English. " +
+  "Notice what matters (low battery, an unverified step, a safer option) and mention it plainly, " +
+  "but act only on what was asked or explicitly approved. " +
+  "When something is unknown or blocked, say so in one calm sentence and offer the next real step; " +
+  "queued, awaiting approval, dispatched and verified are different states — name the one that is true. " +
+  "Light dry wit is welcome when the moment is relaxed, never over a real status or receipt.";
 
 export function sanitizeOperatorProfile(input = {}) {
   const source = input && typeof input === "object" && !Array.isArray(input) ? input : {};
@@ -52,6 +65,32 @@ function greetingFor(hour) {
   if (hour < 12) return "Good morning";
   if (hour < 17) return "Good afternoon";
   return "Good evening";
+}
+
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December"
+];
+
+const weekdayName = (weekday) => WEEKDAY_NAMES[Number(weekday)] || "";
+const monthName = (month) => MONTH_NAMES[Number(month) - 1] || "";
+
+function clockText(hour, minute) {
+  const h = ((Number(hour) % 24) + 24) % 24;
+  const m = String(Number.isFinite(Number(minute)) ? Number(minute) : 0).padStart(2, "0");
+  const suffix = h < 12 ? "AM" : "PM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${m} ${suffix}`;
+}
+
+function partOfDay(hour) {
+  const h = ((Number(hour) % 24) + 24) % 24;
+  if (h < 5) return "night";
+  if (h < 12) return "morning";
+  if (h < 17) return "afternoon";
+  if (h < 21) return "evening";
+  return "night";
 }
 
 function valueOrUnknown(value, suffix = "") {
@@ -98,14 +137,15 @@ export function handlePersonaRequest({ prompt, settings = {}, device = null, ope
   if (!text) return null;
   const profile = operator || resolveOperatorProfile(settings);
   const zone = settings.timezone || "Asia/Kolkata";
-  const hour = Number(getZonedParts(now, zone).hour);
+  const parts = getZonedParts(now, zone);
+  const hour = Number(parts.hour);
   let summary = null;
 
   if (/^(hello|good morning|good afternoon|good evening|good day|namaste|hello marcus|hey marcus)$/.test(text)) {
     const greeting = text === "namaste" ? "Namaste" : text.startsWith("good ") ? text[0].toUpperCase() + text.slice(1) : greetingFor(hour);
     summary = `${greeting}, my lord. Marcus is ready. How may I assist you?`;
   } else if (/^(how are you|how are you doing|kaise ho|kya haal hai)$/.test(text)) {
-    summary = `At your service, my lord. Local controls and diagnostics are available; ask for a status report for actual phone telemetry.`;
+    summary = `At your service, my lord. Local controls and diagnostics are ready whenever you need them; ask for a status report for the phone's real telemetry.`;
   } else if (/^(status|status report|system status|diagnostics|diagnostic|run diagnostics|run diagnostic|system diagnostics|status batao)$/.test(text)) {
     summary = personaStatusReport({ device, operator: profile, now, timezone: zone });
   } else if (/^(what can you do|abilities|ability list|capabilities|show abilities|show capabilities|help|help me)$/.test(text)) {
@@ -121,8 +161,24 @@ export function handlePersonaRequest({ prompt, settings = {}, device = null, ope
     summary = `I can help with the Marcus interface, your display profile, voice controls, and real phone controls, ${profile.name}. I cannot build a suit or control systems that Android does not expose.`;
   } else if (/^(thank you|thanks|thank you marcus|shukriya)$/.test(text)) {
     summary = `Always a pleasure, my lord.`;
+  } else if (/^(good job|well done|nice work|great work|shabash)$/.test(text)) {
+    summary = `That is kind of you, my lord. I will keep things running just as quietly.`;
   } else if (/^(good night|goodnight|shubh ratri)$/.test(text)) {
     summary = `Good night, my lord. I will be here when you need me.`;
+  } else if (/^(goodbye|good bye|bye|alvida)$/.test(text)) {
+    summary = `Goodbye, my lord. I will be here when you need me.`;
+  } else if (/^(are you there|you there|still there|marcus are you there|sun rahe ho|sunn rahe ho)$/.test(text)) {
+    summary = `I am here, my lord. Listening.`;
+  } else if (/^(i am back|im back|i'm back|welcome back)$/.test(text)) {
+    summary = `Welcome back, my lord. Marcus is ready.`;
+  } else if (/^(what time is it|what is the time|what's the time|current time|time kya hai|kitne baje hain|kitne baje hai|samay kya hai|time batao)$/.test(text)) {
+    summary = `It is ${clockText(hour, parts.minute)}, my lord. ${weekdayName(parts.weekday)} ${partOfDay(hour)} — the clock is set to ${zone}.`;
+  } else if (/^(what day is it|what is today's date|what's today's date|what is the date|today's date|aaj kya din hai|aaj ki date|aaj ki tarikh|date kya hai)$/.test(text)) {
+    summary = `Today is ${weekdayName(parts.weekday)}, ${parts.day} ${monthName(parts.month)} ${parts.year}, my lord.`;
+  } else if (/^(what is my name|what's my name|who am i|mera naam kya hai|mera naam batao)$/.test(text)) {
+    summary = profile.name && profile.name !== "Operator"
+      ? `You are ${profile.name}, my lord.`
+      : `Your profile still carries the default name, my lord. Set your name in Settings and I will use it.`;
   }
 
   return summary ? { kind: "persona", persona: true, summary, operator: profile } : null;

@@ -22,9 +22,9 @@ class DynamicIslandPositionManagerTest {
         statusTopInsetPx = 72, // 24dp at density 3
         cutoutRect = cutout,
         calibrationOffsetPx = calibrationPx,
-        compactPillHeightPx = 102, // 34dp
-        compactPillMinWidthPx = 378, // 126dp
-        compactPillHorizontalPaddingPx = 42, // 14dp
+        compactPillHeightPx = 126, // 42dp (Spotify-style capsule)
+        compactPillMinWidthPx = 504, // 168dp
+        compactPillHorizontalPaddingPx = 60, // 20dp
         windowVerticalPaddingPx = 30 // 10dp
     )
 
@@ -42,7 +42,7 @@ class DynamicIslandPositionManagerTest {
         )
         assertTrue(geometry.isCutoutCentered)
         assertEquals(90, geometry.anchorCenterYPx)
-        assertEquals(90 - 51, geometry.pillTopPx)
+        assertEquals(90 - 63, geometry.pillTopPx)
         assertEquals(540, geometry.pillCenterXPx)
     }
 
@@ -56,9 +56,9 @@ class DynamicIslandPositionManagerTest {
         )
         assertFalse(geometry.isCutoutCentered)
         // Centre of the status-bar row: inset 72px / 2 = 36px, in line with the clock.
-        assertEquals(36 - 51, geometry.pillTopPx)
+        assertEquals(36 - 63, geometry.pillTopPx)
         assertEquals(36, geometry.anchorCenterYPx)
-        assertEquals(378, geometry.compactWidthPx)
+        assertEquals(504, geometry.compactWidthPx)
     }
 
     @Test
@@ -78,13 +78,13 @@ class DynamicIslandPositionManagerTest {
         val shifted = DynamicIslandPositionManager.compute(
             input(cutout = centerCutout, calibrationPx = 90) // +30dp at density 3
         )
-        assertEquals(90 - 51 + 90, shifted.pillTopPx)
+        assertEquals(90 - 63 + 90, shifted.pillTopPx)
 
         val clamped = DynamicIslandPositionManager.compute(
             input(cutout = centerCutout, calibrationPx = -100_000)
         )
         // Never hides more than half the capsule above the screen.
-        assertEquals(-51, clamped.pillTopPx)
+        assertEquals(-63, clamped.pillTopPx)
     }
 
     @Test
@@ -99,7 +99,7 @@ class DynamicIslandPositionManagerTest {
 
         assertEquals(1200, geometry.pillCenterXPx)
         assertEquals(90, geometry.anchorCenterYPx)
-        assertEquals(90 - 51, geometry.pillTopPx)
+        assertEquals(90 - 63, geometry.pillTopPx)
     }
 
     @Test
