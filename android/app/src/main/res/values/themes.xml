@@ -1,6 +1,6 @@
 <resources>
     <style name="Theme.MarcusAgent" parent="android:Theme.Material.NoActionBar" />
     <style name="Theme.MarcusAgent.QuickPanel" parent="android:Theme.Material.Dialog.NoActionBar">
-        <item name="android:colorAccent">#C9A86A</item>
+        <item name="android:colorAccent">#111111</item>
     </style>
 </resources>

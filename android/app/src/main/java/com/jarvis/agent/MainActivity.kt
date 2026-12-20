@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val config = MarcusConfig(applicationContext)
+        ExecutionStore.init(applicationContext)
         MarcusVoiceEngine.init(applicationContext)
         MarcusHeartbeatWorker.schedule(applicationContext)
         setContent {

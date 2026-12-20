@@ -26,9 +26,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jarvis.agent.HudGlassCard
+import com.jarvis.agent.MarcusCard
 import com.jarvis.agent.MarcusColors
-import com.jarvis.agent.MarcusFonts
 
 @Composable
 internal fun AssistantSetup() {
@@ -43,11 +42,10 @@ internal fun AssistantSetup() {
         hint = if (held) "Marcus is your default assistant." else fallback
     }
 
-    HudGlassCard {
+    MarcusCard {
         Text(
             "Assistant access",
-            fontFamily = MarcusFonts.Mono,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             letterSpacing = 1.2.sp,
             color = MarcusColors.current.accent
         )
@@ -109,8 +107,7 @@ internal fun AssistantSetup() {
                 hint,
                 fontSize = 12.sp,
                 color = MarcusColors.current.secondaryText,
-                fontFamily = MarcusFonts.Mono,
-                lineHeight = 18.sp
+                    lineHeight = 18.sp
             )
         }
     }

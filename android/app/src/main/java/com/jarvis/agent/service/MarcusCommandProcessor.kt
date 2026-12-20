@@ -11,6 +11,9 @@ import com.jarvis.agent.data.PairingRequired
 import com.jarvis.agent.data.verificationSummary
 import com.jarvis.agent.persona.MarcusPersonaEngine
 import com.jarvis.agent.persona.PersonaContext
+import com.jarvis.agent.service.island.ContactResolver
+import com.jarvis.agent.service.island.IntentRouter
+import com.jarvis.agent.service.island.NotificationContextEngine
 import com.jarvis.agent.personal.LocalAction
 import com.jarvis.agent.personal.OfflineCommandParser
 import java.util.Calendar
@@ -122,6 +125,10 @@ class MarcusCommandProcessor(context: Context) {
     private val profiles = OperatorProfileStore(appContext)
     private val catalog = AbilityCatalog(appContext)
     private val executor = DeviceActionExecutor(appContext)
+    private val contactResolver = ContactResolver(appContext)
+
+    @Volatile
+    private var pendingCallContacts: List<ContactResolver.ResolvedContact> = emptyList()
 
     suspend fun process(
         rawInput: String,
@@ -132,29 +139,10 @@ class MarcusCommandProcessor(context: Context) {
     ): CommandOutcome {
         val input = rawInput.trim()
         val profile = profiles.profile
-        val sandboxPrefix = input.startsWith("sandbox:", ignoreCase = true)
-        val sandboxRequested = mode == AutonomyMode.CODE || sandboxPrefix
-        val inputLimit = if (sandboxRequested) 20_000 else 1_000
-        if (input.isEmpty() || input.length > inputLimit) {
-            return finish(CommandOutcome("Enter a command between 1 and $inputLimit characters.", CommandState.ERROR, profile), speakResponse)
-        }
-        if (sandboxRequested && mode != AutonomyMode.CODE) {
-            return CommandOutcome(
-                "Terminal commands run only in Sandbox mode after your explicit confirmation. No provider request was made. Open Terminal mode in Marcus chat and review the command there.",
-                CommandState.APPROVAL,
-                profile
-            )
-        }
-        if (mode == AutonomyMode.CODE) {
-            if (!reviewConfirmed) {
-                return CommandOutcome(
-                    "Review this terminal command before anything is submitted. No sandbox was created and no command was run.",
-                    CommandState.APPROVAL,
-                    profile
-                )
-            }
-            val command = if (sandboxPrefix) input.substringAfter(':', "").trim() else input
-            return runSandbox(command, profile)
+        // No manual terminal mode: code execution happens only when the Brain
+        // plans the run_sandbox_command tool action and the user approves it.
+        if (input.isEmpty() || input.length > 1_000) {
+            return finish(CommandOutcome("Enter a command between 1 and 1000 characters.", CommandState.ERROR, profile), speakResponse)
         }
         if (mode.requiresReview && !reviewConfirmed) {
             return CommandOutcome(
@@ -197,8 +185,26 @@ class MarcusCommandProcessor(context: Context) {
         }
 
         val prompt = MarcusPersonaEngine.stripWakeWord(input)
-        if (prompt.isEmpty()) {
-            return finish(CommandOutcome("Say a command after “Marcus”, for example: Marcus, status report.", CommandState.ERROR, profile), speakResponse)
+        val routed = IntentRouter.route(prompt)
+        if (routed.route == IntentRouter.Route.WAKE_ONLY) {
+            return finish(
+                CommandOutcome(MarcusPersonaEngine.spokenLine(MarcusPersonaEngine.SpokenLine.HERE), CommandState.LOCAL_ANSWER, profile),
+                speakResponse
+            )
+        }
+        pendingCallChoice(prompt)?.let { contact ->
+            return startCall(contact, profile, speakResponse)
+        }
+        when (routed.route) {
+            IntentRouter.Route.CONTACT_CALL ->
+                return handleContactCall(routed.contactQuery.orEmpty(), profile, speakResponse)
+            IntentRouter.Route.NOTIFICATION_LAST ->
+                return handleLastNotification(profile, speakResponse)
+            IntentRouter.Route.NOTIFICATION_READ ->
+                return handleReadNotifications(profile, speakResponse)
+            IntentRouter.Route.NOTIFICATION_REPLY ->
+                return handleNotificationReply(routed, profile, speakResponse)
+            else -> Unit
         }
         val localActions = OfflineCommandParser.parse(prompt)
         if (localActions != null && (config.localFirst || config.pairingPaused || mode == AutonomyMode.DEVICE)) {
@@ -321,38 +327,221 @@ class MarcusCommandProcessor(context: Context) {
         )
     }
 
-    private suspend fun runSandbox(command: String, profile: OperatorProfile): CommandOutcome {
-        if (command.isEmpty() || command.length > 20_000) {
-            return CommandOutcome(
-                "Enter a terminal command between 1 and 20000 characters. No sandbox was created.",
-                CommandState.SANDBOX_FAILED,
-                profile
+    /** Second-turn answer to "Which one shall I call?" clarification. */
+    private fun pendingCallChoice(prompt: String): ContactResolver.ResolvedContact? {
+        val pending = pendingCallContacts
+        if (pending.isEmpty()) return null
+        pendingCallContacts = emptyList()
+        val lower = prompt.lowercase()
+        return when {
+            "second" in lower || "dusra" in lower -> pending.getOrNull(1)
+            "first" in lower || "pehla" in lower -> pending.firstOrNull()
+            else -> pending.firstOrNull { contact ->
+                val name = contact.displayName.lowercase()
+                val firstToken = name.substringBefore(' ')
+                val promptTokens = lower.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+                name in lower || firstToken in promptTokens
+            }
+        }
+    }
+
+    private suspend fun handleContactCall(
+        query: String,
+        profile: OperatorProfile,
+        speakResponse: Boolean
+    ): CommandOutcome {
+        return when (val resolution = contactResolver.resolve(query)) {
+            ContactResolver.Resolution.PermissionMissing -> finish(
+                CommandOutcome(
+                    "Contacts permission is needed to call $query, my lord. Open Marcus Settings → Island and grant Contacts access. No call was made.",
+                    CommandState.ERROR, profile
+                ), speakResponse
+            )
+            ContactResolver.Resolution.NotFound -> finish(
+                CommandOutcome(
+                    "I could not find a contact named $query, my lord. No call was made.",
+                    CommandState.LOCAL_FAILED, profile
+                ), speakResponse
+            )
+            is ContactResolver.Resolution.Multiple -> {
+                pendingCallContacts = resolution.contacts
+                val names = resolution.contacts.joinToString(" and ") { it.displayName }
+                finish(
+                    CommandOutcome(
+                        "I found $names, my lord. Which one shall I call?",
+                        CommandState.LOCAL_ANSWER, profile
+                    ), speakResponse
+                )
+            }
+            is ContactResolver.Resolution.Found -> {
+                contactResolver.learnAlias(query, resolution.contact.number)
+                startCall(resolution.contact, profile, speakResponse)
+            }
+        }
+    }
+
+    private suspend fun startCall(
+        contact: ContactResolver.ResolvedContact,
+        profile: OperatorProfile,
+        speakResponse: Boolean
+    ): CommandOutcome {
+        return when (val outcome = contactResolver.call(contact)) {
+            ContactResolver.CallOutcome.DirectCallStarted -> finish(
+                CommandOutcome(
+                    MarcusPersonaEngine.callingLine(contact.displayName),
+                    CommandState.LOCAL_EXECUTED, profile,
+                    actionReceipts = listOf(
+                        CommandActionReceipt(
+                            label = "Call ${contact.displayName}",
+                            type = "make_call",
+                            status = "done",
+                            detail = "Android accepted the call intent. Connection was not independently confirmed.",
+                            source = "android"
+                        )
+                    )
+                ), speakResponse
+            )
+            ContactResolver.CallOutcome.DialerOpened -> finish(
+                CommandOutcome(
+                    "Opening the dialer for ${contact.displayName}, my lord.",
+                    CommandState.LOCAL_EXECUTED, profile,
+                    actionReceipts = listOf(
+                        CommandActionReceipt(
+                            label = "Call ${contact.displayName}",
+                            type = "make_call",
+                            status = "done",
+                            detail = "No CALL_PHONE permission, so the dialer was opened for the user to confirm.",
+                            source = "android"
+                        )
+                    )
+                ), speakResponse
+            )
+            is ContactResolver.CallOutcome.Failed -> finish(
+                CommandOutcome(
+                    outcome.reason,
+                    CommandState.LOCAL_FAILED, profile,
+                    actionReceipts = listOf(
+                        CommandActionReceipt(
+                            label = "Call ${contact.displayName}",
+                            type = "make_call",
+                            status = "failed",
+                            detail = outcome.reason,
+                            source = "android"
+                        )
+                    )
+                ), speakResponse
             )
         }
-        return try {
-            val response = apiClient.runSandboxTerminal(command)
-            sandboxCommandOutcome(response, profile, command)
-        } catch (_: PairingRequired) {
-            CommandOutcome(
-                "Brain pairing needs attention before a sandbox can be requested. Execution is not confirmed; open Settings → Connections and tap Pair now.",
-                CommandState.SANDBOX_FAILED,
-                profile
+    }
+
+    private suspend fun handleLastNotification(
+        profile: OperatorProfile,
+        speakResponse: Boolean
+    ): CommandOutcome {
+        if (!config.notificationIntelligence) {
+            return finish(
+                CommandOutcome(
+                    "Notification intelligence is off, my lord. Turn it on in Settings → Island.",
+                    CommandState.LOCAL_FAILED, profile
+                ), speakResponse
             )
-        } catch (e: IllegalArgumentException) {
-            CommandOutcome(
-                "Sandbox request was not accepted: ${e.message ?: "invalid request"}. No success is assumed.",
-                CommandState.SANDBOX_FAILED,
-                profile
+        }
+        val latest = NotificationContextEngine.latest()
+        val message = if (latest == null) {
+            "No recent notification, my lord."
+        } else {
+            "That was — ${latest.spokenSummary()}."
+        }
+        return finish(CommandOutcome(message, CommandState.LOCAL_ANSWER, profile), speakResponse)
+    }
+
+    private suspend fun handleReadNotifications(
+        profile: OperatorProfile,
+        speakResponse: Boolean
+    ): CommandOutcome {
+        if (!config.notificationIntelligence) {
+            return finish(
+                CommandOutcome(
+                    "Notification intelligence is off, my lord. Turn it on in Settings → Island.",
+                    CommandState.LOCAL_FAILED, profile
+                ), speakResponse
             )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            MarcusLogStore.append("Sandbox result unconfirmed: ${e.message}")
-            CommandOutcome(
-                "The sandbox result could not be confirmed. The request may have reached the provider; check the provider dashboard before retrying. No success or cleanup is assumed.",
-                CommandState.SANDBOX_FAILED,
-                profile
+        }
+        val recent = NotificationContextEngine.recent(3)
+        val message = if (recent.isEmpty()) {
+            "You have no recent notifications, my lord."
+        } else {
+            buildString {
+                append("Here is what I found, my lord. ")
+                recent.forEachIndexed { index, record ->
+                    append("${index + 1}. ${record.spokenSummary()}. ")
+                }
+            }.trim()
+        }
+        return finish(CommandOutcome(message, CommandState.LOCAL_ANSWER, profile), speakResponse)
+    }
+
+    private suspend fun handleNotificationReply(
+        routed: IntentRouter.Routed,
+        profile: OperatorProfile,
+        speakResponse: Boolean
+    ): CommandOutcome {
+        if (!config.notificationIntelligence) {
+            return finish(
+                CommandOutcome(
+                    "Notification intelligence is off, my lord. Turn it on in Settings → Island.",
+                    CommandState.LOCAL_FAILED, profile
+                ), speakResponse
             )
+        }
+        val replyText = routed.replyText.orEmpty()
+        if (replyText.isBlank() || replyText.length > 1_000) {
+            return finish(
+                CommandOutcome(
+                    "Say the reply after a colon, for example: Reply: I will reach in 20 minutes.",
+                    CommandState.ERROR, profile
+                ), speakResponse
+            )
+        }
+        val target = NotificationContextEngine.findReplyTarget(routed.replyTargetHint)
+            ?: return finish(
+                CommandOutcome(
+                    "No notification with a supported reply action, my lord. I did not send anything; open the app to reply there.",
+                    CommandState.LOCAL_FAILED, profile
+                ), speakResponse
+            )
+        val targetName = target.title.ifBlank { target.appLabel }
+        return when (MarcusNotificationService.replyToRecord(target, replyText)) {
+            MarcusNotificationService.NotificationReplyResult.Sent -> finish(
+                CommandOutcome(
+                    "Reply sent to $targetName, my lord.",
+                    CommandState.LOCAL_EXECUTED, profile,
+                    actionReceipts = listOf(
+                        CommandActionReceipt(
+                            label = "Reply to $targetName",
+                            type = "reply_notification",
+                            status = "done",
+                            detail = "The notification's RemoteInput action accepted the reply. Carrier/app delivery was not independently confirmed.",
+                            source = "android"
+                        )
+                    )
+                ), speakResponse
+            )
+            MarcusNotificationService.NotificationReplyResult.NoListener ->
+                finish(CommandOutcome(
+                    "Notification access is not connected, my lord. Grant it in Settings → Device access; no reply was sent.",
+                    CommandState.ERROR, profile
+                ), speakResponse)
+            MarcusNotificationService.NotificationReplyResult.NoAction ->
+                finish(CommandOutcome(
+                    "That notification has no supported quick-reply action, my lord. I did not send anything.",
+                    CommandState.LOCAL_FAILED, profile
+                ), speakResponse)
+            MarcusNotificationService.NotificationReplyResult.Failed ->
+                finish(CommandOutcome(
+                    "The reply could not be sent, my lord. Nothing was delivered by Marcus.",
+                    CommandState.LOCAL_FAILED, profile
+                ), speakResponse)
         }
     }
 
@@ -437,57 +626,3 @@ internal fun localExecutionSucceeded(
     failedSteps: Int
 ): Boolean = status == "completed" && expectedActions > 0 &&
     resultCount == expectedActions && accepted == expectedActions && failedSteps == 0
-
-/** Maps only an explicit external-VM receipt; missing fields never become success. */
-internal fun sandboxCommandOutcome(
-    response: JSONObject,
-    profile: OperatorProfile,
-    command: String
-): CommandOutcome {
-    val exitCode = response.optInt("exitCode", Int.MIN_VALUE)
-    val cleanup = response.optString("cleanup", "not reported").ifBlank { "not reported" }
-    val reportedOk = response.optBoolean("ok", false)
-    val cleanupConfirmed = cleanup == "destroyed" || cleanup == "already_absent"
-    val ok = reportedOk && exitCode == 0 && cleanupConfirmed
-    val stdout = response.optString("stdout", "").take(12_000)
-    val stderr = response.optString("stderr", "").take(4_000)
-    val duration = response.optLong("durationMs", -1L)
-    val provider = response.optString("provider", "not reported").ifBlank { "not reported" }
-    val error = response.optString("error", "").trim()
-    val headline = when {
-        ok -> "Ephemeral sandbox command completed with exit code 0."
-        reportedOk -> "The sandbox returned an incomplete receipt. No success is assumed."
-        error.isNotBlank() -> error
-        else -> "Sandbox execution failed or could not be confirmed. No success is assumed."
-    }
-    val message = buildString {
-        append(headline)
-        append("\n\nProvider: ").append(provider)
-        append("\nMode: ").append(response.optString("mode", "not reported"))
-        append("\nExit code: ").append(if (exitCode == Int.MIN_VALUE) "not reported" else exitCode.toString())
-        append("\nCleanup: ").append(cleanup)
-        if (duration >= 0) append("\nDuration: ").append(duration).append(" ms")
-        response.optString("errorKind", "").takeIf { it.isNotBlank() }?.let {
-            append("\nError kind: ").append(it)
-        }
-        if (stdout.isNotBlank()) append("\n\nstdout:\n").append(stdout)
-        if (stderr.isNotBlank()) append("\n\nstderr:\n").append(stderr)
-        append("\n\nFresh VM per run; files do not persist between runs. Output is capped. Public internet is requested and private/metadata deny rules are configured; provider enforcement and live effects are not independently verified.")
-    }
-    val detail = "provider=$provider · exitCode=${if (exitCode == Int.MIN_VALUE) "not reported" else exitCode} · cleanup=$cleanup" +
-        if (duration >= 0) " · duration=${duration}ms" else ""
-    return CommandOutcome(
-        message = message,
-        state = if (ok) CommandState.SANDBOX_SUCCEEDED else CommandState.SANDBOX_FAILED,
-        profile = profile,
-        actionReceipts = listOf(
-            CommandActionReceipt(
-                label = "Terminal: ${command.take(120)}",
-                type = "sandbox_terminal",
-                status = if (ok) "done" else "failed",
-                detail = detail,
-                source = "sandbox"
-            )
-        )
-    )
-}

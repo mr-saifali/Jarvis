@@ -58,6 +58,7 @@ class MarcusForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        ExecutionStore.init(applicationContext)
         MarcusVoiceEngine.init(applicationContext)
         createNotificationChannel()
         startForeground(NOTIF_ID, commandNotification("Expand and tap Ask Marcus to give a command"))
@@ -81,7 +82,9 @@ class MarcusForegroundService : Service() {
             .addRemoteInput(RemoteInput.Builder(INPUT).setLabel("Type a command").build())
             .setAuthenticationRequired(true).build()
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(com.jarvis.agent.R.drawable.ic_stat_marcus)
+            .setLargeIcon(com.jarvis.agent.notification.MarcusNotifications.appIconBitmap(this))
+            .setColor(com.jarvis.agent.notification.MarcusNotifications.ACCENT)
             .setContentTitle("MARCUS command bar")
             .setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setVisibility(NotificationCompat.VISIBILITY_SECRET).setOnlyAlertOnce(true)

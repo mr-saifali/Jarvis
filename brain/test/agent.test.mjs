@@ -30,6 +30,21 @@ test("Tool validation bounds values and rejects unknown tools", () => {
   assert.ok(TOOL_NAMES.length >= 25);
 });
 
+test("Sandbox terminal is a sensitive, approval-gated tool with validated input", () => {
+  assert.ok(TOOL_NAMES.includes("run_sandbox_command"));
+  assert.equal(isSensitiveTool("run_sandbox_command"), true);
+  const action = validateToolCall("run_sandbox_command", { command: "pwd && ls -la" });
+  assert.equal(action.type, "run_sandbox_command");
+  assert.equal(action.command, "pwd && ls -la");
+  assert.equal(action.timeoutMs, 20000);
+  assert.equal(action.requiresConfirm, true);
+  assert.equal(action.risk, "sensitive");
+  const clamped = validateToolCall("run_sandbox_command", { command: "sleep 60", timeoutMs: 999999 });
+  assert.equal(clamped.timeoutMs, 30000);
+  assert.throws(() => validateToolCall("run_sandbox_command", { command: "  " }), /needs a command/);
+  assert.throws(() => validateToolCall("run_sandbox_command", { command: "x".repeat(20001) }), /too long/);
+});
+
 test("validateActions strips unknown entries and keeps valid ones", () => {
   const actions = validateActions([
     { tool: "set_dnd", arguments: { enabled: true } },

@@ -7,11 +7,12 @@ import { buildContext, remember } from "../memory/index.mjs";
 import { hasMemoryPrefix } from "../memory/extract.mjs";
 import { llmComplete, llmConfig, ModelUnavailable } from "../llm/index.mjs";
 import { logModelError, safeErrorDetail } from "../llm/tracing.mjs";
-import { resolveOperatorProfile } from "../persona/marcus-persona.mjs";
+import { PERSONALITY_INSTRUCTION, resolveOperatorProfile } from "../persona/marcus-persona.mjs";
 
 const PERSONA = `You are MARCUS, a personal agent on the user's Android phone.
 - Use a calm, precise, lightly formal Stark-inspired butler style. Be warm, capable and concise; never roleplay as a human.
 - Match the user's language (Hindi/Hinglish/English) and address them by the supplied operator name when natural.
+- ${PERSONALITY_INSTRUCTION}
 - You can remember facts, plan phone actions and execute via validated tools.
 - Never invent facts, telemetry, permissions, connectors, or real-world affiliation. If you need a detail, ask.
 - Do not claim an action succeeded unless the system told you so. Queued, awaiting approval, dispatched, and verified are different states.

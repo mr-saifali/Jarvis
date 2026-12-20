@@ -1,13 +1,20 @@
 package com.jarvis.agent
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import com.jarvis.agent.data.OperatorProfile
 import com.jarvis.agent.service.AutonomyMode
+import com.jarvis.agent.service.CommandActionReceipt
 import com.jarvis.agent.service.CommandOutcome
 import com.jarvis.agent.service.CommandState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 data class ExecutionEvent(
@@ -27,12 +34,153 @@ data class WorkbenchEntry(
     val outcome: CommandOutcome? = null
 )
 
-/** Bounded session-only chat/receipts. This is not a persistent queue or remote execution log. */
+/** Bounded chat/receipts, persisted to an app-private file so history survives restarts. */
 object ExecutionStore {
     private const val MAX_SESSION_ENTRIES = 100
+    private const val HISTORY_FILE = "chat_history.json"
     private val sequence = AtomicLong()
     private val _entries = MutableStateFlow<List<WorkbenchEntry>>(emptyList())
     val entries: StateFlow<List<WorkbenchEntry>> = _entries
+    @Volatile private var filesDir: File? = null
+    @Volatile private var initialized = false
+    private val io = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "chat-history-io").apply { isDaemon = true }
+    }
+
+    /** Loads persisted history once. Safe to call from Activity and Services. */
+    fun init(context: Context) {
+        synchronized(this) {
+            if (initialized) return
+            initialized = true
+            filesDir = context.applicationContext.filesDir
+            runCatching { loadLocked() }
+        }
+    }
+
+    private fun loadLocked() {
+        val file = File(filesDir ?: return, HISTORY_FILE)
+        if (!file.exists()) return
+        val text = file.readText()
+        if (text.isBlank()) return
+        val rows = parseHistory(text)
+        if (rows.isNotEmpty()) {
+            _entries.value = rows.take(MAX_SESSION_ENTRIES)
+            val maxSeq = rows.mapNotNull { it.id.removePrefix("session-").toIntOrNull() }.maxOrNull() ?: 0
+            sequence.set(maxSeq.toLong())
+        }
+    }
+
+    private fun persist() {
+        val dir = filesDir ?: return
+        val snapshot = _entries.value
+        io.execute {
+            runCatching { File(dir, HISTORY_FILE).writeText(serializeHistory(snapshot)) }
+        }
+    }
+
+    private fun serializeHistory(rows: List<WorkbenchEntry>): String {
+        val array = JSONArray()
+        for (row in rows) {
+            val events = JSONArray()
+            for (e in row.events) {
+                events.put(
+                    JSONObject()
+                        .put("title", e.title).put("detail", e.detail).put("at", e.at)
+                        .put("tone", e.tone?.name ?: "")
+                )
+            }
+            val obj = JSONObject()
+                .put("id", row.id).put("prompt", row.prompt).put("mode", row.mode.name)
+                .put("source", row.source).put("createdAt", row.createdAt).put("events", events)
+            row.outcome?.let { o ->
+                val receipts = JSONArray()
+                for (r in o.actionReceipts) {
+                    receipts.put(
+                        JSONObject()
+                            .put("label", r.label).put("type", r.type).put("status", r.status)
+                            .put("detail", r.detail).put("source", r.source).put("reviewDetail", r.reviewDetail)
+                    )
+                }
+                obj.put(
+                    "outcome", JSONObject()
+                        .put("message", o.message).put("state", o.state.name)
+                        .put("name", o.profile.name).put("callSign", o.profile.callSign)
+                        .put("title", o.profile.title).put("language", o.profile.language)
+                        .put("commandId", o.commandId).put("actionReceipts", receipts)
+                        .put("verification", o.verification).put("modelError", o.modelError)
+                )
+            }
+            array.put(obj)
+        }
+        return array.toString()
+    }
+
+    private fun parseHistory(text: String): List<WorkbenchEntry> {
+        val array = JSONArray(text)
+        val rows = mutableListOf<WorkbenchEntry>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id")
+            if (id.isBlank()) continue
+            val eventsArray = obj.optJSONArray("events") ?: JSONArray()
+            val events = mutableListOf<ExecutionEvent>()
+            for (j in 0 until eventsArray.length()) {
+                val ev = eventsArray.optJSONObject(j) ?: continue
+                val toneName = ev.optString("tone")
+                events += ExecutionEvent(
+                    title = ev.optString("title"),
+                    detail = ev.optString("detail"),
+                    at = ev.optLong("at", 0L),
+                    tone = runCatching {
+                        if (toneName.isBlank()) null else CommandState.valueOf(toneName)
+                    }.getOrNull()
+                )
+            }
+            val outcome = obj.optJSONObject("outcome")?.let { o ->
+                val receiptsArray = o.optJSONArray("actionReceipts") ?: JSONArray()
+                val receipts = mutableListOf<CommandActionReceipt>()
+                for (k in 0 until receiptsArray.length()) {
+                    val r = receiptsArray.optJSONObject(k) ?: continue
+                    receipts += CommandActionReceipt(
+                        label = r.optString("label"),
+                        type = r.optString("type"),
+                        status = r.optString("status"),
+                        detail = r.optString("detail"),
+                        source = r.optString("source"),
+                        reviewDetail = r.optString("reviewDetail")
+                    )
+                }
+                CommandOutcome(
+                    message = o.optString("message"),
+                    state = runCatching { CommandState.valueOf(o.optString("state", "ERROR")) }
+                        .getOrDefault(CommandState.ERROR),
+                    profile = OperatorProfile.sanitized(
+                        OperatorProfile(
+                            name = o.optString("name", "Operator"),
+                            callSign = o.optString("callSign"),
+                            title = o.optString("title", "Personal assistant"),
+                            language = o.optString("language", "en-IN")
+                        )
+                    ),
+                    commandId = o.optString("commandId"),
+                    actionReceipts = receipts,
+                    verification = o.optString("verification"),
+                    modelError = o.optString("modelError")
+                )
+            }
+            rows += WorkbenchEntry(
+                id = id,
+                prompt = obj.optString("prompt"),
+                mode = runCatching { AutonomyMode.valueOf(obj.optString("mode", "AUTO")) }
+                    .getOrDefault(AutonomyMode.AUTO),
+                source = obj.optString("source", "Text"),
+                createdAt = obj.optLong("createdAt", 0L),
+                events = events,
+                outcome = outcome
+            )
+        }
+        return rows
+    }
 
     fun begin(prompt: String, mode: AutonomyMode, source: String): String {
         val id = "session-${sequence.incrementAndGet()}"
@@ -46,7 +194,25 @@ object ExecutionStore {
             events = listOf(ExecutionEvent("Request captured", "$source · ${mode.label} mode · session only", now))
         )
         synchronized(this) { _entries.update { (listOf(entry) + it).take(MAX_SESSION_ENTRIES) } }
+        persist()
         return id
+    }
+
+    /** Starts a fresh conversation (chat “New chat” action) and clears persisted history. */
+    fun clear() {
+        synchronized(this) { _entries.update { emptyList() } }
+        persist()
+    }
+
+    /** Drops [id] and every newer entry (edit-a-prompt flow). List is newest-first. */
+    fun truncateFrom(id: String) {
+        synchronized(this) {
+            _entries.update { rows ->
+                val index = rows.indexOfFirst { it.id == id }
+                if (index < 0) rows else rows.drop(index + 1)
+            }
+        }
+        persist()
     }
 
     fun event(id: String, title: String, detail: String, tone: CommandState? = null) {
@@ -62,6 +228,7 @@ object ExecutionStore {
                 }
             }
         }
+        persist()
     }
 
     fun replaceOutcome(id: String, outcome: CommandOutcome, eventTitle: String) {
@@ -73,13 +240,36 @@ object ExecutionStore {
                 }
             }
         }
+        persist()
     }
 
     private fun append(id: String, event: ExecutionEvent) {
         synchronized(this) {
             _entries.update { rows -> rows.map { row -> if (row.id == id) row.copy(events = row.events + event) else row } }
         }
+        persist()
     }
+}
+
+/**
+ * Plain-English status pill for a finished response.
+ * The technical [CommandOutcome.statusLabel] is intentionally not shown to the
+ * user any more; this mapping keeps the honest meaning (for example queued is
+ * never presented as done) in everyday words.
+ */
+internal fun friendlyStatusLabel(state: CommandState): String = when (state) {
+    CommandState.LOCAL_ANSWER -> "Answered on this phone"
+    CommandState.LOCAL_EXECUTED -> "Done — ran on this phone"
+    CommandState.LOCAL_FAILED -> "Needs attention"
+    CommandState.BRAIN_ANSWER -> "Answered"
+    CommandState.QUEUED -> "Queued — not done yet"
+    CommandState.APPROVAL -> "Waiting for your approval"
+    CommandState.CANCELLED -> "Cancelled"
+    CommandState.COMPLETED -> "Done"
+    CommandState.FAILED -> "Failed"
+    CommandState.SANDBOX_SUCCEEDED -> "Sandbox finished"
+    CommandState.SANDBOX_FAILED -> "Sandbox failed"
+    CommandState.ERROR -> "Not confirmed"
 }
 
 @Composable

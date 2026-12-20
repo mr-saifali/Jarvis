@@ -9,6 +9,13 @@ export const SANDBOX_CONFIRMATION = "RUN_SANDBOX";
 export const SANDBOX_DEFAULT_TIMEOUT_MS = 20_000;
 export const SANDBOX_MAX_TIMEOUT_MS = 30_000;
 export const SANDBOX_MAX_COMMAND_CHARS = 20_000;
+export const SANDBOX_MAX_INSTALL_TIMEOUT_MS = 120_000;
+export const SANDBOX_MAX_PIP_PACKAGES = 10;
+export const SANDBOX_MAX_NPM_PACKAGES = 10;
+// Registry package specs only: plain names with optional extras/version pins.
+// No URLs, no direct references, no shell metacharacters, no index overrides.
+export const PIP_PACKAGE_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*(\[[A-Za-z0-9_,.-]+\])?([<>=!~]=?[A-Za-z0-9_.*+!,-]{1,60})?$/;
+export const NPM_PACKAGE_RE = /^(@[a-z0-9][a-z0-9-._~]*\/)?[a-z0-9][a-z0-9-._~]*(@[^\s/@;|&$`"'\\]{1,60})?$/;
 
 // Legacy reference list only. Current Docker/Daytona adapters use network-none
 // / networkBlockAll instead of pretending this list is live enforcement.
@@ -88,21 +95,45 @@ export function sandboxProviderStatus(env = process.env) {
     status: configured ? "configured_unverified" : runtimeStatus.status === "unsupported_provider" ? "unsupported_provider" : "setup_required",
     mode: "ephemeral_per_run",
     liveVerified: false,
-    capabilities: ["linux_terminal", "ephemeral_files", "network_isolation"],
+    capabilities: ["linux_terminal", "ephemeral_files", "network_isolation", "package_install"],
     limits: {
       maxCommandChars: SANDBOX_MAX_COMMAND_CHARS,
       maxTimeoutMs: SANDBOX_MAX_TIMEOUT_MS,
+      maxInstallTimeoutMs: SANDBOX_MAX_INSTALL_TIMEOUT_MS,
+      maxPipPackages: SANDBOX_MAX_PIP_PACKAGES,
+      maxNpmPackages: SANDBOX_MAX_NPM_PACKAGES,
       maxStdoutChars: 12_000,
       maxStderrChars: 4_000
     },
     network: {
       publicInternetAllowedByPolicy: false,
+      installNetwork: "Network is enabled only for runs that request pip/npm packages (approval-gated, default registries only); it stays off otherwise.",
       networkBlockAllConfigured: configured && runtimeStatus.networkBlockAllConfigured === true,
       providerEnforcementVerified: false
     },
     maintenance: runtimeStatus.maintenance || null,
     note: "Static configuration is not a live daemon, isolation, egress, execution, output-stream, or cleanup proof."
   };
+}
+
+function parsePackageList(value, { label, max, pattern }) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw problem(`${label}Packages must be an array of package names.`, 400, "INVALID_PACKAGES");
+  }
+  const out = [];
+  for (const raw of value) {
+    const name = String(raw ?? "").trim();
+    if (!name) continue;
+    if (name.length > 120 || !pattern.test(name)) {
+      throw problem(`Invalid ${label} package spec: ${name.slice(0, 60)}. Use a plain registry package name such as "requests" or "lodash" (no URLs).`, 400, "INVALID_PACKAGES");
+    }
+    if (!out.includes(name)) out.push(name);
+  }
+  if (out.length > max) {
+    throw problem(`At most ${max} ${label} packages per sandbox run.`, 400, "INVALID_PACKAGES");
+  }
+  return out;
 }
 
 export function validateTerminalRequest(body = {}) {
@@ -113,30 +144,46 @@ export function validateTerminalRequest(body = {}) {
   }
   if (/\u0000/.test(command)) throw problem("NUL characters are not allowed.", 400, "INVALID_COMMAND");
 
+  const pipPackages = parsePackageList(body.pipPackages, { label: "pip", max: SANDBOX_MAX_PIP_PACKAGES, pattern: PIP_PACKAGE_RE });
+  const npmPackages = parsePackageList(body.npmPackages, { label: "npm", max: SANDBOX_MAX_NPM_PACKAGES, pattern: NPM_PACKAGE_RE });
+  const hasInstall = pipPackages.length > 0 || npmPackages.length > 0;
+  const timeoutCap = hasInstall ? SANDBOX_MAX_INSTALL_TIMEOUT_MS : SANDBOX_MAX_TIMEOUT_MS;
+
   const rawTimeout = body.timeoutMs;
   const timeoutMs = rawTimeout === undefined || rawTimeout === null || rawTimeout === ""
     ? SANDBOX_DEFAULT_TIMEOUT_MS
     : Number(rawTimeout);
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > SANDBOX_MAX_TIMEOUT_MS) {
-    throw problem(`timeoutMs must be an integer from 1000 to ${SANDBOX_MAX_TIMEOUT_MS}.`, 400, "INVALID_TIMEOUT");
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > timeoutCap) {
+    throw problem(`timeoutMs must be an integer from 1000 to ${timeoutCap}.`, 400, "INVALID_TIMEOUT");
   }
   if (body.confirm !== SANDBOX_CONFIRMATION) {
     throw problem("Explicit sandbox confirmation is required.", 400, "CONFIRMATION_REQUIRED");
   }
-  return { command, timeoutMs };
+  return { command, timeoutMs, pipPackages, npmPackages };
 }
 
 function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'"'"'`)}'`;
 }
 
-export function buildTerminalCommand(command) {
+export function buildTerminalCommand(command, { pipPackages = [], npmPackages = [] } = {}) {
+  const script = [];
+  if (pipPackages.length) {
+    script.push(`export PYTHONPATH="/tmp/marcus-pylib\${PYTHONPATH:+:$PYTHONPATH}"`);
+    script.push(`python3 -m pip install --quiet --no-cache-dir --target /tmp/marcus-pylib ${pipPackages.map(shellQuote).join(" ")} || { echo "[Marcus] pip install failed. The sandbox image needs python3 with pip (try JARVIS_DOCKER_IMAGE=python:3.12-slim)." >&2; exit 86; }`);
+  }
+  if (npmPackages.length) {
+    script.push(`export NODE_PATH="/tmp/marcus-app/node_modules\${NODE_PATH:+:$NODE_PATH}"`);
+    script.push(`mkdir -p /tmp/marcus-app && npm install --prefix /tmp/marcus-app --no-audit --no-fund ${npmPackages.map(shellQuote).join(" ")} || { echo "[Marcus] npm install failed. The sandbox image needs node with npm (try JARVIS_DOCKER_IMAGE=node:22-slim)." >&2; exit 86; }`);
+  }
+  script.push(command);
+  const inner = script.join("\n");
   const environment = Object.entries(CLEAN_ENV)
     .map(([key, value]) => shellQuote(`${key}=${value}`))
     .join(" ");
   return [
     "set +e",
-    `env -i ${environment} /bin/bash --noprofile --norc -c ${shellQuote(command)} > >(head -c 11900; if IFS= read -r -N 1 marcus_extra; then printf '\\n[Output truncated by Marcus]'; cat >/dev/null; fi) 2> >(head -c 3900 >&2; if IFS= read -r -N 1 marcus_extra; then printf '\\n[Output truncated by Marcus]' >&2; cat >/dev/null; fi)`,
+    `env -i ${environment} /bin/bash --noprofile --norc -c ${shellQuote(inner)} > >(head -c 11900; if IFS= read -r -N 1 marcus_extra; then printf '\\n[Output truncated by Marcus]'; cat >/dev/null; fi) 2> >(head -c 3900 >&2; if IFS= read -r -N 1 marcus_extra; then printf '\\n[Output truncated by Marcus]' >&2; cat >/dev/null; fi)`,
     "code=$?",
     "wait",
     "exit \"$code\""
@@ -201,7 +248,9 @@ export async function runEphemeralTerminal({
   } catch (error) {
     throw problem("An authenticated device or user owner is required.", 401, "UNAUTHORIZED");
   }
-  const { command, timeoutMs } = validateTerminalRequest(body);
+  const { command, timeoutMs, pipPackages, npmPackages } = validateTerminalRequest(body);
+  const hasInstall = pipPackages.length > 0 || npmPackages.length > 0;
+  const network = hasInstall ? "bridge" : "none";
   const status = sandboxProviderStatus(env);
   if (!status.configured) {
     throw problem(
@@ -219,14 +268,17 @@ export async function runEphemeralTerminal({
     throw problem("Sandbox runtime is invalid.", 500, "INVALID_SANDBOX_CONFIG");
   }
 
-  const wrapped = buildTerminalCommand(command);
-  const session = { id: crypto.randomUUID(), owner: scopedOwner, ttlMs: Math.min(75_000, timeoutMs + 45_000) };
+  const wrapped = buildTerminalCommand(command, { pipPackages, npmPackages });
+  const session = { id: crypto.randomUUID(), owner: scopedOwner, ttlMs: Math.min(200_000, timeoutMs + 60_000) };
   const startedAt = Date.now();
   let handle = null;
   const receipt = {
     ok: false,
     provider: status.provider,
     mode: "ephemeral_per_run",
+    network: network === "bridge" ? "install_enabled" : "none",
+    pipPackages,
+    npmPackages,
     exitCode: null,
     stdout: "",
     stderr: "",
@@ -240,7 +292,7 @@ export async function runEphemeralTerminal({
   const guardStderr = outputCollector(4_000, () => { outputLimited = true; });
 
   try {
-    handle = await selectedRuntime.create({ session, command: wrapped, timeoutMs });
+    handle = await selectedRuntime.create({ session, command: wrapped, timeoutMs, network });
     if (!handle) throw problem("Sandbox provider returned an invalid handle.", 502, "INVALID_PROVIDER_RECEIPT");
     receipt.cleanup = "running";
     const result = await selectedRuntime.run({

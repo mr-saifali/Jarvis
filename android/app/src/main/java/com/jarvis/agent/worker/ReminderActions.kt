@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.core.app.NotificationCompat
+import com.jarvis.agent.notification.MarcusNotifications
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.Data
 import androidx.work.OneTimeWorkRequestBuilder
@@ -32,12 +32,16 @@ fun showReminder(context: Context, message: String, id: String = UUID.randomUUID
             .setData(Uri.fromParts("jarvis-reminder", id, null)).putExtra("message", message)
         return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
-    val notification = NotificationCompat.Builder(context, CHANNEL)
-        .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Marcus reminder")
-        .setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message))
-        .setPriority(NotificationCompat.PRIORITY_HIGH).setOnlyAlertOnce(true)
-        .addAction(android.R.drawable.ic_popup_reminder, "Snooze 10 min", button("snooze"))
-        .addAction(android.R.drawable.checkbox_on_background, "Complete", button("complete")).build()
+    val notification = MarcusNotifications.richBuilder(
+        context, CHANNEL,
+        header = "Marcus reminder",
+        title = message,
+        actions = listOf(
+            MarcusNotifications.RichAction("Snooze 10 min", button("snooze")),
+            MarcusNotifications.RichAction("Complete", button("complete"), primary = true)
+        ),
+        contentIntent = MarcusNotifications.openAppIntent(context)
+    ).build()
     manager.notify(id, 1, notification)
     return true
 }

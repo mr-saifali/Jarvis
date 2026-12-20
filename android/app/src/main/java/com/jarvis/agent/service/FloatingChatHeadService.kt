@@ -1,7 +1,7 @@
 package com.jarvis.agent.service
 
 import android.Manifest
-import android.annotation.SuppressLint
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,29 +11,31 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import java.util.WeakHashMap
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -47,8 +49,13 @@ import com.jarvis.agent.commandActionOutcome
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
-import com.jarvis.agent.data.MarcusThemeMode
 import com.jarvis.agent.data.OperatorProfileStore
+import com.jarvis.agent.friendlyStatusLabel
+import com.jarvis.agent.persona.MarcusPersonaEngine
+import com.jarvis.agent.service.island.DynamicIslandPositionManager
+import com.jarvis.agent.service.island.IntentRouter
+import com.jarvis.agent.service.island.JarvisOrchestrator
+import com.jarvis.agent.service.island.ProactiveVoicePolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,109 +64,139 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import java.util.Calendar
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
-private data class OverlayPalette(
-    val carbon: Int,
-    val graphite: Int,
-    val recessed: Int,
-    val champagne: Int,
-    val champagneDim: Int,
-    val softBrass: Int,
-    val ivory: Int,
-    val ash: Int,
-    val muted: Int,
-    val sage: Int,
-    val amber: Int,
-    val oxide: Int,
-    val hairline: Int
-)
+/** Unified Dynamic Island presentation/session states (spec Part 3). */
+enum class DynamicIslandState {
+    IDLE, WAKE_DETECTED, EXPANDING, LISTENING, THINKING, SPEAKING,
+    EXECUTING, WAITING, RESULT, ERROR, COLLAPSING
+}
 
-private val DARK_OVERLAY = OverlayPalette(
-    carbon = 0xFF09090B.toInt(),
-    graphite = 0xFF101115.toInt(),
-    recessed = 0xFF0B0C0F.toInt(),
-    champagne = 0xFFC9A86A.toInt(),
-    champagneDim = 0xFF8A7147.toInt(),
-    softBrass = 0xFFE5D3B3.toInt(),
-    ivory = 0xFFF3EFE6.toInt(),
-    ash = 0xFF948F86.toInt(),
-    muted = 0xFF858079.toInt(),
-    sage = 0xFF5B9A7E.toInt(),
-    amber = 0xFFD4884A.toInt(),
-    oxide = 0xFFD97567.toInt(),
-    hairline = 0xFF29262A.toInt()
-)
-
-private val LIGHT_OVERLAY = OverlayPalette(
-    carbon = 0xFFF7F7F5.toInt(),
-    graphite = 0xFFFFFFFF.toInt(),
-    recessed = 0xFFF0F0ED.toInt(),
-    champagne = 0xFF805B18.toInt(),
-    champagneDim = 0xFFB49A67.toInt(),
-    softBrass = 0xFF705214.toInt(),
-    ivory = 0xFF202124.toInt(),
-    ash = 0xFF62666D.toInt(),
-    muted = 0xFF68676B.toInt(),
-    sage = 0xFF27745A.toInt(),
-    amber = 0xFF9A5B16.toInt(),
-    oxide = 0xFFB3261E.toInt(),
-    hairline = 0xFFD9DAD6.toInt()
-)
-
-/** User-initiated, cutout-aware circular Marcus nudge with voice and live task receipts. */
+/**
+ * Project Marcus 2.0 — true top-anchored Dynamic Island overlay.
+ *
+ * One morphing capsule window, positioned by [DynamicIslandPositionManager]
+ * (see docs/DYNAMIC_ISLAND_DIAGNOSTIC.md for why the old pill sat too low and
+ * for the honest platform limits). The capsule is always deep black glass —
+ * like the system island it imitates — regardless of the app theme.
+ *
+ * Voice honesty: wake listening uses `SpeechRecognizer` partial results in a
+ * user-started foreground-service session. SpeechRecognizer offers **no**
+ * guaranteed always-on background hotword detection; it requires the island
+ * session the user started (visible pill + system mic indicator), and every
+ * restart is visible in the pill state. There is no hidden recording.
+ */
 class FloatingChatHeadService : Service() {
+
     private lateinit var windowManager: WindowManager
-    private lateinit var bubbleContainer: FrameLayout
-    private lateinit var bubbleParams: WindowManager.LayoutParams
-    private lateinit var nudgeView: LinearLayout
-    private lateinit var nudgeParams: WindowManager.LayoutParams
-    private lateinit var pillState: TextView
-    private lateinit var statusDot: View
+    private lateinit var rootView: FrameLayout
+    private lateinit var capsule: LinearLayout
+    private lateinit var waveform: WaveformView
     private lateinit var statusText: TextView
-    private lateinit var taskText: TextView
-    private lateinit var responseText: TextView
-    private lateinit var inputText: EditText
-    private lateinit var confirmationPanel: LinearLayout
-    private lateinit var confirmationText: TextView
-    private lateinit var confirmAction: TextView
+    private lateinit var detailText: TextView
+    private lateinit var controlsRow: LinearLayout
+    private lateinit var approvalRow: LinearLayout
+    private lateinit var talkButton: TextView
+    private lateinit var wakeButton: TextView
+    private lateinit var muteButton: TextView
+    private lateinit var approveButton: TextView
+    private lateinit var cancelButton: TextView
+    private lateinit var windowParams: WindowManager.LayoutParams
+    private lateinit var themeConfig: MarcusConfig
+    private val orchestrator by lazy { JarvisOrchestrator(applicationContext) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val commandProcessor by lazy { MarcusCommandProcessor(applicationContext) }
+    private val handler = Handler(Looper.getMainLooper())
+
     private var speechRecognizer: SpeechRecognizer? = null
-    private var overlayOpen = false
-    private var dragging = false
-    private var bubbleMoved = false
-    private var cutoutCenterX: Int? = null
-    private var cutoutCenterY: Int? = null
+    private var morphAnimator: ValueAnimator? = null
+
+    private var geometry: DynamicIslandPositionManager.CollectedGeometry? = null
+    private var uiState = DynamicIslandState.IDLE
+    private var expanded = false
     private var busy = false
-    private var startX = 0f
-    private var startY = 0f
-    private var initialX = 0
-    private var initialY = 0
-    private var safeLeft = 0
-    private var safeTop = 0
-    private var safeRight = 0
-    private var safeBottom = 0
+
+    private enum class ListenMode { NONE, ONE_SHOT, WAKE }
+
+    private var listenMode = ListenMode.NONE
+    private var wakeSessionActive = false
+    private var voiceSessionActive = false
+    private var lastIslandActivityMs = 0L
+    private var followUpSpokenThisSession = false
+    private var sessionUnresolved = false
+
     private var latestEntryId: String? = null
     private var latestOutcome: CommandOutcome? = null
-    private var pendingAction: Boolean? = null
-    private var colors = DARK_OVERLAY
-    private var overlayDark = true
-    private var themeMode = MarcusThemeMode.SYSTEM
-    private lateinit var themeConfig: MarcusConfig
-    private val backgroundColors = WeakHashMap<GradientDrawable, Pair<Int, Int?>>()
+    private var confirmArmed = false
+    private var confirmApprove = true
+
+    private val autoCollapseRunnable = Runnable {
+        if (uiState == DynamicIslandState.RESULT || uiState == DynamicIslandState.ERROR) {
+            collapseIsland()
+        }
+    }
+
+    /** Expanded island with no activity for 5s folds back to the dot (session ends). */
+    private val idleCollapseRunnable = object : Runnable {
+        override fun run() {
+            if (!expanded) return
+            val approvalVisible = ::approvalRow.isInitialized && approvalRow.visibility == View.VISIBLE
+            val busyState = uiState == DynamicIslandState.SPEAKING ||
+                uiState == DynamicIslandState.THINKING ||
+                uiState == DynamicIslandState.EXECUTING ||
+                uiState == DynamicIslandState.EXPANDING ||
+                uiState == DynamicIslandState.COLLAPSING
+            if (!approvalVisible && !busyState &&
+                SystemClock.uptimeMillis() - lastIslandActivityMs > 5_000L
+            ) {
+                collapseIsland()
+                return
+            }
+            handler.postDelayed(this, 700)
+        }
+    }
+    private val silenceFollowUpRunnable = Runnable { fireSilenceFollowUp() }
+    private var wakeFailureCount = 0
+
+    /** Exponential backoff so a recognizer that keeps failing cannot busy-loop the battery. */
+    private fun wakeBackoffMs(): Long =
+        minOf(500L * (1L shl wakeFailureCount.coerceAtMost(6)), 30_000L)
+
+    private val wakeRestartRunnable = Runnable {
+        if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
+            handler.postDelayed(
+                {
+                    if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
+                        startWakeRecognizer()
+                    }
+                },
+                wakeBackoffMs()
+            )
+            wakeFailureCount++
+        }
+    }
 
     companion object {
         private const val CHANNEL_ID = "jarvis_floating_pill_channel"
         private const val NOTIFICATION_ID = 142
-        private const val ACTION_STOP = "com.jarvis.agent.STOP_FLOATING_PILL"
+        const val ACTION_STOP = "com.jarvis.agent.STOP_FLOATING_PILL"
+        const val ACTION_RECALIBRATE = "com.jarvis.agent.DYNAMIC_ISLAND_RECALIBRATE"
+        const val ACTION_SET_WAKE = "com.jarvis.agent.DYNAMIC_ISLAND_SET_WAKE"
+        const val ACTION_EMERGENCY_STOP = "com.jarvis.agent.DYNAMIC_ISLAND_EMERGENCY_STOP"
+        const val EXTRA_WAKE_ENABLED = "wake_enabled"
+
+        private val IVORY = Color.rgb(236, 236, 236)
+        private val ASH = Color.rgb(180, 180, 180)
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running
 
         fun start(context: Context): Boolean {
             if (!Settings.canDrawOverlays(context)) {
-                MarcusLogStore.append("Floating pill not started: overlay permission is missing")
+                MarcusLogStore.append("Dynamic Island not started: overlay permission is missing")
                 return false
             }
             return try {
@@ -167,7 +204,7 @@ class FloatingChatHeadService : Service() {
                 ContextCompat.startForegroundService(context, intent)
                 true
             } catch (e: Exception) {
-                MarcusLogStore.append("Floating pill start rejected: ${e.message}")
+                MarcusLogStore.append("Dynamic Island start rejected: ${e.message}")
                 false
             }
         }
@@ -175,12 +212,46 @@ class FloatingChatHeadService : Service() {
         fun stop(context: Context) {
             context.stopService(Intent(context, FloatingChatHeadService::class.java))
         }
+
+        /** Ask a running island to recompute its position (calibration slider). */
+        fun recalibrate(context: Context) {
+            if (!_running.value) return
+            runCatching {
+                context.startService(
+                    Intent(context, FloatingChatHeadService::class.java).setAction(ACTION_RECALIBRATE)
+                )
+            }
+        }
+
+        fun setWakeListening(context: Context, enabled: Boolean) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, FloatingChatHeadService::class.java)
+                        .setAction(ACTION_SET_WAKE)
+                        .putExtra(EXTRA_WAKE_ENABLED, enabled)
+                )
+            }
+        }
+
+        fun emergencyStop(context: Context) {
+            if (!_running.value) {
+                MarcusVoiceEngine.stop(context.applicationContext)
+                return
+            }
+            runCatching {
+                context.startService(
+                    Intent(context, FloatingChatHeadService::class.java).setAction(ACTION_EMERGENCY_STOP)
+                )
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        ExecutionStore.init(applicationContext)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
@@ -190,23 +261,50 @@ class FloatingChatHeadService : Service() {
         }
         MarcusVoiceEngine.init(applicationContext)
         themeConfig = MarcusConfig(applicationContext)
-        themeMode = themeConfig.themeMode
-        overlayDark = resolveOverlayDark(themeMode)
-        colors = if (overlayDark) DARK_OVERLAY else LIGHT_OVERLAY
         try {
-            createBubble()
-            createNudge()
+            geometry = DynamicIslandPositionManager.collectGeometry(applicationContext, themeConfig)
+            buildIslandWindow()
             observeExecution()
-            observeTheme()
             _running.value = true
+            MarcusLogStore.append(
+                "Dynamic Island geometry: strategy=${geometry?.geometry?.strategy} " +
+                    "pillTop=${geometry?.geometry?.pillTopPx}px cutout=${geometry?.cutoutRect}"
+            )
+            if (themeConfig.islandWakeListening && !themeConfig.globalMicMuted) {
+                wakeSessionActive = true
+                startWakeRecognizer()
+            }
         } catch (e: Exception) {
-            MarcusLogStore.append("Floating pill view failed: ${e.message}")
+            MarcusLogStore.append("Dynamic Island view failed: ${e.message}")
             stopSelf()
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP || !Settings.canDrawOverlays(this)) {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_RECALIBRATE -> {
+                refreshGeometry()
+                applyPosition(animated = false)
+            }
+            ACTION_SET_WAKE -> {
+                val enabled = intent.getBooleanExtra(EXTRA_WAKE_ENABLED, false)
+                themeConfig.islandWakeListening = enabled
+                if (enabled && !themeConfig.globalMicMuted) {
+                    wakeSessionActive = true
+                    startWakeRecognizer()
+                } else {
+                    wakeSessionActive = false
+                    if (listenMode == ListenMode.WAKE) stopListeningInternal()
+                    refreshCompactStatus()
+                }
+            }
+            ACTION_EMERGENCY_STOP -> emergencyStopVoiceSession()
+        }
+        if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -215,310 +313,682 @@ class FloatingChatHeadService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (::themeConfig.isInitialized) {
-            applyOverlayTheme(resolveOverlayDark(themeMode, newConfig))
+        if (::themeConfig.isInitialized && ::windowParams.isInitialized) {
+            // Rotation / fold / resize: geometry must never go stale (TEST C).
+            refreshGeometry()
+            applyPosition(animated = false)
         }
     }
 
-    private fun resolveOverlayDark(
-        mode: MarcusThemeMode,
-        configuration: Configuration = resources.configuration
-    ): Boolean = when (mode) {
-        MarcusThemeMode.SYSTEM -> {
-            configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        }
-        MarcusThemeMode.LIGHT -> false
-        MarcusThemeMode.DARK -> true
-    }
+    // ------------------------------------------------------------------ views
 
-    private fun observeTheme() {
-        scope.launch {
-            themeConfig.themeModeFlow.collect { mode ->
-                themeMode = mode
-                applyOverlayTheme(resolveOverlayDark(mode))
-            }
-        }
-    }
+    private fun buildIslandWindow() {
+        val geo = geometry ?: DynamicIslandPositionManager.collectGeometry(applicationContext, themeConfig)
+        geometry = geo
 
-    private fun applyOverlayTheme(dark: Boolean) {
-        if (dark == overlayDark) return
-        val source = colors
-        val target = if (dark) DARK_OVERLAY else LIGHT_OVERLAY
-        val mapping = mapOf(
-            source.carbon to target.carbon,
-            source.graphite to target.graphite,
-            source.recessed to target.recessed,
-            source.champagne to target.champagne,
-            source.champagneDim to target.champagneDim,
-            source.softBrass to target.softBrass,
-            source.ivory to target.ivory,
-            source.ash to target.ash,
-            source.muted to target.muted,
-            source.sage to target.sage,
-            source.amber to target.amber,
-            source.oxide to target.oxide,
-            source.hairline to target.hairline
-        )
-        colors = target
-        overlayDark = dark
-        if (::bubbleContainer.isInitialized) recolorView(bubbleContainer, mapping)
-        if (::nudgeView.isInitialized) recolorView(nudgeView, mapping)
-        if (::statusText.isInitialized) updateLatestReceipt()
-    }
+        rootView = FrameLayout(this).apply {
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            contentDescription = "Marcus Dynamic Island. Tap to talk."
+        }
 
-    private fun recolorView(view: View, mapping: Map<Int, Int>) {
-        fun mapped(color: Int): Int = mapping[color] ?: color
-        if (view is TextView) {
-            view.setTextColor(mapped(view.currentTextColor))
-            if (view is EditText) view.setHintTextColor(mapped(view.currentHintTextColor))
+        capsule = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = capsuleBackground()
+            elevation = dp(6).toFloat()
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }
-        val gradient = view.background as? GradientDrawable
-        val tracked = gradient?.let { backgroundColors[it] }
-        if (gradient != null && tracked != null) {
-            val (fill, stroke) = tracked
-            val nextFill = mapped(fill)
-            val nextStroke = stroke?.let { mapped(it) }
-            gradient.setColor(nextFill)
-            if (nextStroke != null) gradient.setStroke(dp(1), nextStroke)
-            backgroundColors[gradient] = nextFill to nextStroke
-        }
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) recolorView(view.getChildAt(index), mapping)
-        }
-    }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private fun createBubble() {
-        val containerSize = dp(44)
-        val discSize = dp(32)
-        bubbleContainer = FrameLayout(this).apply {
-            contentDescription = "Tap to expand Marcus and talk; drag to move"
-            isClickable = true
-        }
-        val disc = FrameLayout(this).apply {
-            background = drawable(colors.recessed, discSize / 2f, colors.champagneDim)
-            elevation = dp(4).toFloat()
-        }
-        disc.addView(TextView(this).apply {
-            text = "M"
-            setTextColor(colors.softBrass)
-            textSize = 16f
-            typeface = font(R.font.instrument_serif)
+        val compactRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-        }, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        ))
-        statusDot = View(this).apply {
-            background = drawable(colors.sage, dp(5) / 2f)
         }
-        disc.addView(statusDot, FrameLayout.LayoutParams(dp(5), dp(5)).apply {
-            gravity = Gravity.END or Gravity.BOTTOM
-            rightMargin = dp(3)
-            bottomMargin = dp(3)
-        })
-        bubbleContainer.addView(disc, FrameLayout.LayoutParams(discSize, discSize).apply {
-            gravity = Gravity.CENTER
-        })
-        // Kept for receipt state updates; the collapsed design exposes only the disc and dot.
-        pillState = TextView(this).apply {
-            text = "ON DEVICE"
+        waveform = WaveformView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(20))
+        }
+        statusText = TextView(this).apply {
+            textSize = 12f
+            typeface = font(R.font.geist)
+            setTextColor(IVORY)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(10), 0, 0, 0)
             visibility = View.GONE
         }
+        val islandLogo = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+            setImageResource(R.drawable.marcus_logo)
+            contentDescription = "Marcus"
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        compactRow.addView(islandLogo)
+        compactRow.addView(waveform)
+        compactRow.addView(
+            statusText,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        capsule.addView(compactRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        bubbleParams = WindowManager.LayoutParams(
-            containerSize,
-            containerSize,
+        detailText = TextView(this).apply {
+            textSize = 12f
+            typeface = font(R.font.geist)
+            setTextColor(ASH)
+            maxLines = 4
+            ellipsize = TextUtils.TruncateAt.END
+            setLineSpacing(0f, 1.2f)
+            setPadding(0, dp(8), 0, 0)
+            visibility = View.GONE
+        }
+        capsule.addView(detailText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        controlsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+            visibility = View.GONE
+        }
+        talkButton = pillButton("Talk", primary = true).apply {
+            setOnClickListener { beginVoiceSession() }
+        }
+        wakeButton = pillButton("Wake off").apply {
+            setOnClickListener { toggleWakeSession() }
+        }
+        val muteBtn = pillButton("Mute").also { muteButton = it }
+        muteBtn.setOnClickListener { toggleGlobalMute() }
+        val openBtn = pillButton("Open").apply {
+            setOnClickListener { openConsole() }
+        }
+        val stopBtn = pillButton("Stop").apply {
+            setOnClickListener { emergencyStopVoiceSession() }
+        }
+        addRowButtons(controlsRow, listOf(talkButton, wakeButton, muteBtn, openBtn, stopBtn))
+        capsule.addView(controlsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        approvalRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+            visibility = View.GONE
+        }
+        approveButton = pillButton("Approve", primary = true).apply {
+            setOnClickListener { onApproveClicked() }
+        }
+        cancelButton = pillButton("Cancel").apply {
+            setOnClickListener { onCancelClicked() }
+        }
+        addRowButtons(approvalRow, listOf(approveButton, cancelButton))
+        capsule.addView(approvalRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        rootView.addView(
+            capsule,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
+        rootView.setOnClickListener {
+            if (!expanded) {
+                expandIsland()
+                if (!voiceSessionActive && listenMode == ListenMode.NONE) beginVoiceSession()
+            } else if (!(::approvalRow.isInitialized && approvalRow.visibility == View.VISIBLE)) {
+                collapseIsland()
+            }
+        }
+
+        windowParams = windowParamsFor(geo.geometry.compactWidthPx, geo.geometry.windowHeightPx, geo.geometry.windowYPx)
+        windowManager.addView(rootView, windowParams)
+        observeInsets()
+        refreshCompactStatus()
+        waveform.setMode(WaveformView.Mode.IDLE)
+    }
+
+    private fun addRowButtons(row: LinearLayout, buttons: List<TextView>) {
+        buttons.forEachIndexed { index, button ->
+            row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (index > 0) leftMargin = dp(6)
+            })
+        }
+    }
+
+    private fun capsuleBackground(): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(Color.argb(242, 38, 38, 44), Color.argb(242, 5, 5, 7))
+    ).apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(30).toFloat()
+        setStroke(dp(1), Color.argb(110, 103, 232, 249))
+    }
+
+    private fun pillButton(text: String, primary: Boolean = false): TextView = TextView(this).apply {
+        this.text = text
+        gravity = Gravity.CENTER
+        textSize = 11f
+        typeface = font(R.font.geist)
+        setTextColor(if (primary) Color.WHITE else IVORY)
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(18).toFloat()
+            setColor(if (primary) Color.rgb(14, 116, 144) else Color.rgb(31, 31, 36))
+            if (!primary) setStroke(dp(1), Color.rgb(63, 63, 70))
+        }
+        setPadding(dp(6), dp(8), dp(6), dp(8))
+        minHeight = dp(38)
+        isClickable = true
+        isFocusable = true
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
+
+    private fun windowParamsFor(widthPx: Int, heightPx: Int, yPx: Int): WindowManager.LayoutParams =
+        WindowManager.LayoutParams(
+            widthPx,
+            heightPx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (displayWidth() - containerSize) / 2
-            y = 0
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = yPx
+            // Draw into the camera/status-bar region where the OEM honours it.
+            // This never promotes the overlay above system windows (see report).
             if (Build.VERSION.SDK_INT >= 30) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             } else if (Build.VERSION.SDK_INT >= 28) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        bubbleContainer.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    dragging = false
-                    startX = event.rawX
-                    startY = event.rawY
-                    initialX = bubbleParams.x
-                    initialY = bubbleParams.y
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - startX
-                    val dy = event.rawY - startY
-                    if (Math.abs(dx) > dp(5) || Math.abs(dy) > dp(5)) dragging = true
-                    if (dragging) {
-                        bubbleMoved = true
-                        bubbleParams.x = initialX + dx.toInt()
-                        bubbleParams.y = initialY + dy.toInt()
-                        constrainBubble()
-                        runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (!dragging) {
-                        expandNudge()
-                        if (overlayOpen) startListening()
-                    } else {
-                        constrainBubble()
-                        runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
-                    }
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> { dragging = false; true }
-                else -> false
-            }
-        }
-        windowManager.addView(bubbleContainer, bubbleParams)
-        positionBubbleAtCutout()
-        observeInsets(bubbleContainer, false)
+
+    // ------------------------------------------------------------- positioning
+
+    private fun refreshGeometry() {
+        geometry = DynamicIslandPositionManager.collectGeometry(applicationContext, themeConfig)
     }
 
-    private fun createNudge() {
-        nudgeView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = drawable(colors.graphite, dp(18).toFloat(), colors.hairline)
-            elevation = dp(8).toFloat()
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+    /** Apply current geometry (and any insets refinement) without animation jumps. */
+    private fun applyPosition(animated: Boolean) {
+        if (!::windowParams.isInitialized || !::rootView.isInitialized) return
+        val geo = geometry ?: return
+        val targetWidth = if (expanded) geo.geometry.expandedWidthPx else geo.geometry.compactWidthPx
+        val targetHeight = if (expanded) {
+            rootView.measuredHeight.takeIf { it > 0 } ?: geo.geometry.windowHeightPx
+        } else {
+            geo.geometry.windowHeightPx
         }
-        nudgeView.addView(TextView(this).apply {
-            text = "Marcus"
-            setTextColor(colors.softBrass)
-            textSize = 18f
-            typeface = font(R.font.instrument_serif)
-        }, matchWidth())
-        nudgeView.addView(TextView(this).apply {
-            text = "Tap to talk · session receipts"
-            setTextColor(colors.muted)
-            textSize = 8f
-            typeface = font(R.font.ibm_plex_mono)
-            setPadding(0, dp(3), 0, dp(10))
-        }, matchWidth())
-        taskText = textView("No task in this session", colors.ivory, 13f, R.font.geist, 3)
-        nudgeView.addView(taskText, matchWidth().apply { bottomMargin = dp(8) })
-        statusText = textView("Voice, text and approval controls", colors.ash, 10f, R.font.ibm_plex_mono, 2)
-        nudgeView.addView(statusText, matchWidth().apply { bottomMargin = dp(6) })
-        responseText = textView("Only returned states and artifacts appear here.", colors.ash, 12f, R.font.geist, 6)
-        nudgeView.addView(responseText, matchWidth().apply { bottomMargin = dp(12) })
+        val targetY = DynamicIslandPositionManager.windowYForHeight(geo.geometry.anchorCenterYPx, targetHeight)
+        if (!animated) {
+            windowParams.width = targetWidth
+            windowParams.height = targetHeight
+            windowParams.y = targetY
+            runCatching { windowManager.updateViewLayout(rootView, windowParams) }
+        } else {
+            morphTo(targetWidth, targetHeight, targetY)
+        }
+    }
 
-        val voice = actionButton("Voice")
-        voice.setOnClickListener { startListening() }
-        val approval = actionButton("Approval")
-        approval.setOnClickListener {
-            val outcome = latestOutcome
-            if (outcome?.state == CommandState.APPROVAL && outcome.commandId.isNotBlank()) {
-                showConfirmation(true)
-            } else {
-                statusText.text = "No approval is waiting in this app session."
-                statusText.setTextColor(colors.ash)
+    private fun observeInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, windowInsets ->
+            val cutout = windowInsets.displayCutout
+            val rects = cutout?.boundingRects?.map {
+                DynamicIslandPositionManager.IslandRect(it.left, it.top, it.right, it.bottom)
+            }.orEmpty()
+            val geo = geometry
+            if (geo != null && rects.isNotEmpty()) {
+                val width = geo.displayWidthPx
+                val height = geo.displayHeightPx
+                val selected = DynamicIslandPositionManager.selectTopCenteredCutout(rects, width, height)
+                if (selected != null && selected != geo.cutoutRect) {
+                    // OEM refinement: prefer the window-reported cutout when it appears.
+                    val refreshed = DynamicIslandPositionManager.collectGeometry(applicationContext, themeConfig)
+                    geometry = refreshed
+                    applyPosition(animated = false)
+                }
+            }
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(rootView)
+    }
+
+    // ------------------------------------------------------------------- morph
+
+    private fun morphTo(targetWidthPx: Int, targetHeightPx: Int, targetYPx: Int) {
+        val startWidth = windowParams.width.coerceAtLeast(dp(44))
+        val startHeight = if (windowParams.height > 0) windowParams.height else rootView.measuredHeight.coerceAtLeast(dp(44))
+        val startY = windowParams.y
+        morphAnimator?.cancel()
+        morphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 270
+            interpolator = OvershootInterpolator(0.7f)
+            addUpdateListener { animator ->
+                val fraction = animator.animatedValue as Float
+                windowParams.width = (startWidth + (targetWidthPx - startWidth) * fraction).roundToInt()
+                windowParams.height = (startHeight + (targetHeightPx - startHeight) * fraction).roundToInt()
+                windowParams.y = (startY + (targetYPx - startY) * fraction).roundToInt()
+                runCatching { windowManager.updateViewLayout(rootView, windowParams) }
+            }
+            start()
+        }
+    }
+
+    private fun measureExpandedHeight(): Int {
+        // Measure at the expanded width WITHOUT committing window params first,
+        // so the morph animator starts from the real current size.
+        val widthPx = geometry?.geometry?.expandedWidthPx ?: windowParams.width
+        rootView.measure(
+            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        return rootView.measuredHeight.coerceAtLeast(geometry?.geometry?.windowHeightPx ?: dp(44))
+    }
+
+    private fun expandIsland() {
+        if (expanded) return
+        expanded = true
+        lastIslandActivityMs = SystemClock.uptimeMillis()
+        if (::capsule.isInitialized) capsule.setPadding(dp(16), dp(7), dp(16), dp(7))
+        if (::statusText.isInitialized) statusText.visibility = View.VISIBLE
+        if (::waveform.isInitialized) waveform.layoutParams.width = dp(30)
+        handler.removeCallbacks(idleCollapseRunnable)
+        handler.postDelayed(idleCollapseRunnable, 700)
+        setUiState(DynamicIslandState.EXPANDING)
+        detailText.visibility = View.VISIBLE
+        controlsRow.visibility = View.VISIBLE
+        updateWakeButton()
+        updateMuteButton()
+        updateLatestReceipt()
+        val targetHeight = measureExpandedHeight()
+        val geo = geometry ?: return
+        val targetY = DynamicIslandPositionManager.windowYForHeight(geo.geometry.anchorCenterYPx, targetHeight)
+        morphTo(geo.geometry.expandedWidthPx, targetHeight, targetY)
+        if (uiState != DynamicIslandState.LISTENING && uiState != DynamicIslandState.THINKING &&
+            uiState != DynamicIslandState.EXECUTING && uiState != DynamicIslandState.SPEAKING
+        ) {
+            setUiState(DynamicIslandState.WAITING)
+            if (detailText.text.isNullOrBlank()) {
+                detailText.text = "Tap Talk to speak — or say Hey Marcus when wake listening is on."
             }
         }
-        nudgeView.addView(buttonRow(voice, approval), matchWidth().apply { bottomMargin = dp(8) })
+    }
 
-        inputText = EditText(this).apply {
-            hint = "Type a request…"
-            setHintTextColor(colors.muted)
-            setTextColor(colors.ivory)
-            setTextSize(13f)
-            typeface = font(R.font.geist)
-            background = drawable(colors.recessed, dp(12).toFloat(), colors.hairline)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            maxLines = 2
-            isSingleLine = false
-            imeOptions = EditorInfo.IME_ACTION_SEND
-            setOnEditorActionListener { _, action, _ ->
-                if (action == EditorInfo.IME_ACTION_SEND) {
-                    submitInput("Text")
-                    true
-                } else false
-            }
-        }
-        nudgeView.addView(inputText, matchWidth().apply { bottomMargin = dp(8) })
-        val send = actionButton("Send", primary = true)
-        send.setOnClickListener { submitInput("Text") }
-        val console = actionButton("Open Marcus")
-        console.setOnClickListener { openConsole() }
-        nudgeView.addView(buttonRow(send, console), matchWidth().apply { bottomMargin = dp(8) })
+    private fun collapseIsland() {
+        if (!expanded && uiState == DynamicIslandState.IDLE) return
+        setUiState(DynamicIslandState.COLLAPSING)
+        handler.removeCallbacks(idleCollapseRunnable)
+        if (::capsule.isInitialized) capsule.setPadding(dp(8), dp(6), dp(8), dp(6))
+        if (::statusText.isInitialized) statusText.visibility = View.GONE
+        if (::waveform.isInitialized) waveform.layoutParams.width = dp(24)
+        cancelAutoCollapse()
+        cancelSilenceFollowUp()
+        if (listenMode == ListenMode.ONE_SHOT) stopListeningInternal()
+        voiceSessionActive = false
+        expanded = false
+        detailText.visibility = View.GONE
+        controlsRow.visibility = View.GONE
+        approvalRow.visibility = View.GONE
+        confirmArmed = false
+        val geo = geometry ?: return
+        // Measure compact height with sections hidden (no window commit yet).
+        rootView.measure(
+            View.MeasureSpec.makeMeasureSpec(geo.geometry.compactWidthPx, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val compactHeight = maxOf(rootView.measuredHeight, geo.geometry.windowHeightPx)
+        val targetY = DynamicIslandPositionManager.windowYForHeight(geo.geometry.anchorCenterYPx, compactHeight)
+        morphTo(geo.geometry.compactWidthPx, compactHeight, targetY)
+        handler.postDelayed({ setUiState(DynamicIslandState.IDLE); refreshCompactStatus() }, 280)
+    }
 
-        val cancel = actionButton("Cancel queued")
-        cancel.setOnClickListener {
-            val outcome = latestOutcome
-            if ((outcome?.state == CommandState.APPROVAL || outcome?.state == CommandState.QUEUED) && outcome.commandId.isNotBlank()) {
-                showConfirmation(false)
-            } else {
-                statusText.text = "Only an awaiting or queued command can be cancelled."
-                statusText.setTextColor(colors.ash)
-            }
-        }
-        val close = actionButton("Close")
-        close.setOnClickListener { collapseNudge() }
-        nudgeView.addView(buttonRow(cancel, close), matchWidth())
+    // -------------------------------------------------------------------- state
 
-        confirmationPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = drawable(colors.recessed, dp(12).toFloat(), colors.champagneDim)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            visibility = View.GONE
-        }
-        confirmationText = textView("", colors.ivory, 12f, R.font.geist, Int.MAX_VALUE).apply {
-            ellipsize = null
-        }
-        val commandReview = ScrollView(this).apply {
-            isFillViewport = true
-            addView(
-                confirmationText,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            )
-        }
-        confirmationPanel.addView(
-            commandReview,
-            matchWidth().apply {
-                height = dp(180)
-                bottomMargin = dp(8)
+    private fun setUiState(state: DynamicIslandState) {
+        lastIslandActivityMs = SystemClock.uptimeMillis()
+        uiState = state
+        if (!::waveform.isInitialized) return
+        waveform.setMode(
+            when (state) {
+                DynamicIslandState.LISTENING, DynamicIslandState.WAKE_DETECTED -> WaveformView.Mode.LISTENING
+                DynamicIslandState.SPEAKING -> WaveformView.Mode.SPEAKING
+                DynamicIslandState.THINKING, DynamicIslandState.EXECUTING -> WaveformView.Mode.THINKING
+                DynamicIslandState.ERROR -> WaveformView.Mode.ERROR
+                else -> WaveformView.Mode.IDLE
             }
         )
-        confirmAction = actionButton("Confirm", primary = true)
-        confirmAction.setOnClickListener {
-            val approve = pendingAction ?: return@setOnClickListener
-            confirmationPanel.visibility = View.GONE
-            resolveLatest(approve)
-        }
-        val dismiss = actionButton("Back")
-        dismiss.setOnClickListener {
-            pendingAction = null
-            confirmationPanel.visibility = View.GONE
-        }
-        confirmationPanel.addView(buttonRow(confirmAction, dismiss), matchWidth())
-        nudgeView.addView(confirmationPanel, matchWidth().apply { topMargin = dp(10) })
+        if (!expanded) refreshCompactStatus()
+    }
 
-        nudgeParams = WindowManager.LayoutParams(
-            nudgeWidth(),
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = safeTop + dp(8)
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            if (Build.VERSION.SDK_INT >= 28) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    private fun refreshCompactStatus() {
+        if (!::statusText.isInitialized) return
+        statusText.text = when {
+            isMuted() -> "Muted"
+            uiState == DynamicIslandState.LISTENING -> "Listening"
+            uiState == DynamicIslandState.THINKING -> "Thinking"
+            uiState == DynamicIslandState.EXECUTING -> "Working"
+            uiState == DynamicIslandState.SPEAKING -> "Speaking"
+            wakeSessionActive -> "Hey Marcus"
+            else -> ""
+        }
+    }
+
+    private fun isMuted(): Boolean = themeConfig.globalMicMuted
+
+    private fun cancelAutoCollapse() {
+        handler.removeCallbacks(autoCollapseRunnable)
+    }
+
+    private fun scheduleAutoCollapse(delayMs: Long = 4_500) {
+        cancelAutoCollapse()
+        handler.postDelayed(autoCollapseRunnable, delayMs)
+    }
+
+    // --------------------------------------------------------------- voice core
+
+    private fun beginVoiceSession() {
+        if (busy) return
+        if (isMuted()) {
+            showExpandedMessage("Voice is muted, my lord. Turn off Mute to speak.", DynamicIslandState.ERROR)
+            return
+        }
+        if (!expanded) expandIsland()
+        cancelAutoCollapse()
+        lastIslandActivityMs = SystemClock.uptimeMillis()
+        voiceSessionActive = true
+        followUpSpokenThisSession = false
+        sessionUnresolved = true
+        startOneShotRecognizer()
+    }
+
+    private fun startOneShotRecognizer() {
+        if (!hasMicPermission()) {
+            showExpandedMessage(
+                "Microphone permission is needed, my lord. Grant it in Settings → Island → Permissions.",
+                DynamicIslandState.ERROR
+            )
+            voiceSessionActive = false
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            showExpandedMessage("Voice recognition is unavailable on this device. Type in Marcus instead.", DynamicIslandState.ERROR)
+            voiceSessionActive = false
+            return
+        }
+        stopListeningInternal()
+        listenMode = ListenMode.ONE_SHOT
+        setUiState(DynamicIslandState.LISTENING)
+        statusText.text = "Listening, my lord."
+        detailText.text = "Speak now — a short pause finishes your command."
+        scheduleSilenceFollowUp()
+        createRecognizer(wakeMode = false)
+    }
+
+    private fun startWakeRecognizer() {
+        if (!wakeSessionActive || isMuted()) return
+        if (!hasMicPermission() || !SpeechRecognizer.isRecognitionAvailable(this)) {
+            showExpandedMessage(
+                "Wake listening needs microphone access, my lord. Grant it in Settings → Island.",
+                DynamicIslandState.ERROR
+            )
+            wakeSessionActive = false
+            themeConfig.islandWakeListening = false
+            updateWakeButton()
+            return
+        }
+        stopListeningInternal()
+        listenMode = ListenMode.WAKE
+        voiceSessionActive = true
+        sessionUnresolved = true
+        setUiState(DynamicIslandState.LISTENING)
+        if (!::statusText.isInitialized) return
+        statusText.text = if (expanded) "Wake listening — say Hey Marcus" else "Hey Marcus"
+        if (expanded) detailText.text = "Wake listening is on. Say “Hey Marcus” followed by your command."
+        scheduleSilenceFollowUp()
+        createRecognizer(wakeMode = true)
+    }
+
+    private fun createRecognizer(wakeMode: Boolean) {
+        try {
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+                setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) { wakeFailureCount = 0 }
+                    override fun onBeginningOfSpeech() {
+                        cancelSilenceFollowUp()
+                        if (listenMode == ListenMode.ONE_SHOT) statusText.text = "Listening, my lord."
+                    }
+
+                    override fun onRmsChanged(rmsdB: Float) {
+                        waveform.setLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+                    }
+
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {
+                        if (listenMode == ListenMode.ONE_SHOT) {
+                            setUiState(DynamicIslandState.THINKING)
+                            statusText.text = "Thinking…"
+                        }
+                    }
+
+                    override fun onError(error: Int) {
+                        val wasWake = listenMode == ListenMode.WAKE
+                        stopListeningInternal()
+                        if (wasWake && wakeSessionActive && !isMuted()) {
+                            // Visible, throttled restart — never a silent busy loop.
+                            handler.postDelayed(wakeRestartRunnable, 250)
+                            return
+                        }
+                        if (listenMode == ListenMode.ONE_SHOT || wasWake) {
+                            // Handled below with listenMode already reset.
+                        }
+                        if (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                            error == SpeechRecognizer.ERROR_NO_MATCH
+                        ) {
+                            showExpandedMessage(
+                                "I did not catch that, my lord. Tap Talk to try again.",
+                                DynamicIslandState.ERROR
+                            )
+                            scheduleSilenceFollowUp()
+                        } else {
+                            showExpandedMessage(
+                                "Voice recognition stopped (error $error), my lord. Tap Talk to retry.",
+                                DynamicIslandState.ERROR
+                            )
+                        }
+                        if (wakeSessionActive && !isMuted()) {
+                            handler.postDelayed(wakeRestartRunnable, 250)
+                        }
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        val spoken = results
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()
+                            ?.trim()
+                            .orEmpty()
+                        val mode = listenMode
+                        stopListeningInternal()
+                        cancelSilenceFollowUp()
+                        if (spoken.isEmpty()) {
+                            if (mode == ListenMode.WAKE && wakeSessionActive) {
+                                handler.postDelayed(wakeRestartRunnable, 250)
+                            } else {
+                                showExpandedMessage("No speech was returned, my lord.", DynamicIslandState.ERROR)
+                                scheduleSilenceFollowUp()
+                            }
+                            return
+                        }
+                        if (mode == ListenMode.WAKE) {
+                            if (IntentRouter.containsWakePhrase(spoken)) {
+                                handleWakeTranscript(spoken)
+                            } else if (wakeSessionActive) {
+                                handler.postDelayed(wakeRestartRunnable, 250)
+                            }
+                        } else {
+                            submitCommand(spoken, "Voice")
+                        }
+                    }
+
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        if (listenMode != ListenMode.WAKE) return
+                        val text = partialResults
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()
+                            .orEmpty()
+                        if (text.isBlank() || !IntentRouter.containsWakePhrase(text)) return
+                        val after = IntentRouter.afterWakePhrase(text)
+                        stopListeningInternal()
+                        handleWakeTranscript(after.ifBlank { "Hey Marcus" })
+                    }
+
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, OperatorProfileStore(applicationContext).profile.language)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, wakeMode)
+                    putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 1800L)
+                }
+                startListening(intent)
             }
+        } catch (e: Exception) {
+            MarcusLogStore.append("Voice recognizer could not start: ${e.message}")
+            showExpandedMessage("Voice could not start, my lord. Type in Marcus instead.", DynamicIslandState.ERROR)
+            stopListeningInternal()
+        }
+    }
+
+    private fun handleWakeTranscript(transcript: String) {
+        cancelSilenceFollowUp()
+        val after = IntentRouter.afterWakePhrase(transcript)
+        setUiState(DynamicIslandState.WAKE_DETECTED)
+        if (after.isBlank()) {
+            statusText.text = MarcusPersonaEngine.spokenLine(MarcusPersonaEngine.SpokenLine.HERE)
+            detailText.text = "I am here, my lord. What shall I do?"
+            MarcusVoiceEngine.speak(applicationContext, statusText.text.toString(), OperatorProfileStore(applicationContext).profile.language)
+            handler.postDelayed({
+                if (wakeSessionActive && !isMuted() && listenMode == ListenMode.NONE) {
+                    startOneShotRecognizer()
+                }
+            }, 1_100)
+        } else {
+            voiceSessionActive = true
+            followUpSpokenThisSession = false
+            sessionUnresolved = true
+            submitCommand(after, "Wake")
+        }
+    }
+
+    private fun stopListeningInternal() {
+        runCatching { speechRecognizer?.cancel() }
+        runCatching { speechRecognizer?.destroy() }
+        speechRecognizer = null
+        listenMode = ListenMode.NONE
+    }
+
+    private fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    // ---------------------------------------------------------- proactive voice
+
+    private fun scheduleSilenceFollowUp() {
+        cancelSilenceFollowUp()
+        if (!themeConfig.proactiveVoice) return
+        handler.postDelayed(silenceFollowUpRunnable, ProactiveVoicePolicy.FOLLOW_UP_DELAY_MS)
+    }
+
+    private fun cancelSilenceFollowUp() {
+        handler.removeCallbacks(silenceFollowUpRunnable)
+    }
+
+    private fun fireSilenceFollowUp() {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val should = ProactiveVoicePolicy.shouldFollowUp(
+            proactiveEnabled = themeConfig.proactiveVoice,
+            globalMicMuted = themeConfig.globalMicMuted,
+            quietHoursEnabled = themeConfig.proactiveQuietHours,
+            hourOfDay = hour,
+            sessionActive = voiceSessionActive,
+            unresolved = sessionUnresolved,
+            alreadySpokenThisSession = followUpSpokenThisSession
+        )
+        if (!should) return
+        cancelSilenceFollowUp()
+        followUpSpokenThisSession = true
+        setUiState(DynamicIslandState.SPEAKING)
+        val line = MarcusPersonaEngine.stillHereLine()
+        statusText.text = line
+        detailText.text = "Tap Talk to continue, or Stop to end the session."
+        MarcusVoiceEngine.speak(
+            applicationContext, line,
+            OperatorProfileStore(applicationContext).profile.language
+        )
+        handler.postDelayed({
+            if (voiceSessionActive && uiState == DynamicIslandState.SPEAKING) {
+                setUiState(DynamicIslandState.WAITING)
+            }
+        }, 3_500)
+    }
+
+    // ------------------------------------------------------------ command flow
+
+    private fun submitCommand(command: String, source: String) {
+        if (busy) return
+        busy = true
+        cancelAutoCollapse()
+        cancelSilenceFollowUp()
+        val id = ExecutionStore.begin(command, AutonomyMode.AUTO, "Island $source")
+        latestEntryId = id
+        latestOutcome = null
+        confirmArmed = false
+        setUiState(DynamicIslandState.EXECUTING)
+        statusText.text = "Working…"
+        detailText.text = "Waiting for an actual result, my lord."
+        scope.launch {
+            try {
+                val outcome = orchestrator.handle(
+                    rawInput = command,
+                    speakResponse = true,
+                    voiceInitiated = true
+                )
+                ExecutionStore.complete(id, outcome)
+                onOutcomeReceived(outcome)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                MarcusLogStore.append("Island command failed: ${e.message}")
+                val profile = OperatorProfileStore(applicationContext).profile
+                val outcome = CommandOutcome(
+                    "I could not confirm that, my lord. Check command history before retrying.",
+                    CommandState.ERROR, profile
+                )
+                ExecutionStore.complete(id, outcome)
+                onOutcomeReceived(outcome)
+            } finally {
+                busy = false
+                if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted() &&
+                    uiState != DynamicIslandState.RESULT && uiState != DynamicIslandState.ERROR
+                ) {
+                    handler.postDelayed(wakeRestartRunnable, 250)
+                }
+            }
+        }
+    }
+
+    private fun onOutcomeReceived(outcome: CommandOutcome) {
+        latestOutcome = outcome
+        val resolved = outcome.state in setOf(
+            CommandState.LOCAL_ANSWER, CommandState.BRAIN_ANSWER,
+            CommandState.LOCAL_EXECUTED, CommandState.COMPLETED,
+            CommandState.SANDBOX_SUCCEEDED
+        )
+        sessionUnresolved = !resolved
+        if (resolved) voiceSessionActive = false
+        if ((outcome.state == CommandState.APPROVAL || outcome.state == CommandState.QUEUED) && !expanded) {
+            expandIsland()
+        }
+        setUiState(if (outcome.state == CommandState.ERROR || outcome.state == CommandState.FAILED ||
+            outcome.state == CommandState.LOCAL_FAILED || outcome.state == CommandState.SANDBOX_FAILED
+        ) DynamicIslandState.ERROR else DynamicIslandState.RESULT)
+        statusText.text = friendlyStatusLabel(outcome.state)
+        detailText.text = outcome.message
+        updateApprovalRow(outcome)
+        if (outcome.state != CommandState.APPROVAL && outcome.state != CommandState.QUEUED) {
+            scheduleAutoCollapse()
         }
     }
 
@@ -528,248 +998,251 @@ class FloatingChatHeadService : Service() {
                 val latest = entries.firstOrNull()
                 latestEntryId = latest?.id
                 latestOutcome = latest?.outcome
-                updateLatestReceipt()
+                if (expanded) updateLatestReceipt()
             }
         }
     }
 
     private fun updateLatestReceipt() {
+        if (!::detailText.isInitialized) return
         val outcome = latestOutcome
         val entry = ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }
-        if (entry != null) taskText.text = entry.prompt
-        if (outcome != null) {
-            statusText.text = outcome.statusLabel
-            responseText.text = outcome.message
-            val color = when (outcome.state) {
-                CommandState.LOCAL_ANSWER, CommandState.BRAIN_ANSWER -> colors.champagne
-                CommandState.LOCAL_EXECUTED, CommandState.COMPLETED, CommandState.SANDBOX_SUCCEEDED -> colors.sage
-                CommandState.QUEUED, CommandState.APPROVAL -> colors.amber
-                CommandState.CANCELLED -> colors.ash
-                CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.SANDBOX_FAILED, CommandState.ERROR -> colors.oxide
+        when {
+            outcome != null -> {
+                if (uiState == DynamicIslandState.RESULT || uiState == DynamicIslandState.ERROR ||
+                    uiState == DynamicIslandState.WAITING
+                ) {
+                    statusText.text = friendlyStatusLabel(outcome.state)
+                    detailText.text = outcome.message
+                }
+                updateApprovalRow(outcome)
             }
-            statusText.setTextColor(color)
-            statusDot.background = drawable(color, dp(4).toFloat())
-            pillState.text = when (outcome.state) {
-                CommandState.QUEUED -> "QUEUED"
-                CommandState.APPROVAL -> "APPROVAL"
-                CommandState.LOCAL_EXECUTED, CommandState.COMPLETED, CommandState.SANDBOX_SUCCEEDED -> "RECEIPT"
-                CommandState.LOCAL_FAILED, CommandState.FAILED, CommandState.SANDBOX_FAILED, CommandState.ERROR -> "ATTENTION"
-                else -> "ON DEVICE"
+            entry != null -> {
+                if (uiState == DynamicIslandState.WAITING) {
+                    detailText.text = "Working on: ${entry.prompt}"
+                }
             }
-            pillState.setTextColor(color)
-        } else if (entry != null) {
-            statusText.text = "Processor started · no result yet"
-            responseText.text = "Waiting for an actual processor receipt."
-            statusText.setTextColor(colors.champagne)
-            statusDot.background = drawable(colors.champagne, dp(4).toFloat())
-            pillState.text = "WORKING"
-            pillState.setTextColor(colors.champagne)
         }
     }
 
-    private fun expandNudge() {
-        if (overlayOpen) return
-        overlayOpen = true
-        confirmationPanel.visibility = View.GONE
-        pendingAction = null
-        updateLatestReceipt()
-        bubbleContainer.visibility = View.GONE
-        nudgeParams.width = nudgeWidth()
-        nudgeParams.y = safeTop + dp(8)
-        try {
-            windowManager.addView(nudgeView, nudgeParams)
-            nudgeView.alpha = 0f
-            nudgeView.scaleX = 0.96f
-            nudgeView.scaleY = 0.96f
-            nudgeView.animate()
-                .alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(280)
-                .setInterpolator(OvershootInterpolator(1.1f))
-                .start()
-            observeInsets(nudgeView, true)
-            updateLatestReceipt()
-        } catch (e: Exception) {
-            overlayOpen = false
-            bubbleContainer.visibility = View.VISIBLE
-            statusText.text = "Nudge could not open: ${e.message}"
-        }
-    }
-
-    private fun collapseNudge() {
-        if (!overlayOpen) return
-        overlayOpen = false
-        stopListening()
-        pendingAction = null
-        confirmationPanel.visibility = View.GONE
-        nudgeView.animate()
-            .alpha(0f).scaleX(0.97f).scaleY(0.97f)
-            .setDuration(180)
-            .withEndAction {
-                runCatching { windowManager.removeView(nudgeView) }
-                bubbleContainer.visibility = View.VISIBLE
-                positionBubbleAtCutout()
-            }
-            .start()
-    }
-
-    private fun submitInput(source: String) {
-        val command = inputText.text?.toString()?.trim().orEmpty()
-        if (command.isBlank()) {
-            statusText.text = "Enter a request first."
+    private fun updateApprovalRow(outcome: CommandOutcome?) {
+        if (!::approvalRow.isInitialized) return
+        if (!expanded || outcome == null) {
+            approvalRow.visibility = View.GONE
             return
         }
-        if (busy) return
-        inputText.setText("")
-        submit(command, source)
-    }
-
-    private fun submit(command: String, source: String) {
-        if (busy) return
-        busy = true
-        val id = ExecutionStore.begin(command, AutonomyMode.AUTO, "Floating $source")
-        latestEntryId = id
-        latestOutcome = null
-        statusText.text = "Processor started · no result yet"
-        statusText.setTextColor(colors.champagne)
-        taskText.text = command
-        responseText.text = "Waiting for an actual processor receipt."
-        scope.launch {
-            try {
-                val outcome = commandProcessor.process(command, speakResponse = true)
-                ExecutionStore.complete(id, outcome)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                MarcusLogStore.append("Floating command failed: ${e.message}")
-                val profile = OperatorProfileStore(applicationContext).profile
-                ExecutionStore.complete(id, CommandOutcome("Could not confirm the request. Check history before retrying.", CommandState.ERROR, profile))
-            } finally {
-                busy = false
+        when (outcome.state) {
+            CommandState.APPROVAL -> {
+                approvalRow.visibility = View.VISIBLE
+                approveButton.visibility = View.VISIBLE
+                cancelButton.visibility = View.VISIBLE
+                approveButton.text = if (confirmArmed && confirmApprove) "Confirm approve" else "Approve"
+                approveButton.isEnabled = outcome.approvalReviewReady || confirmArmed
+                approveButton.alpha = if (approveButton.isEnabled) 1f else 0.5f
+                cancelButton.text = if (confirmArmed && !confirmApprove) "Confirm cancel" else "Cancel"
             }
+            CommandState.QUEUED -> {
+                approvalRow.visibility = View.VISIBLE
+                approveButton.visibility = View.GONE
+                cancelButton.visibility = View.VISIBLE
+                cancelButton.text = if (confirmArmed && !confirmApprove) "Confirm cancel" else "Cancel queued"
+            }
+            else -> approvalRow.visibility = View.GONE
         }
     }
 
-    private fun showConfirmation(approve: Boolean) {
+    private fun onApproveClicked() {
         val outcome = latestOutcome ?: return
-        pendingAction = approve
-        val prompt = ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }?.prompt.orEmpty()
-        confirmationText.text = if (approve) {
-            buildString {
-                append("Approve this exact command?\n\nRequest:\n")
+        if (outcome.state != CommandState.APPROVAL || outcome.commandId.isBlank() || busy) return
+        if (!confirmArmed) {
+            if (!outcome.approvalReviewReady) {
+                detailText.text = "Approval is disabled until every reported action includes review details, my lord."
+                return
+            }
+            confirmArmed = true
+            confirmApprove = true
+            val prompt = ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }?.prompt.orEmpty()
+            detailText.text = buildString {
+                append("Review before approving, my lord.\n\nRequest:\n")
                 append(prompt)
                 append("\n\nReported actions:\n")
-                if (outcome.actionReceipts.isEmpty()) {
-                    append("No action details were returned.")
-                } else {
-                    outcome.actionReceipts.forEachIndexed { index, receipt ->
-                        if (index > 0) append("\n\n")
-                        append(index + 1).append(". ").append(receipt.label).append('\n')
-                        append(receipt.reviewDetail.ifBlank { "Review details unavailable." })
-                    }
+                outcome.actionReceipts.forEachIndexed { index, receipt ->
+                    if (index > 0) append("\n\n")
+                    append(index + 1).append(". ").append(receipt.label).append('\n')
+                    append(receipt.reviewDetail.ifBlank { "Review details unavailable." })
                 }
-                if (!outcome.approvalReviewReady) {
-                    append("\n\nApproval is disabled until every reported action includes review details.")
-                }
-                append("\n\nA queued result is not execution proof.")
+                append("\n\nTap Confirm approve to release this command.")
             }
-        } else {
-            "Cancel this awaiting or queued command?\n\n$prompt"
+            detailText.maxLines = 8
+            updateApprovalRow(outcome)
+            return
         }
-        confirmAction.text = if (approve) "Approve & run" else "Cancel command"
-        confirmAction.isEnabled = !approve || outcome.approvalReviewReady
-        confirmAction.alpha = if (confirmAction.isEnabled) 1f else 0.5f
-        confirmationPanel.visibility = View.VISIBLE
+        confirmArmed = false
+        detailText.maxLines = 4
+        resolveLatest(approve = true)
+    }
+
+    private fun onCancelClicked() {
+        val outcome = latestOutcome ?: return
+        if (outcome.commandId.isBlank() || busy) return
+        if (!confirmArmed) {
+            confirmArmed = true
+            confirmApprove = false
+            val prompt = ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }?.prompt.orEmpty()
+            detailText.text = "Cancel this ${outcome.state.name.lowercase()} command, my lord?\n\n$prompt"
+            detailText.maxLines = 6
+            updateApprovalRow(outcome)
+            return
+        }
+        confirmArmed = false
+        detailText.maxLines = 4
+        resolveLatest(approve = false)
     }
 
     private fun resolveLatest(approve: Boolean) {
         val id = latestEntryId ?: return
-        val commandId = latestOutcome?.commandId.orEmpty()
-        val state = latestOutcome?.state
+        val outcome = latestOutcome ?: return
+        val commandId = outcome.commandId
         if (commandId.isBlank() || busy) return
-        if (!approve && state != CommandState.APPROVAL && state != CommandState.QUEUED) return
-        if (approve && latestOutcome?.approvalReviewReady != true) {
-            statusText.text = "Approval is disabled until every reported action includes review details."
-            statusText.setTextColor(colors.oxide)
+        if (!approve && outcome.state != CommandState.APPROVAL && outcome.state != CommandState.QUEUED) return
+        if (approve && !outcome.approvalReviewReady) {
+            detailText.text = "Approval stays disabled until every reported action includes review details."
             return
         }
         busy = true
-        val action = if (approve) "Approval" else "Cancellation"
-        ExecutionStore.event(id, "$action requested", "Waiting for the authenticated Brain response; no outcome is assumed.")
-        statusText.text = "$action submitted; waiting for confirmation…"
+        approvalRow.visibility = View.GONE
+        setUiState(DynamicIslandState.EXECUTING)
+        statusText.text = if (approve) "Approving…" else "Cancelling…"
         scope.launch {
             try {
                 val client = MarcusApiClient(MarcusConfig(applicationContext))
                 val response = if (approve) client.approveCommand(commandId) else client.cancelCommand(commandId)
-                val outcome = commandActionOutcome(response, OperatorProfileStore(applicationContext).profile, approve)
-                ExecutionStore.replaceOutcome(id, outcome, "$action result")
+                val result = commandActionOutcome(
+                    response,
+                    OperatorProfileStore(applicationContext).profile,
+                    approve
+                )
+                ExecutionStore.replaceOutcome(id, result, if (approve) "Approval result" else "Cancellation result")
+                onOutcomeReceived(result)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                ExecutionStore.event(id, "$action not confirmed", "Check command history before retrying. The previous receipt is preserved.")
-                statusText.text = "$action could not be confirmed."
-                statusText.setTextColor(colors.oxide)
+                MarcusLogStore.append("Island resolve failed: ${e.message}")
+                detailText.text = "That could not be confirmed, my lord. Check command history before retrying."
+                setUiState(DynamicIslandState.ERROR)
             } finally {
                 busy = false
             }
         }
     }
 
-    private fun startListening() {
-        if (busy) return
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            statusText.text = "Microphone permission is missing. Open Marcus → Settings → Device access."
-            statusText.setTextColor(colors.amber)
+    // -------------------------------------------------------------- controls
+
+    private fun toggleWakeSession() {
+        if (isMuted()) {
+            showExpandedMessage("Voice is muted, my lord. Turn off Mute first.", DynamicIslandState.ERROR)
             return
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            statusText.text = "Voice recognition is unavailable on this device. Type instead."
-            statusText.setTextColor(colors.amber)
-            return
-        }
-        stopListening()
-        statusText.text = "Listening…"
-        statusText.setTextColor(colors.champagne)
-        responseText.text = ""
-        try {
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-                setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() { statusText.text = "Speak now…" }
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { statusText.text = "Processing voice…" }
-                    override fun onError(error: Int) {
-                        statusText.text = "Voice recognition stopped (error $error). Tap Voice to retry."
-                        statusText.setTextColor(colors.oxide)
-                    }
-                    override fun onResults(results: Bundle?) {
-                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-                        if (spoken.isNotEmpty()) submit(spoken, "Voice") else {
-                            statusText.text = "No speech was returned. Type instead."
-                            statusText.setTextColor(colors.amber)
-                        }
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, OperatorProfileStore(applicationContext).profile.language)
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                }
-                startListening(intent)
+        if (wakeSessionActive) {
+            wakeSessionActive = false
+            themeConfig.islandWakeListening = false
+            if (listenMode == ListenMode.WAKE) stopListeningInternal()
+            cancelSilenceFollowUp()
+            voiceSessionActive = false
+            updateWakeButton()
+            refreshCompactStatus()
+            if (expanded) {
+                setUiState(DynamicIslandState.WAITING)
+                statusText.text = "Wake listening off"
             }
-        } catch (e: Exception) {
-            statusText.text = "Voice could not start: ${e.message}. Type instead."
-            statusText.setTextColor(colors.oxide)
-            stopListening()
+        } else {
+            if (!hasMicPermission()) {
+                showExpandedMessage(
+                    "Microphone permission is needed, my lord. Grant it in Settings → Island → Permissions.",
+                    DynamicIslandState.ERROR
+                )
+                return
+            }
+            wakeSessionActive = true
+            themeConfig.islandWakeListening = true
+            updateWakeButton()
+            startWakeRecognizer()
         }
     }
 
-    private fun stopListening() {
-        runCatching { speechRecognizer?.cancel() }
-        runCatching { speechRecognizer?.destroy() }
-        speechRecognizer = null
+    private fun toggleGlobalMute() {
+        val nowMuted = !themeConfig.globalMicMuted
+        themeConfig.globalMicMuted = nowMuted
+        updateMuteButton()
+        if (nowMuted) {
+            emergencyStopVoiceSession(keepWakePreference = false)
+            themeConfig.globalMicMuted = true
+            updateMuteButton()
+            refreshCompactStatus()
+            if (expanded) {
+                setUiState(DynamicIslandState.ERROR)
+                statusText.text = "Muted"
+                detailText.text = "Microphone is muted. Tap Mute to turn voice back on, my lord."
+            }
+        } else {
+            refreshCompactStatus()
+            if (expanded) {
+                setUiState(DynamicIslandState.WAITING)
+                statusText.text = "Voice on"
+                detailText.text = "Voice is on, my lord. Tap Talk to speak."
+                if (themeConfig.islandWakeListening) {
+                    wakeSessionActive = true
+                    startWakeRecognizer()
+                }
+            }
+        }
+    }
+
+    /** Emergency stop: recognition, TTS, proactive timer and wake session halt now. */
+    private fun emergencyStopVoiceSession(keepWakePreference: Boolean = true) {
+        cancelSilenceFollowUp()
+        cancelAutoCollapse()
+        handler.removeCallbacks(wakeRestartRunnable)
+        stopListeningInternal()
+        MarcusVoiceEngine.stop(applicationContext)
+        voiceSessionActive = false
+        sessionUnresolved = false
+        followUpSpokenThisSession = false
+        if (!keepWakePreference) {
+            wakeSessionActive = false
+            themeConfig.islandWakeListening = false
+        }
+        updateWakeButton()
+        if (expanded) {
+            setUiState(DynamicIslandState.WAITING)
+            statusText.text = "Stopped"
+            detailText.text = "Voice session stopped, my lord."
+        } else {
+            setUiState(DynamicIslandState.IDLE)
+            refreshCompactStatus()
+        }
+    }
+
+    private fun updateWakeButton() {
+        if (!::wakeButton.isInitialized) return
+        wakeButton.text = if (wakeSessionActive) "Wake on" else "Wake off"
+    }
+
+    private fun updateMuteButton() {
+        if (!::muteButton.isInitialized) return
+        muteButton.text = if (isMuted()) "Unmute" else "Mute"
+    }
+
+    private fun showExpandedMessage(message: String, state: DynamicIslandState) {
+        if (!expanded) expandIsland()
+        setUiState(state)
+        statusText.text = when (state) {
+            DynamicIslandState.ERROR -> "Needs attention"
+            else -> "Marcus"
+        }
+        detailText.visibility = View.VISIBLE
+        detailText.text = message
+        if (state == DynamicIslandState.ERROR) scheduleAutoCollapse(6_000)
     }
 
     private fun openConsole() {
@@ -777,129 +1250,19 @@ class FloatingChatHeadService : Service() {
             .putExtra(MainActivity.OPEN_CONSOLE, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         runCatching { startActivity(intent) }
-        collapseNudge()
+        collapseIsland()
     }
 
-    private fun observeInsets(view: View, nudge: Boolean) {
-        ViewCompat.setOnApplyWindowInsetsListener(view) { _, windowInsets ->
-            val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.statusBars() or
-                    WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.navigationBars()
-            )
-            val cutoutInsets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            safeLeft = insets.left
-            safeTop = insets.top
-            safeRight = insets.right
-            safeBottom = insets.bottom
+    // ------------------------------------------------------------------ helpers
 
-            val cutoutRect = windowInsets.displayCutout?.boundingRects?.firstOrNull()
-            cutoutCenterX = cutoutRect?.centerX()
-            cutoutCenterY = cutoutRect?.centerY()
-            if (cutoutRect == null && cutoutInsets.top > 0) {
-                // Centered punch-hole fallback when the OEM does not expose bounds.
-                cutoutCenterX = displayWidth() / 2
-                cutoutCenterY = cutoutInsets.top / 2
-            }
-
-            if (nudge && overlayOpen) {
-                nudgeParams.width = nudgeWidth()
-                nudgeParams.y = safeTop + dp(8)
-                runCatching { windowManager.updateViewLayout(nudgeView, nudgeParams) }
-            } else if (!overlayOpen && ::bubbleParams.isInitialized) {
-                if (bubbleMoved) {
-                    constrainBubble()
-                    runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
-                } else {
-                    positionBubbleAtCutout()
-                }
-            }
-            windowInsets
-        }
-        ViewCompat.requestApplyInsets(view)
-    }
-
-    private fun positionBubbleAtCutout() {
-        if (!::bubbleParams.isInitialized || overlayOpen || bubbleMoved) return
-        val geometry = collapsedNudgeGeometry(
-            displayWidth = displayWidth(),
-            containerSize = bubbleParams.width,
-            discSize = dp(32),
-            cutoutCenterX = cutoutCenterX,
-            cutoutCenterY = cutoutCenterY,
-            safeTop = safeTop,
-            fallbackMargin = dp(4)
-        )
-        bubbleParams.x = geometry.containerX
-        bubbleParams.y = geometry.containerY
-        runCatching { windowManager.updateViewLayout(bubbleContainer, bubbleParams) }
-    }
-
-    private fun constrainBubble() {
-        if (!::bubbleParams.isInitialized) return
-        val width = bubbleParams.width
-        val height = bubbleParams.height
-        val horizontalInset = (width - dp(32)) / 2
-        val verticalInset = (height - dp(32)) / 2
-        val minX = -horizontalInset
-        val maxX = (displayWidth() - width + horizontalInset).coerceAtLeast(minX)
-        val minY = -verticalInset
-        val maxY = (displayHeight() - safeBottom - height + verticalInset).coerceAtLeast(minY)
-        bubbleParams.x = bubbleParams.x.coerceIn(minX, maxX)
-        bubbleParams.y = bubbleParams.y.coerceIn(minY, maxY)
-    }
-
-    private fun nudgeWidth(): Int = (displayWidth() - safeLeft - safeRight - dp(24)).coerceAtMost(dp(340)).coerceAtLeast(dp(260))
-    private fun displayWidth(): Int = resources.displayMetrics.widthPixels
-    private fun displayHeight(): Int = resources.displayMetrics.heightPixels
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun drawable(color: Int, radius: Float, stroke: Int? = null) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = radius
-        if (stroke != null) setStroke(dp(1), stroke)
-        backgroundColors[this] = color to stroke
-    }
-
-    private fun font(resource: Int): Typeface = ResourcesCompat.getFont(this, resource) ?: Typeface.DEFAULT
-
-    private fun textView(text: String, color: Int, size: Float, fontResource: Int, maxLines: Int) = TextView(this).apply {
-        this.text = text
-        setTextColor(color)
-        textSize = size
-        typeface = font(fontResource)
-        this.maxLines = maxLines
-        ellipsize = TextUtils.TruncateAt.END
-        setLineSpacing(0f, 1.15f)
-    }
-
-    private fun actionButton(text: String, primary: Boolean = false) = TextView(this).apply {
-        this.text = text
-        gravity = Gravity.CENTER
-        setTextColor(if (primary) colors.carbon else colors.softBrass)
-        textSize = 10f
-        typeface = font(R.font.ibm_plex_mono_medium)
-        background = drawable(if (primary) colors.champagne else colors.recessed, dp(11).toFloat(), if (primary) null else colors.hairline)
-        setPadding(dp(8), dp(10), dp(8), dp(10))
-        minHeight = dp(40)
-        isClickable = true
-        isFocusable = true
-    }
-
-    private fun buttonRow(vararg buttons: TextView) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        buttons.forEachIndexed { index, button ->
-            addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (index > 0) leftMargin = dp(8)
-            })
-        }
-    }
-
-    private fun matchWidth() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    private fun font(resource: Int): Typeface =
+        ResourcesCompat.getFont(this, resource) ?: Typeface.DEFAULT
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL_ID, "Marcus Floating Pill", NotificationManager.IMPORTANCE_LOW).apply {
+            val channel = NotificationChannel(CHANNEL_ID, "Marcus Dynamic Island", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "User-initiated floating Marcus controls"
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -910,18 +1273,27 @@ class FloatingChatHeadService : Service() {
         val consoleIntent = Intent(this, MainActivity::class.java)
             .putExtra(MainActivity.OPEN_CONSOLE, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val console = PendingIntent.getActivity(this, 42, consoleIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val console = PendingIntent.getActivity(
+            this, 42, consoleIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val stop = PendingIntent.getService(
-            this,
-            43,
+            this, 43,
             Intent(this, FloatingChatHeadService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_ask_marcus)
-            .setContentTitle("Marcus camera nudge")
-            .setContentText("Tap the circle to expand and talk. Active while Android allows this foreground service.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("User-initiated overlay. Android may restrict or stop background work; voice and actions still require their normal permissions and approvals."))
+            .setLargeIcon(com.jarvis.agent.notification.MarcusNotifications.appIconBitmap(this))
+            .setColor(com.jarvis.agent.notification.MarcusNotifications.ACCENT)
+            .setContentTitle("Marcus Dynamic Island")
+            .setContentText("Tap the top capsule to talk. Say Hey Marcus when wake listening is on.")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "User-initiated top capsule. Android may restrict or stop background work; " +
+                        "voice and actions still require their normal permissions and approvals."
+                )
+            )
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
@@ -935,13 +1307,94 @@ class FloatingChatHeadService : Service() {
 
     override fun onDestroy() {
         _running.value = false
-        stopListening()
+        morphAnimator?.cancel()
+        handler.removeCallbacksAndMessages(null)
+        stopListeningInternal()
         MarcusVoiceEngine.stop(applicationContext)
         scope.cancel()
-        if (::windowManager.isInitialized) {
-            if (::nudgeView.isInitialized) runCatching { windowManager.removeView(nudgeView) }
-            if (::bubbleContainer.isInitialized) runCatching { windowManager.removeView(bubbleContainer) }
+        if (::windowManager.isInitialized && ::rootView.isInitialized) {
+            runCatching { windowManager.removeView(rootView) }
         }
         super.onDestroy()
     }
+
+    /** Animated 5-bar waveform; level comes from recognizer RMS when available. */
+    private class WaveformView(context: Context) : View(context) {
+
+        enum class Mode { IDLE, LISTENING, THINKING, SPEAKING, ERROR }
+
+        private var mode = Mode.IDLE
+        private var phase = 0f
+        private var rmsLevel = 0.35f
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 900
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { animation ->
+                phase = animation.animatedValue as Float
+                invalidate()
+            }
+        }
+
+        fun setMode(newMode: Mode) {
+            if (mode == newMode) return
+            mode = newMode
+            if (newMode == Mode.IDLE || newMode == Mode.ERROR) {
+                animator.cancel()
+                phase = 0f
+            } else if (!animator.isStarted) {
+                animator.start()
+            }
+            invalidate()
+        }
+
+        fun setLevel(level: Float) {
+            rmsLevel = level.coerceIn(0f, 1f)
+            if (mode == Mode.LISTENING) invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val barCount = 5
+            val totalWidth = width.toFloat()
+            val slot = totalWidth / barCount
+            val barWidth = slot * 0.52f
+            val centerY = height / 2f
+            val maxHalf = height * 0.42f
+            for (index in 0 until barCount) {
+                val wave = abs(sin((phase * 6.283f) + index * 1.15f))
+                val heightFraction = when (mode) {
+                    Mode.IDLE -> 0.18f + index * 0.03f
+                    Mode.ERROR -> 0.3f
+                    Mode.THINKING -> 0.25f + wave * 0.55f
+                    Mode.SPEAKING -> 0.3f + wave * 0.65f
+                    Mode.LISTENING -> (0.25f + wave * 0.45f) * (0.55f + rmsLevel * 0.8f)
+                }
+                val halfHeight = (maxHalf * heightFraction.coerceIn(0.08f, 1f)).coerceAtLeast(1.5f)
+                val left = slot * index + (slot - barWidth) / 2f
+                paint.color = when {
+                    mode == Mode.ERROR -> Color.rgb(248, 113, 113)
+                    index % 2 == 0 -> Color.rgb(103, 232, 249)
+                    else -> Color.rgb(59, 130, 246)
+                }
+                paint.alpha = if (mode == Mode.IDLE) 150 else 235
+                canvas.drawRoundRect(
+                    left, centerY - halfHeight, left + barWidth, centerY + halfHeight,
+                    barWidth / 2f, barWidth / 2f, paint
+                )
+            }
+            paint.alpha = 255
+        }
+
+        override fun onDetachedFromWindow() {
+            animator.cancel()
+            super.onDetachedFromWindow()
+        }
+    }
+
 }

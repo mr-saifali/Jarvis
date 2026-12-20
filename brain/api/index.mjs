@@ -31,7 +31,7 @@ import { routeAndExecute, detectIntent } from "../src/chat/action-router.mjs";
 import { createGoal, tickProactive, dailyBriefing2 } from "../src/proactive/index.mjs";
 import { describeScreen, summarizeScreen } from "../src/perception/index.mjs";
 import { listSkillManifests, registerSkill, executeSkill } from "../src/skills/registry.mjs";
-import { utilitySkills, getWeather, getNews, translate, convertUnit, defineWord, solveMath, findSynonyms, getIPInfo, getJoke, getFact, convertCurrency } from "../src/skills/utility-skills.mjs";
+import { utilitySkills, getWeather, getNews, translate, convertUnit, defineWord, solveMath, findSynonyms, getIPInfo, getJoke, getFact, convertCurrency, getStockPrice, getWikipediaSummary, readRssFeed, getYoutubeTranscript } from "../src/skills/utility-skills.mjs";
 import { phoneSkills, screenOCR, createSmartReminder, analyzeAppUsage, getBatteryTips, getFocusModeConfig, organizeFiles } from "../src/skills/phone-skills.mjs";
 import { webSkills, webSearch, readWebPage, summarizeText, shortenUrl, lookupIP, checkPasswordStrength, analyzeText, generatePalette } from "../src/skills/web-skills.mjs";
 import { aiSkills, analyzeSentiment, getTTSConfig, generateName, romanNumeral, calculateAge, findEmoji, generateLorem, calculateHours } from "../src/skills/ai-skills.mjs";
@@ -456,7 +456,7 @@ export function createApiHandler(
       const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && safeEqualString(bearerToken, process.env.CRON_SECRET);
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
       const identityCommandAction = /^\/api\/commands\/[^/]+\/(approve|cancel)$/.test(pathname);
       const identityAutomationAction = /^\/api\/agent\/automations\/[^/]+(?:\/toggle)?$/.test(pathname);
       const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction || identityAutomationAction;
@@ -1281,6 +1281,46 @@ export function createApiHandler(
         }
         const result = convertUnit({ value: body.value, from: body.from, to: body.to });
         return sendJson(res, 200, skillPayload(result));
+      }
+
+      if (pathname === "/api/utility/stocks" && method === "GET") {
+        const result = await getStockPrice({ symbol: urlObj.searchParams.get("symbol") || "" });
+        return sendJson(res, result.error ? 400 : 200, skillPayload(result));
+      }
+      if (pathname === "/api/utility/stocks" && method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        const result = await getStockPrice({ symbol: String(body.symbol || "") });
+        return sendJson(res, result.error ? 400 : 200, skillPayload(result));
+      }
+
+      if (pathname === "/api/utility/wikipedia" && method === "GET") {
+        const result = await getWikipediaSummary({ query: urlObj.searchParams.get("query") || "" });
+        return sendJson(res, result.error ? 400 : 200, skillPayload(result));
+      }
+      if (pathname === "/api/utility/wikipedia" && method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        const result = await getWikipediaSummary({ query: String(body.query || "") });
+        return sendJson(res, result.error ? 400 : 200, skillPayload(result));
+      }
+
+      if (pathname === "/api/utility/rss" && method === "GET") {
+        const result = await readRssFeed({ url: urlObj.searchParams.get("url") || "" });
+        return sendJson(res, result.error ? 400 : 200, skillPayload(result));
+      }
+      if (pathname === "/api/utility/rss" && method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        const result = await readRssFeed({ url: String(body.url || ""), count: body.count });
+        return sendJson(res, result.error ? 400 : 200, skillPayload(result));
+      }
+
+      if (pathname === "/api/utility/transcript" && method === "GET") {
+        const result = await getYoutubeTranscript({ url: urlObj.searchParams.get("url") || "" });
+        return sendJson(res, result.error ? 400 : 200, skillPayload(result));
+      }
+      if (pathname === "/api/utility/transcript" && method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        const result = await getYoutubeTranscript({ url: String(body.url || ""), videoId: String(body.videoId || "") });
+        return sendJson(res, result.error ? 400 : 200, skillPayload(result));
       }
 
       if (method === "GET" && pathname === "/api/utility/fun") {
