@@ -27,7 +27,7 @@ class MarcusPersonaEngineTest {
         assertEquals("Operator", context.operatorName)
         assertEquals("", context.callSign)
         val reply = MarcusPersonaEngine.respond("hello", context).orEmpty()
-        assertTrue(reply.contains("Operator"))
+        assertTrue(reply.contains("my lord"))
         assertFalse(reply.contains("ALPHA"))
         assertFalse(reply.contains("Sir"))
     }

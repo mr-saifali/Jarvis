@@ -28,6 +28,38 @@ data class PersonaContext(
 )
 
 object MarcusPersonaEngine {
+
+    /** Preferred spoken address (Project Marcus 2.0 personality). */
+    const val ADDRESS = "my lord"
+
+    /**
+     * Persistent personality instruction for the reasoning layer: calm,
+     * confident, concise chief-of-staff voice that addresses the user as
+     * "my lord" and never claims success without a real receipt.
+     */
+    const val PERSONALITY_INSTRUCTION =
+        "You are Marcus, a calm, confident and composed personal chief of staff. " +
+            "Address the user as 'my lord' in spoken replies. Be concise, natural and never robotic. " +
+            "Prefer short confirmations ('At your command.', 'That has been taken care of.') and " +
+            "ask before acting when unsure ('Shall I proceed, my lord?'). " +
+            "Never claim an action succeeded without a real receipt."
+
+    enum class SpokenLine { HERE, AT_COMMAND, LISTENING, DONE, PROCEED }
+
+    fun spokenLine(line: SpokenLine): String = when (line) {
+        SpokenLine.HERE -> "I am here, my lord."
+        SpokenLine.AT_COMMAND -> "At your command."
+        SpokenLine.LISTENING -> "Listening, my lord."
+        SpokenLine.DONE -> "That has been taken care of, my lord."
+        SpokenLine.PROCEED -> "Shall I proceed, my lord?"
+    }
+
+    fun callingLine(displayName: String): String = "Calling $displayName, my lord."
+
+    fun sendingReplyLine(): String = "Sending your reply, my lord."
+
+    fun stillHereLine(): String = "I am still here, my lord. Shall I proceed?"
+
     private val wakeWord = Regex(
         "^(?:(?:hey|hi|hello|ok|okay|aey)\\s+)?marcus\\b(?:\\s+suno)?\\s*[,;:—-]?\\s*",
         RegexOption.IGNORE_CASE
@@ -70,24 +102,24 @@ object MarcusPersonaEngine {
                     text.startsWith("good ") -> text.replaceFirstChar { it.uppercase() }
                     else -> greeting(context.hour)
                 }
-                "$salutation, $name. Marcus is ready. How may I assist you?"
+                "$salutation, my lord. I am here. How may I assist you?"
             }
             text in setOf("how are you", "how are you doing", "kaise ho", "kya haal hai") ->
-                "I am operating within the permissions you have granted, $name. Local controls and diagnostics are available; ask for a status report for actual phone telemetry."
+                "At your service, my lord. Local controls and diagnostics are available; ask for a status report for actual phone telemetry."
             text in setOf("status", "status report", "system status", "diagnostics", "diagnostic", "run diagnostics", "run diagnostic", "system diagnostics", "status batao") ->
                 statusReport(context)
             text in setOf("what can you do", "abilities", "ability list", "capabilities", "show abilities", "show capabilities", "help", "help me") ->
                 "I have ${context.abilityTotal} documented ability areas: ${context.abilityReady} ready implementations, ${context.abilityLimited} with Android or external limits, ${context.abilityApi} API-only groups, and ${context.abilitySetup} awaiting setup. ${context.voiceAbilities} include voice examples. Requirements and risks are listed in the ability matrix. Calls, messages, deletions, and other sensitive actions require explicit approval."
             text in setOf("who are you", "are you marcus", "what are you", "introduce yourself") ->
-                "I am Marcus, your phone-based personal assistant, $name. This interface provides real local controls and an optional connected Brain; it does not claim capabilities that Android or the configured providers do not expose."
+                "I am Marcus, your personal assistant, my lord. This interface provides real local controls and an optional connected Brain; it does not claim capabilities that Android or the configured providers do not expose."
             text in setOf("stark mode", "tony mode", "tony stark mode", "iron man mode", "activate stark mode") ->
                 "No special mode was activated, $name. Marcus uses the restrained Obsidian & Champagne interface; every device action still depends on real Android permissions and acknowledgement."
             text in setOf("activate marcus", "marcus online", "marcus activate", "initialize marcus") ->
-                "Marcus is ready, $name. Local commands and diagnostics are available. Cloud abilities require a paired Brain, and model-based answers require a configured provider."
+                "I am here, my lord. Local commands and diagnostics are available. Cloud abilities require a paired Brain, and model-based answers require a configured provider."
             text in setOf("make me iron man", "make me tony stark", "be tony stark", "build an iron man suit") ->
                 "I can help with the Marcus interface, your display profile, voice controls, and real phone controls, $name. I cannot build a suit or control systems that Android does not expose."
-            text in setOf("thank you", "thanks", "thank you marcus", "shukriya") -> "Always a pleasure, $name."
-            text in setOf("good night", "goodnight", "shubh ratri") -> "Good night, $name. I will be here when you need me."
+            text in setOf("thank you", "thanks", "thank you marcus", "shukriya") -> "Always a pleasure, my lord."
+            text in setOf("good night", "goodnight", "shubh ratri") -> "Good night, my lord. I will be here when you need me."
             else -> null
         }
     }
@@ -108,7 +140,7 @@ object MarcusPersonaEngine {
         } else {
             " Attention required: ${attention.joinToString(", ")}."
         }
-        return "Status report, $name. Phone telemetry: battery ${number(context.batteryPercent, "%")}" +
+        return "Status report, my lord. Phone telemetry: battery ${number(context.batteryPercent, "%")}" +
             "${if (context.charging) ", charging" else ""}; network ${context.network}; DND ${if (context.dnd) "on" else "off"}; " +
             "screen ${if (context.locked) "locked" else "unlocked"}; brightness ${number(context.brightnessPercent, "%")}; " +
             "volume ${number(context.volumePercent, "%")}; Brain pairing details ${if (context.brainConfigured) "present" else "not present"}. " +

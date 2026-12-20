@@ -275,7 +275,7 @@ test("Brain persona uses neutral defaults and refuses to activate a Stark mode",
     name: "Operator", callSign: "", title: "Personal assistant", language: "en-IN"
   });
   const greeting = handlePersonaRequest({ prompt: "hello", operator: profile });
-  assert.match(greeting.summary, /Operator/);
+  assert.match(greeting.summary, /my lord/);
   assert.doesNotMatch(greeting.summary, /ALPHA|call sign|Sir/i);
 
   const refusal = handlePersonaRequest({ prompt: "stark mode", operator: profile });
@@ -366,7 +366,7 @@ test("Device operator profile persists without inventing capabilities", async t 
   });
   assert.equal(status.status, 200);
   assert.equal(status.data.kind, "persona");
-  assert.match(status.data.summary, /Status report, Ada/);
+  assert.match(status.data.summary, /Status report, my lord/);
   assert.match(status.data.summary, /battery 63%/);
   assert.equal(status.data.command, undefined);
 });

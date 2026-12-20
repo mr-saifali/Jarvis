@@ -119,4 +119,44 @@ class MarcusConfig(context: Context) {
     var deviceName: String
         get() = prefs.getString("device_name", "${Build.MANUFACTURER} ${Build.MODEL}") ?: "Android Phone"
         set(value) = prefs.edit().putString("device_name", value.trim()).apply()
+
+    // --- Dynamic Island (Project Marcus 2.0) ---
+
+    /** Visual calibration offset for the island capsule, clamped to permitted bounds. */
+    var dynamicIslandOffsetDp: Int
+        get() = prefs.getInt("dynamic_island_offset_dp", 0).coerceIn(-24, 64)
+        set(value) = prefs.edit().putInt("dynamic_island_offset_dp", value.coerceIn(-24, 64)).apply()
+
+    /** User-started wake-word listening session (partial-results SpeechRecognizer). */
+    var islandWakeListening: Boolean
+        get() = prefs.getBoolean("island_wake_listening", false)
+        set(value) = prefs.edit().putBoolean("island_wake_listening", value).apply()
+
+    /** One contextual spoken follow-up after silence in a deliberate voice session. */
+    var proactiveVoice: Boolean
+        get() = prefs.getBoolean("proactive_voice", true)
+        set(value) = prefs.edit().putBoolean("proactive_voice", value).apply()
+
+    /** Suppress proactive follow-ups during quiet hours (22:00-07:00). */
+    var proactiveQuietHours: Boolean
+        get() = prefs.getBoolean("proactive_quiet_hours", true)
+        set(value) = prefs.edit().putBoolean("proactive_quiet_hours", value).apply()
+
+    /** Global microphone mute: blocks wake listening, capture and proactive voice. */
+    var globalMicMuted: Boolean
+        get() = prefs.getBoolean("global_mic_muted", false)
+        set(value) = prefs.edit().putBoolean("global_mic_muted", value).apply()
+
+    /** Master switch for locally answering/reading/replying to notifications. */
+    var notificationIntelligence: Boolean
+        get() = prefs.getBoolean("notification_intelligence", true)
+        set(value) = prefs.edit().putBoolean("notification_intelligence", value).apply()
+
+    /**
+     * Packages the user allowed notification intelligence for.
+     * Empty means all packages (after notification access is granted).
+     */
+    var notificationAllowedPackages: Set<String>
+        get() = prefs.getStringSet("notification_allowed_packages", emptySet()).orEmpty()
+        set(value) = prefs.edit().putStringSet("notification_allowed_packages", value).apply()
 }

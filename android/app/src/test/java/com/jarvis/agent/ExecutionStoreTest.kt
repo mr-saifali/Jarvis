@@ -50,6 +50,29 @@ class ExecutionStoreTest {
     }
 
     @Test
+    fun friendlyStatusLabelsStayHonest() {
+        assertEquals("Done", friendlyStatusLabel(CommandState.COMPLETED))
+        assertEquals("Done — ran on this phone", friendlyStatusLabel(CommandState.LOCAL_EXECUTED))
+        assertEquals("Answered", friendlyStatusLabel(CommandState.BRAIN_ANSWER))
+        assertEquals("Queued — not done yet", friendlyStatusLabel(CommandState.QUEUED))
+        assertEquals("Waiting for your approval", friendlyStatusLabel(CommandState.APPROVAL))
+        assertEquals("Cancelled", friendlyStatusLabel(CommandState.CANCELLED))
+        assertEquals("Not confirmed", friendlyStatusLabel(CommandState.ERROR))
+        assertEquals("Sandbox finished", friendlyStatusLabel(CommandState.SANDBOX_SUCCEEDED))
+        assertEquals("Sandbox failed", friendlyStatusLabel(CommandState.SANDBOX_FAILED))
+    }
+
+    @Test
+    fun clearStartsAFreshConversation() {
+        ExecutionStore.begin("Temporary message", AutonomyMode.AUTO, "Test")
+        assertTrue(ExecutionStore.entries.value.isNotEmpty())
+
+        ExecutionStore.clear()
+
+        assertEquals(emptyList<WorkbenchEntry>(), ExecutionStore.entries.value)
+    }
+
+    @Test
     fun failedActionEventDoesNotEraseThePreviousReceipt() {
         val id = ExecutionStore.begin("Cancel queued work", AutonomyMode.AUTO, "Test")
         val queued = CommandOutcome(
