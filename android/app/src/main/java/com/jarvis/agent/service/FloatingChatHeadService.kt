@@ -15,8 +15,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -27,15 +31,21 @@ import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.text.Editable
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.Interpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -95,11 +105,17 @@ class FloatingChatHeadService : Service() {
     private lateinit var rootView: FrameLayout
     private lateinit var capsule: LinearLayout
     private lateinit var waveform: WaveformView
+    private lateinit var auraOrb: AuraOrbView
+    private lateinit var compactRowView: LinearLayout
+    private lateinit var detailScroll: ScrollView
+    private lateinit var auraDivider: View
+    private lateinit var secondaryStrip: HorizontalScrollView
     private lateinit var pillArt: ImageView
     private lateinit var pillTitle: TextView
     private lateinit var statusText: TextView
     private lateinit var detailText: TextView
     private lateinit var controlsRow: LinearLayout
+    private lateinit var secondaryRow: LinearLayout
     private lateinit var approvalRow: LinearLayout
     private lateinit var talkButton: TextView
     private lateinit var wakeButton: TextView
@@ -115,6 +131,9 @@ class FloatingChatHeadService : Service() {
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var morphAnimator: ValueAnimator? = null
+    private var chromeExpanded = false
+    private var liveRadiusDp = 20f
+    private var expandStartedMs = 0L
 
     private var geometry: DynamicIslandPositionManager.CollectedGeometry? = null
     private var uiState = DynamicIslandState.IDLE
@@ -340,10 +359,20 @@ class FloatingChatHeadService : Service() {
             setPadding(dp(8), dp(5), dp(8), dp(5))
         }
 
+        auraOrb = AuraOrbView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            visibility = View.GONE
+        }
+        rootView.addView(auraOrb)
+
         val compactRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, dp(2))
         }
+        compactRowView = compactRow
         waveform = WaveformView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(20), dp(18))
         }
@@ -393,25 +422,66 @@ class FloatingChatHeadService : Service() {
         compactRow.addView(waveform)
         capsule.addView(compactRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        detailText = TextView(this).apply {
-            textSize = 12f
-            typeface = font(R.font.geist)
-            setTextColor(ASH)
-            maxLines = 4
-            ellipsize = TextUtils.TruncateAt.END
-            setLineSpacing(0f, 1.2f)
-            setPadding(0, dp(8), 0, 0)
+        // Thin aurora divider (fades in when the capsule expands).
+        auraDivider = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    Color.argb(0, 3, 236, 93),
+                    Color.argb(150, 3, 236, 93),
+                    Color.argb(0, 3, 236, 93)
+                )
+            ).apply { setSize(1, dp(1)) }
+            visibility = View.INVISIBLE
+        }
+        capsule.addView(auraDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            topMargin = dp(8)
+        })
+
+        // Detail lives in a scroll view capped to ~124dp so long receipts can
+        // never push the Talk/controls row off the screen.
+        detailScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
             visibility = View.GONE
         }
-        capsule.addView(detailText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        detailText = TextView(this).apply {
+            textSize = 12.5f
+            typeface = font(R.font.geist)
+            setTextColor(Color.rgb(212, 212, 220))
+            setLineSpacing(0f, 1.22f)
+            setPadding(0, dp(10), 0, 0)
+        }
+        detailText.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (expanded) fitDetailHeight()
+            }
+        })
+        detailScroll.addView(detailText, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        capsule.addView(detailScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        // Primary action row: one glowing green Talk capsule.
         controlsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(12), 0, 0)
             visibility = View.GONE
         }
-        talkButton = pillButton("Talk", primary = true).apply {
+        talkButton = pillButton("Talk to Marcus", primary = true).apply {
             setOnClickListener { beginVoiceSession() }
+            setOnTouchListener(buttonPressFeedback())
+        }
+        controlsRow.addView(talkButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        capsule.addView(controlsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // Secondary controls: one horizontally scrollable strip (wake, mute,
+        // open, stop) so they fit every compact pill width without truncation.
+        secondaryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+            visibility = View.GONE
         }
         wakeButton = pillButton("Wake off").apply {
             setOnClickListener { toggleWakeSession() }
@@ -424,19 +494,42 @@ class FloatingChatHeadService : Service() {
         val stopBtn = pillButton("Stop").apply {
             setOnClickListener { emergencyStopVoiceSession() }
         }
-        addRowButtons(controlsRow, listOf(talkButton, wakeButton, muteBtn, openBtn, stopBtn))
-        capsule.addView(controlsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        listOf(wakeButton, muteBtn, openBtn, stopBtn).forEach { button ->
+            button.background = secondaryChipBackground()
+            button.minHeight = dp(34)
+            button.setPadding(dp(14), dp(7), dp(14), dp(7))
+            button.textSize = 10.5f
+            button.setTextColor(IVORY)
+            button.setOnTouchListener(buttonPressFeedback())
+        }
+        val strip = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            visibility = View.GONE
+        }
+        listOf(wakeButton, muteBtn, openBtn, stopBtn).forEach { button ->
+            secondaryRow.addView(button, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { rightMargin = dp(6) })
+        }
+        strip.addView(secondaryRow)
+        capsule.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+        secondaryStrip = strip
 
         approvalRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(10), 0, 0)
             visibility = View.GONE
         }
         approveButton = pillButton("Approve", primary = true).apply {
             setOnClickListener { onApproveClicked() }
+            setOnTouchListener(buttonPressFeedback())
         }
         cancelButton = pillButton("Cancel").apply {
             setOnClickListener { onCancelClicked() }
+            setOnTouchListener(buttonPressFeedback())
         }
         addRowButtons(approvalRow, listOf(approveButton, cancelButton))
         capsule.addView(approvalRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -471,35 +564,122 @@ class FloatingChatHeadService : Service() {
 
     /**
      * Spotify-style capsule: near-solid OLED black (#09090b) with only a faint
-     * top gloss and a hairline light border — no coloured neon stroke.
+     * top gloss and a hairline light border — no coloured neon stroke. When the
+     * capsule expands the fill turns slightly translucent and the hairline picks
+     * up the Marcus-green aura so [AuraOrbView] glows through from behind.
+     * A top gloss layer (clipped to the same radius) adds the "glass" sheen.
      */
-    private fun capsuleBackground(): GradientDrawable = GradientDrawable(
-        GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(Color.argb(252, 20, 20, 24), Color.argb(252, 9, 9, 11))
-    ).apply {
+    private fun capsuleBackground(radiusDp: Float = liveRadiusDp): android.graphics.drawable.Drawable {
+        val black = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            if (chromeExpanded) {
+                intArrayOf(Color.argb(224, 17, 17, 21), Color.argb(230, 7, 7, 10))
+            } else {
+                intArrayOf(Color.argb(252, 20, 20, 24), Color.argb(252, 9, 9, 11))
+            }
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp.toInt()).toFloat() + (radiusDp % 1f) * resources.displayMetrics.density
+            setStroke(
+                dp(1),
+                if (chromeExpanded) Color.argb(96, 3, 236, 93) else Color.argb(38, 255, 255, 255)
+            )
+        }
+        val gloss = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(30, 255, 255, 255), Color.argb(0, 255, 255, 255))
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp.toInt()).toFloat() + (radiusDp % 1f) * resources.displayMetrics.density
+        }
+        return LayerDrawable(arrayOf(black, gloss))
+    }
+
+    private fun secondaryChipBackground(): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(20).toFloat()
-        setStroke(dp(1), Color.argb(38, 255, 255, 255))
+        cornerRadius = dp(17).toFloat()
+        setColor(Color.rgb(26, 26, 31))
+        setStroke(dp(1), Color.argb(30, 255, 255, 255))
+    }
+
+    /** Tactile press feedback for capsule buttons (scale + dim, no ripple needed). */
+    private fun buttonPressFeedback(): View.OnTouchListener = View.OnTouchListener { view, event ->
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.95f).scaleY(0.95f).alpha(0.82f).setDuration(70).start()
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140).start()
+        }
+        false
     }
 
     private fun pillButton(text: String, primary: Boolean = false): TextView = TextView(this).apply {
         this.text = text
         gravity = Gravity.CENTER
-        textSize = 11f
+        textSize = 12f
         typeface = Typeface.create(font(R.font.geist), Typeface.BOLD)
-        setTextColor(if (primary) Color.rgb(4, 12, 6) else IVORY)
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(18).toFloat()
-            setColor(if (primary) Color.rgb(3, 236, 93) else Color.rgb(28, 28, 32))
-            if (!primary) setStroke(dp(1), Color.argb(38, 255, 255, 255))
+        letterSpacing = 0.01f
+        setTextColor(if (primary) Color.rgb(4, 14, 7) else IVORY)
+        background = if (primary) {
+            GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
+                Color.rgb(46, 255, 128), Color.rgb(3, 236, 93)
+            )).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                // Soft outer glow for the one primary action.
+                setStroke(dp(1), Color.argb(120, 210, 255, 228))
+            }
+        } else {
+            secondaryChipBackground()
         }
-        setPadding(dp(6), dp(8), dp(6), dp(8))
-        minHeight = dp(38)
+        setPadding(dp(14), dp(11), dp(14), dp(11))
+        minHeight = dp(42)
         isClickable = true
         isFocusable = true
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
+    }
+
+    // ------------------------------------------------------------- expanded refit
+
+    /** Caps the detail area so long receipts scroll instead of stretching the pill. */
+    private fun fitDetailHeight() {
+        if (!::detailScroll.isInitialized || !::detailText.isInitialized) return
+        val geo = geometry
+        val expandedWidthPx = geo?.geometry?.expandedWidthPx ?: dp(320)
+        val textWidthPx = (expandedWidthPx - dp(14) * 2 - dp(8)).coerceAtLeast(dp(120))
+        detailText.measure(
+            View.MeasureSpec.makeMeasureSpec(textWidthPx, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val contentPx = detailText.measuredHeight + detailText.paddingTop + detailText.paddingBottom
+        val maxPx = dp(126)
+        val capped = contentPx.coerceIn(dp(1), maxPx)
+        val lp = detailScroll.layoutParams
+        val changed = lp.height != capped
+        if (changed) {
+            lp.height = capped
+            detailScroll.layoutParams = lp
+        }
+        if (expanded) {
+            detailScroll.scrollTo(0, 0)
+            if (changed) refitExpandedWindow()
+        }
+    }
+
+    /** Re-measures and softly morphs the expanded window after content changes. */
+    private fun refitExpandedWindow() {
+        if (!expanded || busy || !::rootView.isInitialized || !::windowParams.isInitialized) return
+        // Let the open-morph settle first; content-driven refits wait their turn.
+        if (SystemClock.uptimeMillis() - expandStartedMs < 400L) return
+        val geo = geometry ?: return
+        handler.post {
+            if (!expanded || !::rootView.isInitialized) return@post
+            val targetHeight = measureExpandedHeight()
+            if (kotlin.math.abs(targetHeight - windowParams.height) > dp(4)) {
+                val targetY = DynamicIslandPositionManager.windowYForHeight(geo.geometry.anchorCenterYPx, targetHeight)
+                morphTo(geo.geometry.expandedWidthPx, targetHeight, targetY, DecelerateInterpolator(1.6f), 200)
+            }
+        }
     }
 
     private fun windowParamsFor(widthPx: Int, heightPx: Int, yPx: Int): WindowManager.LayoutParams =
@@ -576,20 +756,47 @@ class FloatingChatHeadService : Service() {
 
     // ------------------------------------------------------------------- morph
 
-    private fun morphTo(targetWidthPx: Int, targetHeightPx: Int, targetYPx: Int) {
+    private fun morphTo(
+        targetWidthPx: Int,
+        targetHeightPx: Int,
+        targetYPx: Int,
+        interpolator: Interpolator = OvershootInterpolator(0.72f),
+        durationMs: Long = 320
+    ) {
         val startWidth = windowParams.width.coerceAtLeast(dp(44))
         val startHeight = if (windowParams.height > 0) windowParams.height else rootView.measuredHeight.coerceAtLeast(dp(44))
         val startY = windowParams.y
+        val compactRadius = 20f
+        val expandedRadius = 26f
+        val fromRadius = liveRadiusDp
+        val toRadius = if (expanded) expandedRadius else compactRadius
         morphAnimator?.cancel()
         morphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 270
-            interpolator = OvershootInterpolator(0.7f)
+            duration = durationMs
+            this.interpolator = interpolator
             addUpdateListener { animator ->
                 val fraction = animator.animatedValue as Float
+                val rawProgress = animator.animatedFraction.coerceIn(0f, 1f)
                 windowParams.width = (startWidth + (targetWidthPx - startWidth) * fraction).roundToInt()
                 windowParams.height = (startHeight + (targetHeightPx - startHeight) * fraction).roundToInt()
                 windowParams.y = (startY + (targetYPx - startY) * fraction).roundToInt()
                 runCatching { windowManager.updateViewLayout(rootView, windowParams) }
+                // Corner radius springs with the window: 20dp compact → 26dp expanded.
+                liveRadiusDp = (fromRadius + (toRadius - fromRadius) * rawProgress)
+                    .coerceIn(compactRadius, expandedRadius)
+                if (::capsule.isInitialized) {
+                    capsule.background = capsuleBackground(liveRadiusDp)
+                }
+                if (::auraOrb.isInitialized) {
+                    // The orb follows the spring: its corner radius tracks the
+                    // capsule's live radius, and it never jumps on refit morphs.
+                    auraOrb.insetDp = if (expanded) {
+                        (expandedRadius - liveRadiusDp).coerceIn(0f, 6f)
+                    } else {
+                        (liveRadiusDp - compactRadius).coerceIn(0f, 6f)
+                    }
+                    auraOrb.invalidate()
+                }
             }
             start()
         }
@@ -609,18 +816,52 @@ class FloatingChatHeadService : Service() {
     private fun expandIsland() {
         if (expanded) return
         expanded = true
+        chromeExpanded = true
+        expandStartedMs = SystemClock.uptimeMillis()
         lastIslandActivityMs = SystemClock.uptimeMillis()
-        if (::capsule.isInitialized) capsule.setPadding(dp(14), dp(9), dp(14), dp(9))
+        if (::capsule.isInitialized) {
+            // Soft spring overshoot → settles into the final padding.
+            capsule.animate()
+                .alpha(0.86f).scaleX(0.965f).scaleY(0.94f).setDuration(90)
+                .withEndAction {
+                    capsule.animate()
+                        .alpha(1f).scaleX(1f).scaleY(1f)
+                        .setDuration(300)
+                        .setInterpolator(OvershootInterpolator(1.1f))
+                        .start()
+                }
+                .start()
+            capsule.setPadding(dp(14), dp(11), dp(14), dp(12))
+            capsule.background = capsuleBackground()
+        }
+        if (::auraDivider.isInitialized) {
+            auraDivider.visibility = View.VISIBLE
+            auraDivider.alpha = 0f
+            auraDivider.animate().alpha(1f).setDuration(360).start()
+        }
         if (::statusText.isInitialized) statusText.visibility = View.VISIBLE
+        if (::pillArt.isInitialized) pillArt.animate().scaleX(1.12f).scaleY(1.12f).setDuration(320)
+            .setInterpolator(OvershootInterpolator(1.4f)).start()
+        if (::auraOrb.isInitialized) {
+            auraOrb.visibility = View.VISIBLE
+            auraOrb.alpha = 0f
+            auraOrb.burst = 1f
+            auraOrb.animate().alpha(1f).setDuration(420).start()
+        }
         if (::waveform.isInitialized) waveform.layoutParams.width = dp(24)
+        // Reveal the expanded chrome only after the capsule has opened.
         handler.removeCallbacks(idleCollapseRunnable)
         handler.postDelayed(idleCollapseRunnable, 700)
         setUiState(DynamicIslandState.EXPANDING)
         detailText.visibility = View.VISIBLE
+        detailScroll.visibility = View.VISIBLE
         controlsRow.visibility = View.VISIBLE
+        if (::secondaryStrip.isInitialized) secondaryStrip.visibility = View.VISIBLE
         updateWakeButton()
         updateMuteButton()
         updateLatestReceipt()
+        fitDetailHeight()
+        revealExpandedChrome()
         val targetHeight = measureExpandedHeight()
         val geo = geometry ?: return
         val targetY = DynamicIslandPositionManager.windowYForHeight(geo.geometry.anchorCenterYPx, targetHeight)
@@ -635,11 +876,43 @@ class FloatingChatHeadService : Service() {
         }
     }
 
+    /** Staggered fade + rise for detail, Talk, secondary strip and approval rows. */
+    private fun revealExpandedChrome() {
+        val targets = ArrayList<View>(4)
+        if (::detailScroll.isInitialized) targets.add(detailScroll)
+        if (::controlsRow.isInitialized) targets.add(controlsRow)
+        if (::secondaryStrip.isInitialized) targets.add(secondaryStrip)
+        if (::approvalRow.isInitialized && approvalRow.visibility == View.VISIBLE) targets.add(approvalRow)
+        targets.forEachIndexed { index, view ->
+            view.alpha = 0f
+            view.translationY = dp(10).toFloat()
+            view.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(140L + index * 70L)
+                .setDuration(300)
+                .setInterpolator(DecelerateInterpolator(1.8f))
+                .start()
+        }
+    }
+
     private fun collapseIsland() {
         if (!expanded && uiState == DynamicIslandState.IDLE) return
         setUiState(DynamicIslandState.COLLAPSING)
         handler.removeCallbacks(idleCollapseRunnable)
-        if (::capsule.isInitialized) capsule.setPadding(dp(8), dp(5), dp(8), dp(5))
+        chromeExpanded = false
+        if (::capsule.isInitialized) {
+            capsule.setPadding(dp(8), dp(5), dp(8), dp(5))
+            capsule.background = capsuleBackground()
+            capsule.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start()
+        }
+        if (::auraDivider.isInitialized) auraDivider.visibility = View.INVISIBLE
+        if (::pillArt.isInitialized) pillArt.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
+        if (::auraOrb.isInitialized) {
+            auraOrb.animate().alpha(0f).setDuration(220).withEndAction {
+                if (!expanded && ::auraOrb.isInitialized) auraOrb.visibility = View.GONE
+            }.start()
+        }
         if (::statusText.isInitialized) statusText.visibility = View.VISIBLE
         if (::waveform.isInitialized) waveform.layoutParams.width = dp(20)
         cancelAutoCollapse()
@@ -648,7 +921,9 @@ class FloatingChatHeadService : Service() {
         voiceSessionActive = false
         expanded = false
         detailText.visibility = View.GONE
+        if (::detailScroll.isInitialized) detailScroll.visibility = View.GONE
         controlsRow.visibility = View.GONE
+        if (::secondaryStrip.isInitialized) secondaryStrip.visibility = View.GONE
         approvalRow.visibility = View.GONE
         confirmArmed = false
         val geo = geometry ?: return
@@ -669,15 +944,25 @@ class FloatingChatHeadService : Service() {
         lastIslandActivityMs = SystemClock.uptimeMillis()
         uiState = state
         if (!::waveform.isInitialized) return
-        waveform.setMode(
-            when (state) {
-                DynamicIslandState.LISTENING, DynamicIslandState.WAKE_DETECTED -> WaveformView.Mode.LISTENING
-                DynamicIslandState.SPEAKING -> WaveformView.Mode.SPEAKING
-                DynamicIslandState.THINKING, DynamicIslandState.EXECUTING -> WaveformView.Mode.THINKING
-                DynamicIslandState.ERROR -> WaveformView.Mode.ERROR
-                else -> WaveformView.Mode.IDLE
-            }
-        )
+        val mode = when (state) {
+            DynamicIslandState.LISTENING, DynamicIslandState.WAKE_DETECTED -> WaveformView.Mode.LISTENING
+            DynamicIslandState.SPEAKING -> WaveformView.Mode.SPEAKING
+            DynamicIslandState.THINKING, DynamicIslandState.EXECUTING -> WaveformView.Mode.THINKING
+            DynamicIslandState.ERROR -> WaveformView.Mode.ERROR
+            else -> WaveformView.Mode.IDLE
+        }
+        waveform.setMode(mode)
+        if (::auraOrb.isInitialized) {
+            auraOrb.setAuraMode(
+                when (mode) {
+                    WaveformView.Mode.LISTENING -> AuraOrbView.AuraMode.LISTENING
+                    WaveformView.Mode.SPEAKING -> AuraOrbView.AuraMode.SPEAKING
+                    WaveformView.Mode.THINKING -> AuraOrbView.AuraMode.THINKING
+                    WaveformView.Mode.ERROR -> AuraOrbView.AuraMode.ERROR
+                    else -> AuraOrbView.AuraMode.IDLE
+                }
+            )
+        }
         if (!expanded) refreshCompactStatus()
     }
 
@@ -692,6 +977,7 @@ class FloatingChatHeadService : Service() {
             wakeSessionActive -> "Hey Marcus"
             else -> "Ready"
         }
+        if (expanded && statusText.text.isNullOrBlank()) statusText.text = "Ready"
     }
 
     private fun isMuted(): Boolean = themeConfig.globalMicMuted
@@ -1043,6 +1329,7 @@ class FloatingChatHeadService : Service() {
                 ) {
                     statusText.text = friendlyStatusLabel(outcome.state)
                     detailText.text = outcome.message
+                    if (expanded) fitDetailHeight()
                 }
                 updateApprovalRow(outcome)
             }
@@ -1069,14 +1356,19 @@ class FloatingChatHeadService : Service() {
                 approveButton.isEnabled = outcome.approvalReviewReady || confirmArmed
                 approveButton.alpha = if (approveButton.isEnabled) 1f else 0.5f
                 cancelButton.text = if (confirmArmed && !confirmApprove) "Confirm cancel" else "Cancel"
+                refitExpandedWindow()
             }
             CommandState.QUEUED -> {
                 approvalRow.visibility = View.VISIBLE
                 approveButton.visibility = View.GONE
                 cancelButton.visibility = View.VISIBLE
                 cancelButton.text = if (confirmArmed && !confirmApprove) "Confirm cancel" else "Cancel queued"
+                refitExpandedWindow()
             }
-            else -> approvalRow.visibility = View.GONE
+            else -> {
+                approvalRow.visibility = View.GONE
+                refitExpandedWindow()
+            }
         }
     }
 
@@ -1102,12 +1394,12 @@ class FloatingChatHeadService : Service() {
                 }
                 append("\n\nTap Confirm approve to release this command.")
             }
-            detailText.maxLines = 8
+            detailText.maxLines = 16
             updateApprovalRow(outcome)
             return
         }
         confirmArmed = false
-        detailText.maxLines = 4
+        detailText.maxLines = 6
         resolveLatest(approve = true)
     }
 
@@ -1119,12 +1411,12 @@ class FloatingChatHeadService : Service() {
             confirmApprove = false
             val prompt = ExecutionStore.entries.value.firstOrNull { it.id == latestEntryId }?.prompt.orEmpty()
             detailText.text = "Cancel this ${outcome.state.name.lowercase()} command, my lord?\n\n$prompt"
-            detailText.maxLines = 6
+            detailText.maxLines = 12
             updateApprovalRow(outcome)
             return
         }
         confirmArmed = false
-        detailText.maxLines = 4
+        detailText.maxLines = 6
         resolveLatest(approve = false)
     }
 
@@ -1337,6 +1629,7 @@ class FloatingChatHeadService : Service() {
     override fun onDestroy() {
         _running.value = false
         morphAnimator?.cancel()
+        if (::auraOrb.isInitialized) auraOrb.stopAura()
         handler.removeCallbacksAndMessages(null)
         stopListeningInternal()
         MarcusVoiceEngine.stop(applicationContext)
@@ -1427,6 +1720,203 @@ class FloatingChatHeadService : Service() {
         override fun onDetachedFromWindow() {
             animator.cancel()
             super.onDetachedFromWindow()
+        }
+    }
+
+    /**
+     * Aura Orb — the "wow" layer behind the expanded capsule.
+     *
+     * Draws (inside the capsule's rounded-rect window, behind its translucent
+     * fill):
+     *   • a slow rotating green→teal sweep "aurora" hugging the capsule border,
+     *   • a breathing radial glow whose intensity follows the island state,
+     *   • a bright scanner dot + slim specular arc on the top edge,
+     *   • a one-shot expanding pulse ring when the capsule bursts open.
+     * Everything is Canvas-drawn (no bitmaps, no shaders per frame) and pauses
+     * itself when detached or collapsed — it never runs in the background.
+     */
+    private class AuraOrbView(context: Context) : View(context) {
+
+        enum class AuraMode { IDLE, LISTENING, THINKING, SPEAKING, ERROR }
+
+        /** Extra inset (dp) so the orb follows the corner-radius spring during morphs. */
+        var insetDp: Float = 0f
+
+        /** 1f right after expanding; decays to 0 and drives the burst ring. */
+        var burst: Float = 0f
+
+        private var auraMode = AuraMode.IDLE
+        private var phase = 0f
+        private var running = false
+
+        private val density = resources.displayMetrics.density
+        private val green = Color.rgb(3, 236, 93)
+        private val teal = Color.rgb(103, 232, 249)
+        private val red = Color.rgb(248, 113, 113)
+
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val rect = RectF()
+        private var glowShader: RadialGradient? = null
+        private var shaderW = 0
+        private var shaderH = 0
+        private var shaderAccent = 0
+
+        private val ticker = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 5200
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { animation ->
+                phase = animation.animatedValue as Float
+                if (burst > 0f) burst = (burst - 0.012f).coerceAtLeast(0f)
+                invalidate()
+            }
+        }
+
+        fun setAuraMode(mode: AuraMode) {
+            if (auraMode == mode) return
+            auraMode = mode
+            invalidate()
+        }
+
+        fun startAura() {
+            if (running) return
+            running = true
+            ticker.start()
+        }
+
+        fun stopAura() {
+            running = false
+            if (ticker.isStarted) ticker.cancel()
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            startAura()
+        }
+
+        override fun onDetachedFromWindow() {
+            stopAura()
+            super.onDetachedFromWindow()
+        }
+
+        private fun accentColor(): Int = if (auraMode == AuraMode.ERROR) red else green
+
+        private fun buildShaders(w: Int, h: Int) {
+            val base = accentColor()
+            if (w == shaderW && h == shaderH && shaderAccent == base) return
+            shaderW = w
+            shaderH = h
+            shaderAccent = base
+            glowShader = RadialGradient(
+                w / 2f, h * 0.42f,
+                (w * 0.72f).coerceAtLeast(1f),
+                intArrayOf(
+                    Color.argb(64, Color.red(base), Color.green(base), Color.blue(base)),
+                    Color.argb(20, Color.red(base), Color.green(base), Color.blue(base)),
+                    Color.argb(0, Color.red(base), Color.green(base), Color.blue(base))
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width
+            val h = height
+            if (w <= 0 || h <= 0) return
+            buildShaders(w, h)
+
+            val pulse = 0.5f + 0.5f * sin(phase * 2f * 6.2831855f)
+            val speed = when (auraMode) {
+                AuraMode.LISTENING -> 2.2f
+                AuraMode.THINKING -> 1.8f
+                AuraMode.SPEAKING -> 2.6f
+                AuraMode.ERROR -> 0.6f
+                AuraMode.IDLE -> 1f
+            }
+            // Seam-free rotation: derived from the clock, not the looping phase.
+            val seconds = SystemClock.uptimeMillis() / 1000f
+            val rotationDeg = ((seconds * speed * 80f) % 360f)
+            val energy = when (auraMode) {
+                AuraMode.LISTENING -> 0.75f + 0.25f * pulse
+                AuraMode.THINKING -> 0.65f + 0.2f * pulse
+                AuraMode.SPEAKING -> 0.8f + 0.2f * pulse
+                AuraMode.ERROR -> 0.7f
+                AuraMode.IDLE -> 0.45f + 0.15f * pulse
+            }
+
+            val inset = ((4f + insetDp) * density).coerceAtLeast(0f)
+            val radius = ((26f - insetDp) * density).coerceAtLeast(density)
+            rect.set(inset, inset, w - inset, h - inset)
+
+            // 1) Breathing radial glow filling the capsule.
+            glowShader?.let { shader ->
+                fillPaint.shader = shader
+                fillPaint.alpha = (255 * energy * 0.55f).roundToInt().coerceIn(0, 255)
+                canvas.drawRoundRect(rect, radius, radius, fillPaint)
+                fillPaint.shader = null
+            }
+
+            // 2) Rotating aurora comet hugging the border, drawn as short arc
+            //    segments whose alpha follows the distance from the sweep head
+            //    (pure Canvas — works on API 24+, no shader matrix needed).
+            strokePaint.shader = null
+            val strokeInset = 3f * density
+            rect.set(strokeInset, strokeInset, w - strokeInset, h - strokeInset)
+            val outerRadius = radius.coerceAtMost((h - strokeInset * 2) / 2f)
+            val segmentCount = 30
+            val sweepStep = 360f / segmentCount
+            for (segment in 0 until segmentCount) {
+                val angle = segment * sweepStep
+                val delta = ((angle - rotationDeg) % 360f + 360f) % 360f
+                val distance = if (delta <= 180f) delta else 360f - delta
+                val closeness = 1f - (distance / 180f)
+                val comet = closeness * closeness * closeness
+                if (comet < 0.02f) continue
+                val mix = comet.coerceIn(0f, 1f)
+                val r = (Color.red(green) + (Color.red(teal) - Color.red(green)) * (1f - mix) * 0.6f).roundToInt()
+                val g = (Color.green(green) + (Color.green(teal) - Color.green(green)) * (1f - mix) * 0.6f).roundToInt()
+                val b = (Color.blue(green) + (Color.blue(teal) - Color.blue(green)) * (1f - mix) * 0.6f).roundToInt()
+                val accent = if (auraMode == AuraMode.ERROR) red else Color.rgb(r, g, b)
+                for (layer in 0 until 2) {
+                    strokePaint.strokeWidth = (1.6f + layer * 1.8f) * density
+                    strokePaint.alpha = (235f * comet * energy * (if (layer == 0) 1f else 0.45f))
+                        .roundToInt().coerceIn(0, 255)
+                    strokePaint.color = accent
+                    canvas.drawArc(rect, angle - sweepStep * 0.5f, sweepStep * 1.9f, false, strokePaint)
+                }
+            }
+            strokePaint.alpha = 255
+
+            // 3) Slim specular arc on the top edge (glass highlight) + scanner dot.
+            strokePaint.shader = null
+            strokePaint.strokeWidth = 1.6f * density
+            strokePaint.color = Color.argb((70 * energy).roundToInt().coerceIn(0, 255), 255, 255, 255)
+            canvas.drawArc(rect, 200f, 140f, false, strokePaint)
+
+            val angleRad = Math.toRadians((rotationDeg * 1.0) % 360.0 - 90.0)
+            val cx = rect.centerX() + (rect.width() / 2f) * kotlin.math.cos(angleRad).toFloat()
+            val cy = rect.centerY() + (rect.height() / 2f) * kotlin.math.sin(angleRad).toFloat()
+            fillPaint.color = accentColor()
+            fillPaint.alpha = (255 * energy).roundToInt().coerceIn(0, 255)
+            canvas.drawCircle(cx, cy, 2.2f * density, fillPaint)
+            fillPaint.alpha = 255
+
+            // 4) Burst ring right after open (one-shot).
+            if (burst > 0.01f) {
+                val grow = (1f - burst) * 9f * density
+                val burstInset = (2f * density) - grow
+                rect.set(burstInset, burstInset, w - burstInset, h - burstInset)
+                strokePaint.strokeWidth = (2.4f * burst + 0.6f) * density
+                strokePaint.color = Color.argb((150 * burst).roundToInt().coerceIn(0, 255), 3, 236, 93)
+                canvas.drawRoundRect(rect, radius + grow, radius + grow, strokePaint)
+                strokePaint.color = Color.argb(255, 255, 255, 255)
+            }
         }
     }
 

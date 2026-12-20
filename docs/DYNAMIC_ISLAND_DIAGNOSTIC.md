@@ -133,6 +133,29 @@ Android unit tests + debug APK build):
   (Talk is the only green primary; secondary buttons are quiet dark) and the
   approval row. Geometry constants: `PILL_HEIGHT_DP = 42f`,
   `PILL_MIN_WIDTH_DP = 168f`, `COMPACT_PILL_HORIZONTAL_PADDING_DP = 20f`.
+- **Expanded "Aura" experience (v3.7.4):**
+  - `AuraOrbView` sits behind the capsule (in the same overlay window, so it
+    never leaves the system-clipped overlay layer) and draws: a breathing
+    radial green glow, a rotating comet aurora tracing the capsule border
+    (speed/energy follow IDLE / LISTENING / THINKING / SPEAKING / ERROR), a
+    slim top specular arc, a scanner dot, and a one-shot burst ring on open.
+    Pure `Canvas` + `RadialGradient` (API 24+); pauses itself when not expanded.
+  - Capsule background becomes slightly translucent on expand with a green
+    hairline so the orb glows through; corner radius springs **20dp → 26dp**
+    with the window morph and the orb tracks the spring via `insetDp`.
+  - Open choreography: spring overshoot scale on the capsule (90ms dip →
+    300ms `OvershootInterpolator(1.1f)`), artwork thumb pops to 1.12x,
+    hairline divider fades in, then detail → Talk → secondary strip → approval
+    rows reveal with a 140ms + 70ms-per-row staggered fade/rise. Window morph
+    is 320ms `OvershootInterpolator(0.72f)`.
+  - Expanded layout: `detailText` lives inside a `ScrollView` capped at 126dp
+    (long receipts scroll instead of stretching the pill); **Talk** is a single
+    full-width green gradient capsule ("Talk to Marcus") with an outer glow
+    edge; secondary actions (Wake off, Mute, Open, Stop) are a horizontally
+    scrollable strip of quiet dark chips so they never truncate; approval row
+    unchanged (Approve primary / Cancel quiet). Buttons get a 0.95x / 0.82
+    alpha press feedback. The window re-measures and softly re-morphs when
+    detail/approval content changes height (refit deferred 400ms after open).
 - Wake listening ("Hey Marcus") via SpeechRecognizer partial results inside a
   user-started, visible foreground session. This is **not** always-on hotword
   detection — SpeechRecognizer provides no such guarantee, and the pill shows
