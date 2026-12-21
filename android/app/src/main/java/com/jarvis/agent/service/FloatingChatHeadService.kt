@@ -133,6 +133,7 @@ class FloatingChatHeadService : Service() {
     private lateinit var logoIntro: LogoIntroView
     /** True while DOT → CAPSULE should play the cinematic logo intro. */
     private var introPending = false
+    private var micForeground = false
     private lateinit var expandedHeader: LinearLayout
     private lateinit var heroOrb: CoreOrbView
     private lateinit var heroTitle: TextView
@@ -341,7 +342,7 @@ class FloatingChatHeadService : Service() {
         ExecutionStore.init(applicationContext)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
+        startIslandForeground()
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return
@@ -368,6 +369,45 @@ class FloatingChatHeadService : Service() {
         } catch (e: Exception) {
             MarcusLogStore.append("Dynamic Island view failed: ${e.message}")
             stopSelf()
+        }
+    }
+
+    /**
+     * Runs the island as a microphone foreground service when the mic is granted.
+     * Android 11+ silences background mic capture (including SpeechRecognizer,
+     * which records on our behalf) unless the app holds a microphone-type FGS —
+     * without it "Hey Marcus" and tap-to-talk hear nothing while another app is open.
+     */
+    private fun startIslandForeground() {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasMicPermission()) {
+            var type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            if (Build.VERSION.SDK_INT >= 34) {
+                type = type or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            }
+            try {
+                startForeground(NOTIFICATION_ID, notification, type)
+                micForeground = true
+                return
+            } catch (e: Exception) {
+                MarcusLogStore.append("Island: microphone foreground not allowed (${e.javaClass.simpleName}); using standard mode")
+            }
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            MarcusLogStore.append("Island: foreground start failed: ${e.message}")
+        }
+    }
+
+    /** Upgrades to the microphone FGS type once the mic permission exists (e.g. granted later). */
+    private fun ensureMicForeground() {
+        if (!micForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasMicPermission()) {
+            startIslandForeground()
         }
     }
 
@@ -1148,7 +1188,9 @@ class FloatingChatHeadService : Service() {
                     // mini core; the nudge content lands right behind it.
                     introPending = false
                     logoIntro.mood = currentMood()
-                    logoIntro.play()
+                    runCatching { logoIntro.play() }.onFailure {
+                        MarcusLogStore.append("Island intro skipped: ${it.message}")
+                    }
                     val land = LogoIntroView.LANDING_MS
                     reveal(pillArt, land - 160, fromScale = 0.2f, durationMs = 520, overshoot = 2.2f)
                     reveal(capsuleLabel, land - 60, fromTranslateX = -dp(10).toFloat(), durationMs = 420)
@@ -1276,6 +1318,14 @@ class FloatingChatHeadService : Service() {
 
     private fun syncMoods() {
         if (!::heroOrb.isInitialized || !::auraRim.isInitialized) return
+        try {
+            applyMoods()
+        } catch (e: Exception) {
+            MarcusLogStore.append("Island visuals skipped: ${e.message}")
+        }
+    }
+
+    private fun applyMoods() {
         val mood = currentMood()
         dotView.mood = mood
         pillArt.mood = mood
@@ -1458,6 +1508,7 @@ class FloatingChatHeadService : Service() {
     }
 
     private fun startOneShotRecognizer() {
+        ensureMicForeground()
         if (!hasMicPermission()) {
             MarcusLogStore.append("Island: microphone permission missing")
             voiceSessionActive = false
@@ -1487,6 +1538,7 @@ class FloatingChatHeadService : Service() {
 
     private fun startWakeRecognizer() {
         if (!wakeSessionActive || isMuted()) return
+        ensureMicForeground()
         if (!hasMicPermission() || !SpeechRecognizer.isRecognitionAvailable(this)) {
             MarcusLogStore.append("Island: wake listening stopped — microphone permission or recognizer unavailable")
             wakeSessionActive = false
