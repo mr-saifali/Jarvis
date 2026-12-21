@@ -62,6 +62,16 @@ const APK_DIRECT_URL =
   "https://github.com/mr-saifali/Jarvis/releases/download/latest/jarvis-agent.apk";
 const APK_FALLBACK_URL = "https://github.com/mr-saifali/Jarvis/releases";
 
+/** Secret-free summary of JARVIS_DEVICE_TOKENS used by /api/health and Pair now preflight. */
+function devicePairingHealth() {
+  const parsed = parseDeviceTokenMap(process.env.JARVIS_DEVICE_TOKENS || "");
+  if (!parsed.devices) {
+    return {configured: false, valid: false, reason: parsed.status};
+  }
+  const deviceCount = Object.keys(parsed.devices).length;
+  return {configured: deviceCount > 0, valid: true, reason: deviceCount > 0 ? "ok" : "empty", deviceCount};
+}
+
 function sendJson(res, status, payload) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -128,19 +138,64 @@ async function readBody(req, maxBytes = 0) {
 }
 
 const deviceRoutes = new Set(["/api/devices/register", "/api/devices/heartbeat", "/api/commands/poll", "/api/commands/ack"]);
+
+// Vercel's secret editors (and phone clipboards) routinely add a UTF-8 BOM,
+// smart quotes copied from chat apps, or a stray newline. None of those change
+// the requested bytes, so normalise them before parsing instead of failing closed
+// with an opaque 401 that blames the user's Device ID.
+function normalizeDeviceTokenMapText(raw) {
+  let text = typeof raw === "string" ? raw : "";
+  text = text.replace(/^\uFEFF/, "").trim();
+  if (!text) return "{}";
+  // Smart quotes/apostrophes -> ASCII JSON quotes.
+  text = text.replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"').replace(/[\u2018\u2019]/g, "'");
+  // Allow an accidentally pasted env line: JARVIS_DEVICE_TOKENS={"id":"token"}.
+  text = text.replace(/^(?:export\s+)?JARVIS_DEVICE_TOKENS\s*=\s*/i, "").trim();
+  // Some containers show a wrapping pair of quotes around the whole value.
+  if (/^"[\s\S]*"$/.test(text) && !/^\{\s*"/.test(text)) {
+    try { const inner = JSON.parse(text); if (typeof inner === "string") text = inner.trim(); } catch {}
+  }
+  return text;
+}
+
+function parseDeviceTokenMap(raw) {
+  const text = normalizeDeviceTokenMapText(raw);
+  let devices;
+  try {
+    devices = JSON.parse(text);
+    // Some secret editors serialize the whole JSON map as a JSON string.
+    if (typeof devices === "string") devices = JSON.parse(devices.trim());
+  } catch {
+    return {devices: null, status: "invalid_json"};
+  }
+  if (!devices || typeof devices !== "object" || Array.isArray(devices)) return {devices: null, status: "not_object"};
+  return {devices, status: "ok"};
+}
+
 function deviceIdentity(req) {
   const token = req.headers["x-jarvis-token"];
   if (!token) return null;
-  let devices;
-  try {
-    devices = JSON.parse(process.env.JARVIS_DEVICE_TOKENS || "{}");
-    // Some secret editors serialize the whole JSON map as a JSON string.
-    if (typeof devices === "string") devices = JSON.parse(devices);
-  } catch { return null; }
-  if (!devices || typeof devices !== "object" || Array.isArray(devices)) return null;
+  const {devices} = parseDeviceTokenMap(process.env.JARVIS_DEVICE_TOKENS || "{}");
+  if (!devices) return null;
   const matches = Object.entries(devices)
     .filter(([, secret]) => safeEqualString(secret, token));
   return matches.length === 1 && !["sim-pixel-9", "auto"].includes(matches[0][0]) ? matches[0][0] : null;
+}
+
+// Explains *why* a registration was rejected without echoing any secret. Sent only
+// on device routes, only as a short machine code the app maps to a human hint.
+function deviceAuthFailureCode(req) {
+  const token = req.headers["x-jarvis-token"];
+  if (!token) return "TOKEN_HEADER_MISSING";
+  const parsed = parseDeviceTokenMap(process.env.JARVIS_DEVICE_TOKENS || "{}");
+  if (!parsed.devices) return parsed.status === "not_object" ? "DEVICE_TOKENS_NOT_OBJECT" : "DEVICE_TOKENS_INVALID_JSON";
+  const entries = Object.entries(parsed.devices);
+  if (entries.length === 0) return "DEVICE_TOKENS_EMPTY";
+  const matchingToken = entries.filter(([, secret]) => safeEqualString(secret, token));
+  if (matchingToken.length === 0) return "TOKEN_NOT_IN_MAP";
+  if (matchingToken.length > 1) return "TOKEN_DUPLICATED_IN_MAP";
+  if (["sim-pixel-9", "auto"].includes(matchingToken[0][0])) return "RESERVED_DEVICE_ID";
+  return "DEVICE_ID_MISMATCH";
 }
 function publicSettings({confirm_sensitive_actions, timezone, llm_config = {}, operator_profile = {}}) {
   const {enabled, provider, model, baseUrl, apiKey} = llm_config;
@@ -378,6 +433,7 @@ export function createApiHandler(
           runtime: process.env.VERCEL ? "vercel" : "node",
           supabase: hasSupabase,
           storage: store.mode,
+          devicePairing: devicePairingHealth(),
           chat: "/api/chat/session",
           timestamp: new Date().toISOString()
         });
@@ -456,11 +512,20 @@ export function createApiHandler(
       const cron = pathname === "/api/cron/tick" && !!process.env.CRON_SECRET && safeEqualString(bearerToken, process.env.CRON_SECRET);
       const identity = deviceIdentity(req);
       const denied = () => sendJson(res, 401, {ok:false, error:"Authorization required"});
+      // Device routes get a short, secret-free reason code so "Pair now" can tell the
+      // user whether the JSON map, the token, or the Device ID needs attention.
+      const deviceDenied = () => sendJson(res, 401, {
+        ok: false,
+        error: "Authorization required",
+        code: deviceAuthFailureCode(req)
+      });
       const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
       const identityCommandAction = /^\/api\/commands\/[^/]+\/(approve|cancel)$/.test(pathname);
       const identityAutomationAction = /^\/api\/agent\/automations\/[^/]+(?:\/toggle)?$/.test(pathname);
       const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction || identityAutomationAction;
-      if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityRouteAllowed)) return denied();
+      if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityRouteAllowed)) {
+        return deviceRoutes.has(pathname) ? deviceDenied() : denied();
+      }
 
       // Local spending telemetry is safe for an authenticated phone/user, but
       // only the operator token can stop or explicitly resume remote requests.
@@ -798,7 +863,7 @@ export function createApiHandler(
       if (method === "POST" && pathname === "/api/devices/register") {
         const body = await readBody(req);
         const id = String(body.deviceId || body.id || makeId("android"));
-        if (id !== identity) return denied();
+        if (id !== identity) return deviceDenied();
         const device = await store.upsertDevice({
           id,
           name: String(body.name || body.model || "Android Phone"),
