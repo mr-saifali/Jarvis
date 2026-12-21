@@ -41,7 +41,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.AttachFile
 import android.net.Uri
@@ -89,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.agent.service.CommandOutcome
 import java.util.Calendar
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /**
  * Chat-first home screen (v3 clean redesign).
@@ -171,7 +177,16 @@ fun MarcusChatScreen(
                     verticalArrangement = Arrangement.spacedBy(26.dp)
                 ) {
                     items(items = messages, key = { it.id }) { entry ->
-                        Box(modifier = Modifier.animateItem()) {
+                        Box(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                placementSpec = spring(
+                                    dampingRatio = 0.86f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                fadeOutSpec = spring(stiffness = Spring.StiffnessMedium)
+                            )
+                        ) {
                         MarcusMessageBubble(
                             entry = entry,
                             isLatest = entry.id == latest?.id,
@@ -193,7 +208,8 @@ fun MarcusChatScreen(
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = showScrollButton && messages.isNotEmpty(),
-                enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.6f),
+                enter = fadeIn(spring(stiffness = Spring.StiffnessMedium)) +
+                    scaleIn(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium), initialScale = 0.5f),
                 exit = fadeOut(tween(130)) + scaleOut(tween(130), targetScale = 0.6f),
                 modifier = Modifier.align(Alignment.BottomEnd)
             ) {
@@ -226,8 +242,8 @@ fun MarcusChatScreen(
 
         AnimatedVisibility(
             visible = notice.isNotBlank(),
-            enter = fadeIn(tween(200)) + expandVertically(tween(200)),
-            exit = fadeOut(tween(160)) + shrinkVertically(tween(160))
+            enter = fadeIn(tween(220)) + expandVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)),
+            exit = fadeOut(tween(160)) + shrinkVertically(spring(stiffness = Spring.StiffnessMedium))
         ) {
             NoticeBanner(
                 text = notice,
@@ -366,7 +382,7 @@ private fun EmptyChat(onSuggestion: (String) -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp)
         ) {
-            MarcusMonogram(size = 56)
+            Box(modifier = Modifier.staggerIn(0, fromScale = 0.6f)) { MarcusMonogram(size = 56) }
             val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
             Text(
                 when (hour) {
@@ -374,7 +390,7 @@ private fun EmptyChat(onSuggestion: (String) -> Unit) {
                     in 12..16 -> "Good afternoon"
                     else -> "Good evening"
                 },
-                modifier = Modifier.padding(top = 18.dp),
+                modifier = Modifier.padding(top = 18.dp).staggerIn(1),
                 color = palette.text,
                 fontSize = 24.sp,
                 lineHeight = 30.sp,
@@ -383,7 +399,7 @@ private fun EmptyChat(onSuggestion: (String) -> Unit) {
             )
             Text(
                 "Ask anything. I can answer, control this phone, or run tasks.",
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = 8.dp).staggerIn(2),
                 color = palette.secondaryText,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
@@ -394,13 +410,29 @@ private fun EmptyChat(onSuggestion: (String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                suggestions.forEach { suggestion ->
+                val haptics = LocalHapticFeedback.current
+                suggestions.forEachIndexed { index, suggestion ->
+                    val chipInteraction = remember { MutableInteractionSource() }
+                    val chipPressed by chipInteraction.collectIsPressedAsState()
+                    val chipScale by animateFloatAsState(
+                        targetValue = if (chipPressed) 0.94f else 1f,
+                        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+                        label = "chip-press"
+                    )
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = palette.surfaceVariant,
                         modifier = Modifier
+                            .staggerIn(3 + index)
+                            .graphicsLayer { scaleX = chipScale; scaleY = chipScale }
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable { onSuggestion(suggestion) }
+                            .clickable(
+                                interactionSource = chipInteraction,
+                                indication = androidx.compose.foundation.LocalIndication.current
+                            ) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSuggestion(suggestion)
+                            }
                     ) {
                         Text(
                             suggestion,
@@ -459,10 +491,12 @@ private fun ChatComposer(
     val palette = MarcusColors.current
     val context = LocalContext.current
     val ioScope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     var attachedBase64 by remember { mutableStateOf<String?>(null) }
     var attachedThumb by remember { mutableStateOf<ImageBitmap?>(null) }
     val canSend = (value.isNotBlank() || attachedBase64 != null) && (attachedBase64 == null || !busy)
     fun handleSubmit() {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         val image = attachedBase64
         if (image != null) {
             if (!busy) {
@@ -528,7 +562,9 @@ private fun ChatComposer(
             color = palette.surface,
             shadowElevation = 3.dp,
             border = BorderStroke(1.dp, palette.outline),
-            modifier = Modifier.fillMaxWidth().animateContentSize(tween(220))
+            modifier = Modifier.fillMaxWidth().animateContentSize(
+                spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+            )
         ) {
             Row(
                 modifier = Modifier.padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
@@ -593,8 +629,9 @@ private fun ChatComposer(
                         else -> "send"
                     },
                     transitionSpec = {
-                        (fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.65f)) togetherWith
-                            (fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.65f))
+                        // Springy morph between mic / send / stop, like iMessage.
+                        (fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.55f, stiffness = 520f), initialScale = 0.4f)) togetherWith
+                            (fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.4f))
                     },
                     label = "composer-action",
                     modifier = Modifier.padding(bottom = 2.dp)
@@ -638,10 +675,10 @@ private fun ChatComposer(
                                         .graphicsLayer { scaleX = sendScale; scaleY = sendScale }
                                 ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        imageVector = Icons.Filled.ArrowUpward,
                                         contentDescription = "Send message",
                                         tint = if (canSend) palette.onAccent else palette.mutedText,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(21.dp)
                                     )
                                 }
                             }
@@ -662,5 +699,30 @@ private fun ChatComposer(
                 )
             }
         }
+    }
+}
+
+/**
+ * One-shot iOS-style entrance: each element springs up and fades in a beat
+ * after the previous one.
+ */
+@Composable
+private fun Modifier.staggerIn(index: Int, fromScale: Float = 0.92f): Modifier {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(60L + index * 65L)
+        shown = true
+    }
+    val progress by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = 320f),
+        label = "stagger-$index"
+    )
+    return this.graphicsLayer {
+        alpha = progress.coerceIn(0f, 1f)
+        translationY = (1f - progress) * 22.dp.toPx()
+        val scale = fromScale + (1f - fromScale) * progress
+        scaleX = scale
+        scaleY = scale
     }
 }

@@ -7,6 +7,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -114,10 +119,14 @@ fun MarcusMessageBubble(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
-                    this.alpha = userEntrance
-                    translationY = (1f - userEntrance) * liftPx
-                    scaleX = 0.97f + 0.03f * userEntrance
-                    scaleY = 0.97f + 0.03f * userEntrance
+                    // iMessage-style send: the bubble springs up from the composer,
+                    // growing out of its bottom-right corner.
+                    this.alpha = userEntrance.coerceIn(0f, 1f)
+                    translationY = (1f - userEntrance) * liftPx * 2.2f
+                    val scale = 0.82f + 0.18f * userEntrance
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(1f, 1f)
                 },
             horizontalAlignment = Alignment.End
         ) {
@@ -209,12 +218,14 @@ private fun rememberEntranceAlpha(
         shown = true
         onShown()
     }
-    val alpha by animateFloatAsState(
+    // iOS-feel spring: quick, slightly springy settle. May overshoot past 1 —
+    // callers clamp alpha but let scale/translation breathe.
+    val progress by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),
         label = "message-entrance"
     )
-    return alpha
+    return progress
 }
 
 @Composable
@@ -239,10 +250,12 @@ private fun AssistantBody(
         markEntranceSeen(entranceKey)
     }
     val animatedModifier = Modifier.graphicsLayer {
-        this.alpha = entrance
+        this.alpha = entrance.coerceIn(0f, 1f)
         translationY = (1f - entrance) * liftPx
-        scaleX = 0.97f + 0.03f * entrance
-        scaleY = 0.97f + 0.03f * entrance
+        val scale = 0.94f + 0.06f * entrance
+        scaleX = scale
+        scaleY = scale
+        transformOrigin = TransformOrigin(0f, 0f)
     }
     if (outcome == null) {
         PendingContent(entry, isActive, animatedModifier)
@@ -272,7 +285,12 @@ private fun PendingContent(entry: WorkbenchEntry, isActive: Boolean, modifier: M
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (isActive) {
-            TypingDots()
+            // iMessage-style typing bubble.
+            Surface(shape = RoundedCornerShape(18.dp), color = palette.surfaceVariant) {
+                Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp)) {
+                    TypingDots()
+                }
+            }
             Text(
                 entry.events.lastOrNull()?.detail ?: "Marcus is working…",
                 color = palette.secondaryText,
@@ -357,7 +375,13 @@ private fun AssistantMessageText(message: String, animateReveal: Boolean, codeBa
     val visibleText = rememberAssistantRevealText(message, animateReveal)
     val revealing = visibleText.length < message.length
     val segments = remember(visibleText) { markdownSegments(visibleText) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        // Height glides as lines appear instead of jumping line by line.
+        modifier = Modifier.animateContentSize(
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+        )
+    ) {
         segments.forEachIndexed { index, segment ->
             if (segment.isCode) {
                 CodeBlockSegment(segment.text.trimEnd('\n'), index, codeBackground, showCopy = !revealing)
@@ -938,10 +962,20 @@ private fun rememberAssistantRevealText(message: String, animate: Boolean): Stri
     var shown by remember(message) { mutableIntStateOf(0) }
     LaunchedEffect(message) {
         shown = 0
-        val step = (message.length / 55).coerceIn(4, 48)
+        // Frame-paced, word-by-word stream (like the iOS assistant apps): total
+        // time scales with length but stays between ~0.5 s and ~2.4 s.
+        val totalMs = (message.length * 9L).coerceIn(500L, 2400L).toFloat()
+        val start = withFrameMillis { it }
         while (shown < message.length) {
-            shown = (shown + step).coerceAtMost(message.length)
-            delay(12)
+            val now = withFrameMillis { it }
+            val f = ((now - start) / totalMs).coerceIn(0f, 1f)
+            // Ease-out so the stream starts brisk and lands softly.
+            val eased = 1f - (1f - f) * (1f - f)
+            var target = (message.length * eased).toInt().coerceAtMost(message.length)
+            if (f >= 1f) target = message.length
+            // Snap to the end of the current word so text never cuts mid-word.
+            while (target < message.length && !message[target].isWhitespace()) target++
+            if (target > shown) shown = target
         }
     }
     return message.take(shown)
