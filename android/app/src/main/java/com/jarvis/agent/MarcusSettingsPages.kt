@@ -1124,7 +1124,7 @@ internal fun IslandPage(
                         Text("Dynamic Island", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
                         Text(
                             when {
-                                overlayRunning -> "Active · tap the top capsule to talk"
+                                overlayRunning -> "Active · tap the top point to talk · swipe down to expand"
                                 phoneState.overlay -> "Permission granted · island is off"
                                 else -> "Needs Display over other apps permission (Connections → Device access)"
                             },
@@ -1134,6 +1134,12 @@ internal fun IslandPage(
                     }
                     MarcusSwitch(checked = overlayRunning, onCheckedChange = { onToggleOverlay() })
                 }
+                Text(
+                    "Point = resting. Tap it (or say “Hey Marcus”) to form the capsule and talk. Right icon: mic = mute, square = stop speaking. Swipe down on the island to open the agent panel. 5s of silence folds back to the point.",
+                    color = MarcusColors.current.secondaryText,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
                 Text(
                     "$strategyLabel · Offset ${offsetDp.roundToInt()}dp",
                     color = MarcusColors.current.mutedText,
@@ -1189,7 +1195,7 @@ internal fun IslandPage(
                 Text("Voice session", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 PreferenceRow(
                     "Wake listening",
-                    "Say “Hey Marcus” to start a voice session.",
+                    "Say “Hey Marcus” to open the capsule and talk.",
                     wakeOn
                 ) { checked ->
                     if (checked && !Settings.canDrawOverlays(context)) {

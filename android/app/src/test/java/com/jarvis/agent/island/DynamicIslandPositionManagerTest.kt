@@ -22,10 +22,10 @@ class DynamicIslandPositionManagerTest {
         statusTopInsetPx = 72, // 24dp at density 3
         cutoutRect = cutout,
         calibrationOffsetPx = calibrationPx,
-        compactPillHeightPx = 126, // 42dp (Spotify-style capsule)
-        compactPillMinWidthPx = 504, // 168dp
-        compactPillHorizontalPaddingPx = 60, // 20dp
-        windowVerticalPaddingPx = 30 // 10dp
+        compactPillHeightPx = 114, // 38dp compact capsule
+        compactPillMinWidthPx = 378, // 126dp iPhone-proportion minimum
+        compactPillHorizontalPaddingPx = 24, // 8dp
+        windowVerticalPaddingPx = 18 // 6dp
     )
 
     private val centerCutout = DynamicIslandPositionManager.IslandRect(
@@ -42,7 +42,7 @@ class DynamicIslandPositionManagerTest {
         )
         assertTrue(geometry.isCutoutCentered)
         assertEquals(90, geometry.anchorCenterYPx)
-        assertEquals(90 - 63, geometry.pillTopPx)
+        assertEquals(90 - 57, geometry.pillTopPx)
         assertEquals(540, geometry.pillCenterXPx)
     }
 
@@ -56,9 +56,9 @@ class DynamicIslandPositionManagerTest {
         )
         assertFalse(geometry.isCutoutCentered)
         // Centre of the status-bar row: inset 72px / 2 = 36px, in line with the clock.
-        assertEquals(36 - 63, geometry.pillTopPx)
+        assertEquals(36 - 57, geometry.pillTopPx)
         assertEquals(36, geometry.anchorCenterYPx)
-        assertEquals(504, geometry.compactWidthPx)
+        assertEquals(378, geometry.compactWidthPx)
     }
 
     @Test
@@ -78,13 +78,13 @@ class DynamicIslandPositionManagerTest {
         val shifted = DynamicIslandPositionManager.compute(
             input(cutout = centerCutout, calibrationPx = 90) // +30dp at density 3
         )
-        assertEquals(90 - 63 + 90, shifted.pillTopPx)
+        assertEquals(90 - 57 + 90, shifted.pillTopPx)
 
         val clamped = DynamicIslandPositionManager.compute(
             input(cutout = centerCutout, calibrationPx = -100_000)
         )
         // Never hides more than half the capsule above the screen.
-        assertEquals(-63, clamped.pillTopPx)
+        assertEquals(-57, clamped.pillTopPx)
     }
 
     @Test
@@ -99,7 +99,45 @@ class DynamicIslandPositionManagerTest {
 
         assertEquals(1200, geometry.pillCenterXPx)
         assertEquals(90, geometry.anchorCenterYPx)
-        assertEquals(90 - 63, geometry.pillTopPx)
+        assertEquals(90 - 57, geometry.pillTopPx)
+    }
+
+    @Test
+    fun restingDotIsAHalfHeightSquareCenteredOnTheAnchor() {
+        val geometry = DynamicIslandPositionManager.compute(input(cutout = centerCutout))
+        assertEquals(144, geometry.dotWindowPx) // 48dp at density 3
+
+        val dotY = DynamicIslandPositionManager.windowYForHeight(geometry.anchorCenterYPx, geometry.dotWindowPx)
+        assertEquals(90 - 72, dotY)
+        // Same anchor centre as the capsule: the dot sits where the capsule's middle is.
+        val capsuleY = DynamicIslandPositionManager.windowYForHeight(geometry.anchorCenterYPx, 114)
+        assertEquals(capsuleY + 57 - 72, dotY)
+    }
+
+    @Test
+    fun legacyTopOriginOffsetRaisesWindowToThePhysicalTop() {
+        val cutoutGeom = DynamicIslandPositionManager.compute(input(cutout = centerCutout))
+        val withOffset = DynamicIslandPositionManager.compute(
+            input(cutout = centerCutout).copy(topOriginOffsetPx = 72)
+        )
+        // Window Y is pulled up by the platform's status-bar offset…
+        assertEquals(cutoutGeom.windowYPx - 72, withOffset.windowYPx)
+        // …while the visible capsule anchor stays identical.
+        assertEquals(cutoutGeom.anchorCenterYPx, withOffset.anchorCenterYPx)
+        // Equivalent frame positions across the two offset conventions.
+        assertEquals(
+            DynamicIslandPositionManager.windowYForHeight(cutoutGeom.anchorCenterYPx, 114),
+            DynamicIslandPositionManager.windowYForHeight(withOffset.anchorCenterYPx, 114, 72) + 72
+        )
+    }
+
+    @Test
+    fun compactCapsuleUsesIphoneProportions() {
+        assertTrue(DynamicIslandPositionManager.PILL_HEIGHT_DP in 36f..40f)
+        assertTrue(DynamicIslandPositionManager.PILL_MIN_WIDTH_DP in 120f..132f)
+        val ratio = DynamicIslandPositionManager.PILL_MIN_WIDTH_DP / DynamicIslandPositionManager.PILL_HEIGHT_DP
+        assertTrue(ratio in 3.0f..3.5f)
+        assertTrue(DynamicIslandPositionManager.DOT_WINDOW_DP < DynamicIslandPositionManager.PILL_MIN_WIDTH_DP)
     }
 
     @Test

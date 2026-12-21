@@ -195,3 +195,46 @@ whose OEM honours ALWAYS/SHORT_EDGES cutout modes the capsule draws into the
 camera region (strategy A), otherwise it sits flush below the status-bar
 inset (strategy C). Calibration offsets within [-24, +64]dp exist precisely
 for per-device fine-tuning.
+
+## v3.7.6 redesign — "point → capsule → agent panel"
+
+The island was reworked from a permanently wide pill into a three-shape morphing
+overlay (still one `TYPE_APPLICATION_OVERLAY` window):
+
+1. **Resting DOT (default)** — a single 48dp glowing point (≈6–7dp core + soft
+   breathing aura, green; red when the last command could not be confirmed),
+   centred on the same top anchor as the old capsule. No text, no pill.
+2. **CAPSULE** — iPhone/Spotify-nudge proportion: **126×38dp** (was 168×42dp),
+   art thumb (24dp) on the left, a short word (Listen / Speak / Think / Muted /
+   Marcus), and ONE right-hand control: a **mic** that toggles the global
+   microphone mute, which becomes a **stop square** while Marcus is speaking
+   (tap = silence). Tap the point / say “Hey Marcus” to form the capsule and
+   listen; **5s with nothing said** (or a recognizer no-speech error) folds it
+   back to the point.
+3. **EXPANDED agent panel** — opened by **swiping down** on the island (or when
+   an approval/queued command needs an answer). The old “Talk to Marcus”
+   button, hint copy and chip strip are gone: the panel shows only the live
+   transcript / answer / receipts (scrollable, capped at 190dp) and the
+   Approve/Cancel row when needed, with the aura orb behind the glass. The
+   panel pins its top to the capsule's top edge and grows downward. Tapping the
+   panel folds it back to the point; 5s of inactivity after the turn ends also
+   folds it.
+
+Positioning fixes that address “pill abhi bhi neeche hai”:
+
+- `setFitInsetsTypes(0)` + `setFitInsetsIgnoringVisibility(true)` on API 30+
+  plus `FLAG_LAYOUT_IN_SCREEN` — without clearing fit insets, Android 15 starts
+  overlay frames **below the status bar**, which is why the old overlay looked
+  low no matter what `y` was requested.
+- `topOriginOffsetPx` in `DynamicIslandPositionManager` (status-bar inset on
+  API < 30) and a runtime `calibrateTopOrigin()` check that measures
+  `getLocationOnScreen` vs the requested `y` and folds any residual OEM clamp
+  into the offset (bounded by the status-bar height).
+- `DynamicIslandPositionManager.DOT_WINDOW_DP = 48f`, `PILL_HEIGHT_DP = 38f`,
+  `PILL_MIN_WIDTH_DP = 126f`, `COMPACT_PILL_HORIZONTAL_PADDING_DP = 8f`,
+  `WINDOW_VERTICAL_PADDING_DP = 6f`.
+
+Voice honesty is unchanged: `SpeechRecognizer` still has no always-on hotword
+detection; wake listening is a visible user-started foreground-service session.
+`MarcusVoiceEngine` now exposes a speaking listener (UtteranceProgressListener)
+so the capsule/panel can swap mic ⇄ stop and know exactly when speech ends.
