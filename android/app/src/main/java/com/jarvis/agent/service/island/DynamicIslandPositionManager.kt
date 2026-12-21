@@ -64,7 +64,15 @@ object DynamicIslandPositionManager {
         val compactPillHeightPx: Int,
         val compactPillMinWidthPx: Int,
         val compactPillHorizontalPaddingPx: Int,
-        val windowVerticalPaddingPx: Int
+        val windowVerticalPaddingPx: Int,
+        /**
+         * Vertical distance between the physical screen top and the window frame
+         * origin. 0 on API 30+ where the overlay clears its fit insets; on older
+         * releases the platform starts overlay frames below the status bar, so the
+         * service subtracts the status-bar inset (refined at runtime from the real
+         * on-screen location).
+         */
+        val topOriginOffsetPx: Int = 0
     )
 
     data class IslandGeometry(
@@ -80,6 +88,8 @@ object DynamicIslandPositionManager {
         val pillCenterXPx: Int,
         val compactWidthPx: Int,
         val expandedWidthPx: Int,
+        /** Square window for the resting dot (default island state). */
+        val dotWindowPx: Int,
         val isCutoutCentered: Boolean
     )
 
@@ -92,7 +102,9 @@ object DynamicIslandPositionManager {
         val statusTopInsetPx: Int,
         val cutoutRect: IslandRect?,
         val sdkInt: Int,
-        val deviceModel: String
+        val deviceModel: String,
+        /** Initial guess for the window-frame origin offset (refined at runtime). */
+        val windowTopOriginOffsetPx: Int = 0
     )
 
     fun isTopCenteredCutout(rect: IslandRect, displayWidthPx: Int, displayHeightPx: Int): Boolean {
@@ -147,7 +159,8 @@ object DynamicIslandPositionManager {
         }
         val zoneTopPx = minOf(pillTopPx, if (centered && rect != null) rect.top else pillTopPx)
         val windowHeightPx = (zoneBottomPx - zoneTopPx + input.windowVerticalPaddingPx).coerceAtLeast(pillHeightPx)
-        val windowYPx = (zoneTopPx - input.windowVerticalPaddingPx / 2).coerceAtLeast(-windowHeightPx / 2)
+        val windowYPx = (zoneTopPx - input.windowVerticalPaddingPx / 2 - input.topOriginOffsetPx)
+            .coerceAtLeast(-windowHeightPx / 2)
 
         val compactWidthPx = if (centered && rect != null) {
             (rect.width + input.compactPillHorizontalPaddingPx * 2)
@@ -172,13 +185,18 @@ object DynamicIslandPositionManager {
             pillCenterXPx = widthPx / 2,
             compactWidthPx = compactWidthPx,
             expandedWidthPx = expandedWidthPx,
+            dotWindowPx = (DOT_WINDOW_DP * density).roundToInt().coerceAtLeast(1),
             isCutoutCentered = centered
         )
     }
 
-    /** Y for an expanded/morphed window of [windowHeightPx] around the same anchor. */
-    fun windowYForHeight(anchorCenterYPx: Int, windowHeightPx: Int): Int =
-        (anchorCenterYPx - windowHeightPx / 2).coerceAtLeast(-windowHeightPx / 2)
+    /**
+     * Y for a morphed window of [windowHeightPx] around the same anchor.
+     * [topOriginOffsetPx] is the distance between the physical screen top and the
+     * window frame origin (0 when the overlay draws from the very top).
+     */
+    fun windowYForHeight(anchorCenterYPx: Int, windowHeightPx: Int, topOriginOffsetPx: Int = 0): Int =
+        (anchorCenterYPx - windowHeightPx / 2 - topOriginOffsetPx).coerceAtLeast(-windowHeightPx / 2)
 
     fun dpToPx(context: Context, valueDp: Float): Int =
         (valueDp * context.resources.displayMetrics.density).roundToInt()
@@ -216,7 +234,10 @@ object DynamicIslandPositionManager {
             compactPillHeightPx = dpToPx(appContext, PILL_HEIGHT_DP),
             compactPillMinWidthPx = dpToPx(appContext, PILL_MIN_WIDTH_DP),
             compactPillHorizontalPaddingPx = dpToPx(appContext, COMPACT_PILL_HORIZONTAL_PADDING_DP),
-            windowVerticalPaddingPx = dpToPx(appContext, 10f)
+            windowVerticalPaddingPx = dpToPx(appContext, WINDOW_VERTICAL_PADDING_DP),
+            // API 30+ clears fit insets on the overlay so the window frame starts at
+            // y = 0 (physical screen top). Older releases start it below the status bar.
+            topOriginOffsetPx = if (Build.VERSION.SDK_INT >= 30) 0 else statusTopInsetPx
         )
         return CollectedGeometry(
             geometry = compute(input),
@@ -226,7 +247,8 @@ object DynamicIslandPositionManager {
             statusTopInsetPx = statusTopInsetPx,
             cutoutRect = selected,
             sdkInt = Build.VERSION.SDK_INT,
-            deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}"
+            deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",
+            windowTopOriginOffsetPx = if (Build.VERSION.SDK_INT >= 30) 0 else statusTopInsetPx
         )
     }
 
@@ -256,10 +278,17 @@ object DynamicIslandPositionManager {
     fun collectGeometry(context: Context, config: MarcusConfig): CollectedGeometry =
         collect(context, config.dynamicIslandOffsetDp)
 
-    /** Spotify-style capsule: 42dp tall, wide enough for art + title/subtitle + equalizer. */
-    const val PILL_HEIGHT_DP = 42f
-    const val PILL_MIN_WIDTH_DP = 168f
-    const val COMPACT_PILL_HORIZONTAL_PADDING_DP = 20f
+    /** Resting state: one small glowing point (window includes its 4dp aura margin). */
+    const val DOT_WINDOW_DP = 48f
+
+    /**
+     * Active compact capsule — iPhone Dynamic Island proportion (≈126×38dp) rather
+     * than the old wide 168×42dp bar: art on the left, control icon on the right.
+     */
+    const val PILL_HEIGHT_DP = 38f
+    const val PILL_MIN_WIDTH_DP = 126f
+    const val COMPACT_PILL_HORIZONTAL_PADDING_DP = 8f
+    const val WINDOW_VERTICAL_PADDING_DP = 6f
 
     /** Permitted calibration range, enforced here and in settings. */
     const val MIN_CALIBRATION_DP = -24
