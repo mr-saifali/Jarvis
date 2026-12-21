@@ -1233,10 +1233,14 @@ internal fun IslandPage(
                     config.globalMicMuted = checked
                     if (checked) {
                         FloatingChatHeadService.emergencyStop(context)
+                        FloatingChatHeadService.showMuted(context)
                         onStopVoice()
-                        wakeOn = false
+                        // Wake preference is preserved; muting pauses it.
                         onStatus("Voice muted. Session stopped.", false)
                     } else {
+                        if (overlayRunning && wakeOn && config.islandWakeListening) {
+                            FloatingChatHeadService.setWakeListening(context, true)
+                        }
                         onStatus("Voice on.", false)
                     }
                 }

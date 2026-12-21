@@ -2,6 +2,7 @@
 // TODO: Fable kaunsa model hai? Ye placeholder hai — user ko clarify karna hoga
 // Abhi OpenAI-compatible endpoint assume kar raha hai
 import { guardedFetch } from '../spending-guard.mjs';
+import { modelHttpError } from '../provider-errors.mjs';
 
 const PROVIDER = 'fable';
 
@@ -69,7 +70,7 @@ export class FableProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Fable ${res.status}: ${errText}`);
+      throw modelHttpError({ label: 'Fable', status: res.status, bodyText: errText, headers: res.headers });
     }
 
     const data = await res.json();
@@ -109,7 +110,7 @@ export class FableProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Fable ${res.status}: ${errText}`);
+      throw modelHttpError({ label: 'Fable', status: res.status, bodyText: errText, headers: res.headers });
     }
 
     const reader = res.body.getReader();

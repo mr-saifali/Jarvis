@@ -159,6 +159,7 @@ class FloatingChatHeadService : Service() {
     private var touchDownY = 0f
     private var touchDownMs = 0L
     private var gestureConsumed = false
+    private var lastWakeHandledMs = 0L
 
     /** While speaking the panel never folds; this re-checks in case TTS callbacks fail. */
     private val speakingFallbackRunnable = Runnable {
@@ -173,6 +174,7 @@ class FloatingChatHeadService : Service() {
             if (islandMode == IslandMode.DOT) return
             val approvalVisible = ::approvalRow.isInitialized && approvalRow.visibility == View.VISIBLE
             val active = uiState == DynamicIslandState.SPEAKING ||
+                (isMuted() && islandMode == IslandMode.CAPSULE) ||
                 uiState == DynamicIslandState.THINKING ||
                 uiState == DynamicIslandState.EXECUTING ||
                 uiState == DynamicIslandState.EXPANDING ||
@@ -198,6 +200,7 @@ class FloatingChatHeadService : Service() {
         }
     }
     private val silenceFollowUpRunnable = Runnable { fireSilenceFollowUp() }
+    private var wakePromptRunnable: Runnable? = null
     private var wakeFailureCount = 0
 
     /** Exponential backoff so a recognizer that keeps failing cannot busy-loop the battery. */
@@ -225,6 +228,7 @@ class FloatingChatHeadService : Service() {
         const val ACTION_RECALIBRATE = "com.jarvis.agent.DYNAMIC_ISLAND_RECALIBRATE"
         const val ACTION_SET_WAKE = "com.jarvis.agent.DYNAMIC_ISLAND_SET_WAKE"
         const val ACTION_EMERGENCY_STOP = "com.jarvis.agent.DYNAMIC_ISLAND_EMERGENCY_STOP"
+        const val ACTION_SHOW_MUTED = "com.jarvis.agent.DYNAMIC_ISLAND_SHOW_MUTED"
         const val EXTRA_WAKE_ENABLED = "wake_enabled"
 
         /** "5 second kuch nhi bolne pr wapas point ban jayega." */
@@ -233,6 +237,10 @@ class FloatingChatHeadService : Service() {
         private val IVORY = Color.rgb(236, 236, 236)
         private const val COMPACT_RADIUS_DP = 19f
         private const val EXPANDED_RADIUS_DP = 26f
+        private const val CONTROL_ICON_DP = 32
+        private const val MUTED_HOLD_MS = 6_000L
+        private const val WAKE_PROMPT_DELAY_MS = 360L
+        private const val WAKE_DEBOUNCE_MS = 1_500L
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running
@@ -285,6 +293,16 @@ class FloatingChatHeadService : Service() {
             runCatching {
                 context.startService(
                     Intent(context, FloatingChatHeadService::class.java).setAction(ACTION_EMERGENCY_STOP)
+                )
+            }
+        }
+
+        /** Reflect a settings-page mute on the island (hold the muted capsule). */
+        fun showMuted(context: Context) {
+            if (!_running.value) return
+            runCatching {
+                context.startService(
+                    Intent(context, FloatingChatHeadService::class.java).setAction(ACTION_SHOW_MUTED)
                 )
             }
         }
@@ -351,6 +369,15 @@ class FloatingChatHeadService : Service() {
                 }
             }
             ACTION_EMERGENCY_STOP -> emergencyStopVoiceSession()
+            ACTION_SHOW_MUTED -> {
+                if (isMuted()) {
+                    if (islandMode == IslandMode.DOT) setCapsule()
+                    setUiState(DynamicIslandState.WAITING)
+                    updateCapsuleChrome()
+                    handler.removeCallbacks(muteHoldRunnable)
+                    handler.postDelayed(muteHoldRunnable, MUTED_HOLD_MS)
+                }
+            }
         }
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
@@ -435,7 +462,7 @@ class FloatingChatHeadService : Service() {
             ellipsize = TextUtils.TruncateAt.END
         }
         controlIcon = ControlIconView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+            layoutParams = LinearLayout.LayoutParams(dp(CONTROL_ICON_DP), dp(CONTROL_ICON_DP))
             contentDescription = "Mute microphone"
             isClickable = true
             isFocusable = true
@@ -596,6 +623,12 @@ class FloatingChatHeadService : Service() {
      * click listener, so its taps never reach this handler.
      */
     private fun handleIslandTouch(view: View, event: MotionEvent): Boolean {
+        // The right-hand control is a real clickable child. Returning false on
+        // DOWN lets Android deliver the tap to it instead of treating the press
+        // as an island tap (previous bug: mute tap also ran onIslandTapped).
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && isControlIconHit(event.rawX, event.rawY)) {
+            return false
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 touchDownX = event.rawX
@@ -633,6 +666,20 @@ class FloatingChatHeadService : Service() {
         return true
     }
 
+    /** True when the press landed on the mic/stop control inside the capsule. */
+    private fun isControlIconHit(rawX: Float, rawY: Float): Boolean {
+        if (!::controlIcon.isInitialized || islandMode != IslandMode.CAPSULE) return false
+        if (controlIcon.visibility != View.VISIBLE) return false
+        val location = IntArray(2)
+        controlIcon.getLocationOnScreen(location)
+        val slop = dp(8)
+        val left = location[0] - slop
+        val top = location[1] - slop
+        val right = location[0] + controlIcon.width + slop
+        val bottom = location[1] + controlIcon.height + slop
+        return rawX >= left && rawX <= right && rawY >= top && rawY <= bottom
+    }
+
     private fun onIslandTapped() {
         lastIslandActivityMs = SystemClock.uptimeMillis()
         when (islandMode) {
@@ -643,7 +690,7 @@ class FloatingChatHeadService : Service() {
                     isMuted() -> {
                         setUiState(DynamicIslandState.WAITING)
                         updateCapsuleChrome()
-                        scheduleIdleCheck()
+                        goDot()
                     }
                     else -> beginVoiceSession()
                 }
@@ -670,11 +717,21 @@ class FloatingChatHeadService : Service() {
 
     /** Stop button: silence Marcus now and end the listening turn. */
     private fun stopSpeaking() {
+        wakePromptRunnable?.let { handler.removeCallbacks(it) }
+        wakePromptRunnable = null
         voiceSessionActive = false
         sessionUnresolved = false
         cancelSilenceFollowUp()
+        handler.removeCallbacks(speakingFallbackRunnable)
         MarcusVoiceEngine.stop(applicationContext)
+        // Engine stop() may be a no-op when already quiet; never leave the
+        // island stuck in SPEAKING with a stop square after the user silenced it.
+        if (uiState == DynamicIslandState.SPEAKING) {
+            uiState = if (islandMode == IslandMode.EXPANDED) DynamicIslandState.RESULT else DynamicIslandState.WAITING
+        }
         onSpeakingChanged(false)
+        updateCapsuleChrome()
+        MarcusLogStore.append("Island: speech stopped by user")
     }
 
     // ------------------------------------------------------------- expanded refit
@@ -941,7 +998,7 @@ class FloatingChatHeadService : Service() {
             IslandMode.CAPSULE -> {
                 dotView.visibility = View.GONE
                 capsule.visibility = View.VISIBLE
-                capsule.setPadding(dp(9), dp(6), dp(6), dp(6))
+                capsule.setPadding(dp(9), dp(3), dp(4), dp(3))
                 capsule.background = capsuleBackground(if (animated) liveRadiusDp else COMPACT_RADIUS_DP)
                 compactRow.visibility = View.VISIBLE
                 detailScroll.visibility = View.GONE
@@ -1036,6 +1093,8 @@ class FloatingChatHeadService : Service() {
     /** Everything folds back into the resting dot. */
     private fun goDot() {
         cancelSilenceDot()
+        wakePromptRunnable?.let { handler.removeCallbacks(it) }
+        wakePromptRunnable = null
         cancelIdleCheck()
         handler.removeCallbacks(speakingFallbackRunnable)
         cancelSilenceFollowUp()
@@ -1099,7 +1158,7 @@ class FloatingChatHeadService : Service() {
     /** Syncs the compact-right control (mic / stop square) and the short label. */
     private fun updateCapsuleChrome() {
         if (!::controlIcon.isInitialized || !::capsuleLabel.isInitialized) return
-        val speaking = MarcusVoiceEngine.isSpeaking() || uiState == DynamicIslandState.SPEAKING
+        val speaking = MarcusVoiceEngine.isSpeaking()
         controlIcon.icon = when {
             speaking -> ControlIconView.Icon.STOP
             isMuted() -> ControlIconView.Icon.MIC_MUTED
@@ -1315,6 +1374,14 @@ class FloatingChatHeadService : Service() {
     }
 
     private fun handleWakeTranscript(transcript: String) {
+        // The wake recognizer restarts right after a hit; ignore a duplicate
+        // detection of the same utterance so the capsule/TTS doesn't double-fire.
+        val now = SystemClock.uptimeMillis()
+        if (now - lastWakeHandledMs < WAKE_DEBOUNCE_MS) {
+            MarcusLogStore.append("Island: duplicate wake ignored")
+            return
+        }
+        lastWakeHandledMs = now
         cancelSilenceDot()
         cancelSilenceFollowUp()
         val after = IntentRouter.afterWakePhrase(transcript)
@@ -1329,7 +1396,16 @@ class FloatingChatHeadService : Service() {
             }
             voiceSessionActive = true
             sessionUnresolved = true
-            MarcusVoiceEngine.speak(applicationContext, line, OperatorProfileStore(applicationContext).profile.language)
+            // Speak only after the 320ms dot→capsule morph lands, so the
+            // acknowledgement never plays before the island has formed.
+            wakePromptRunnable?.let { handler.removeCallbacks(it) }
+            val prompt = Runnable {
+                if (uiState == DynamicIslandState.WAKE_DETECTED) {
+                    MarcusVoiceEngine.speak(applicationContext, line, OperatorProfileStore(applicationContext).profile.language)
+                }
+            }
+            wakePromptRunnable = prompt
+            handler.postDelayed(prompt, WAKE_PROMPT_DELAY_MS)
         } else {
             voiceSessionActive = true
             followUpSpokenThisSession = false
@@ -1367,15 +1443,19 @@ class FloatingChatHeadService : Service() {
             handler.postDelayed(speakingFallbackRunnable, 25_000)
             return
         }
+        if (uiState == DynamicIslandState.SPEAKING) {
+            uiState = when {
+                islandMode == IslandMode.EXPANDED -> DynamicIslandState.RESULT
+                islandMode == IslandMode.DOT -> DynamicIslandState.IDLE
+                else -> DynamicIslandState.WAITING
+            }
+        }
         if (islandMode == IslandMode.DOT) {
             updateCapsuleChrome()
             if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
                 handler.postDelayed(wakeRestartRunnable, 250)
             }
             return
-        }
-        if (uiState == DynamicIslandState.SPEAKING) {
-            uiState = if (islandMode == IslandMode.EXPANDED) DynamicIslandState.RESULT else DynamicIslandState.WAITING
         }
         updateCapsuleChrome()
         lastIslandActivityMs = SystemClock.uptimeMillis()
@@ -1679,24 +1759,35 @@ class FloatingChatHeadService : Service() {
     private fun toggleGlobalMute() {
         val nowMuted = !themeConfig.globalMicMuted
         themeConfig.globalMicMuted = nowMuted
+        handler.removeCallbacks(muteHoldRunnable)
         if (nowMuted) {
-            emergencyStopVoiceSession(keepWakePreference = false)
+            // Keep the wake preference as-is: muting pauses listening, it must
+            // not silently turn the user's wake setting off.
+            emergencyStopVoiceSession(keepWakePreference = true)
             themeConfig.globalMicMuted = true
             if (islandMode == IslandMode.DOT) setCapsule()
             setUiState(DynamicIslandState.WAITING)
             updateCapsuleChrome()
             MarcusLogStore.append("Island: microphone muted")
-            // Keep the muted capsule briefly so the mic stays one tap away, then dot.
-            handler.postDelayed({ if (islandMode == IslandMode.CAPSULE && isMuted()) goDot() }, 1_800)
+            // Hold the muted capsule (with its "Muted" label) so the unmute
+            // mic stays visible and reachable until the user taps or leaves.
+            handler.postDelayed(muteHoldRunnable, MUTED_HOLD_MS)
         } else {
             setUiState(DynamicIslandState.WAITING)
             updateCapsuleChrome()
             MarcusLogStore.append("Island: microphone unmuted")
-            if (themeConfig.islandWakeListening) {
+            if (themeConfig.islandWakeListening && themeConfig.islandEnabled) {
                 wakeSessionActive = true
                 if (islandMode == IslandMode.DOT) startWakeRecognizer()
+            } else if (islandMode == IslandMode.CAPSULE) {
+                scheduleIdleCheck()
             }
         }
+    }
+
+    /** Muted capsule folds back to the dot after a calm 6s if untouched. */
+    private val muteHoldRunnable = Runnable {
+        if (islandMode == IslandMode.CAPSULE && isMuted()) goDot()
     }
 
     /** Emergency stop: recognition, TTS, proactive timer and wake session halt now. */
@@ -1706,10 +1797,14 @@ class FloatingChatHeadService : Service() {
         cancelIdleCheck()
         handler.removeCallbacks(wakeRestartRunnable)
         stopListeningInternal()
+        handler.removeCallbacks(speakingFallbackRunnable)
         MarcusVoiceEngine.stop(applicationContext)
         voiceSessionActive = false
         sessionUnresolved = false
         followUpSpokenThisSession = false
+        if (uiState == DynamicIslandState.SPEAKING || uiState == DynamicIslandState.LISTENING) {
+            uiState = DynamicIslandState.WAITING
+        }
         if (!keepWakePreference) {
             wakeSessionActive = false
             themeConfig.islandWakeListening = false
@@ -1734,6 +1829,8 @@ class FloatingChatHeadService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(CHANNEL_ID, "Marcus Dynamic Island", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "User-initiated floating Marcus controls"
+                setSound(null, null)
+                enableVibration(false)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
@@ -1766,6 +1863,7 @@ class FloatingChatHeadService : Service() {
             )
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)

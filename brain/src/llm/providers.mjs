@@ -4,6 +4,7 @@
  *   { content: string, toolCalls: [{name, arguments}], usage: {input, output, cacheRead} }
  */
 import { ModelUnavailable } from "./models.mjs";
+import { modelHttpError } from "./provider-errors.mjs";
 import { assertExplicitRoute, getSpendingGuard } from "./spending-guard.mjs";
 import {
   geminiContents,
@@ -24,9 +25,12 @@ const json = async (res) => {
   }
 };
 
-const errMessage = async (res) => {
-  const data = await json(res).catch(() => ({}));
-  return data?.error?.message || data?.message || data?.raw || `HTTP ${res.status}`;
+const errBody = async (res) => {
+  try {
+    return typeof res.text === "function" ? await res.text() : "";
+  } catch {
+    return "";
+  }
 };
 
 function normaliseToolCalls(raw) {
@@ -66,7 +70,7 @@ async function openAICompatible({ baseUrl, apiKey, model, messages, tools, respo
       ...(typeof temperature === "number" ? { temperature } : {})
     })
   });
-  if (!res.ok) throw new ModelUnavailable(`OpenAI-compatible ${res.status}: ${await errMessage(res)}`);
+  if (!res.ok) throw modelHttpError({ label: "OpenAI-compatible", status: res.status, bodyText: await errBody(res), headers: res.headers });
   const data = await json(res);
   const msg = data.choices?.[0]?.message || {};
   return {
@@ -113,7 +117,7 @@ async function anthropicMessages({ baseUrl, apiKey, model, messages, tools, resp
       ...(typeof temperature === "number" ? { temperature } : {})
     })
   });
-  if (!res.ok) throw new ModelUnavailable(`Anthropic ${res.status}: ${await errMessage(res)}`);
+  if (!res.ok) throw modelHttpError({ label: "Anthropic", status: res.status, bodyText: await errBody(res), headers: res.headers });
   const data = await json(res);
   const blocks = data.content || [];
   const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("");
@@ -139,7 +143,10 @@ async function fetchGoogle(url, options) {
     return await fetch(url, options);
   } catch (error) {
     const reason = String(error?.message || error).slice(0, 300);
-    throw new ModelUnavailable(`Google request failed: ${reason}`);
+    const timedOut = /timeout|aborted|abort/i.test(reason);
+    throw new ModelUnavailable(`Google request failed: ${reason}`, {
+      code: timedOut ? "PROVIDER_TIMEOUT" : "PROVIDER_UNREACHABLE"
+    });
   }
 }
 
@@ -180,7 +187,7 @@ async function googleGenerate({
       })
     }
   );
-  if (!res.ok) throw new ModelUnavailable(`Google ${res.status}: ${await errMessage(res)}`);
+  if (!res.ok) throw modelHttpError({ label: "Google", status: res.status, bodyText: await errBody(res), headers: res.headers });
   const data = await json(res);
   return {
     ...parseGeminiResponse(data, { model }),

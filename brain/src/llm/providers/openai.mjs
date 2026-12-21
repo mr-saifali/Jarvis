@@ -1,6 +1,7 @@
 // MARCUS — OpenAI Provider (GPT-6 Astra / GPT-4o / o1 / etc.)
 // Fast tasks, vision, screen understanding, TTS, embeddings
 import { guardedFetch } from '../spending-guard.mjs';
+import { modelHttpError } from '../provider-errors.mjs';
 
 const PROVIDER = 'openai';
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1/chat/completions';
@@ -74,7 +75,7 @@ export class OpenAIProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`OpenAI ${res.status}: ${errText}`);
+      throw modelHttpError({ label: 'OpenAI', status: res.status, bodyText: errText, headers: res.headers });
     }
 
     const data = await res.json();
@@ -128,7 +129,7 @@ export class OpenAIProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`OpenAI ${res.status}: ${errText}`);
+      throw modelHttpError({ label: 'OpenAI', status: res.status, bodyText: errText, headers: res.headers });
     }
 
     const reader = res.body.getReader();
@@ -200,7 +201,7 @@ export class OpenAIProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`OpenAI embeddings ${res.status}: ${errText}`);
+      throw modelHttpError({ label: 'OpenAI embeddings', status: res.status, bodyText: errText, headers: res.headers });
     }
 
     const data = await res.json();

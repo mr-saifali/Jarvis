@@ -17,6 +17,7 @@ import { toolForModel, validateToolCall, isSensitiveTool } from "./tools.mjs";
 import { getSafetyGuard, SAFETY_LEVELS } from "./safety-guard.mjs";
 import { INSPECT_TOOLS, runInspectTool } from "./inspect.mjs";
 import { BROWSER_TOOLS, runBrowserTool } from "./browser-control.mjs";
+import { isRateLimited } from "../llm/provider-errors.mjs";
 
 const MAX_ITERATIONS = 8;
 const MAX_TOOL_RESULTS = 5000; // chars per tool result
@@ -132,8 +133,33 @@ export async function executeWithToolCalling(store, {
         maxTokens: 1000
       });
     } catch (err) {
+      // Never let a provider failure look like a completed tool run. Rate
+      // limits/outages surface as an explicit error code, with the raw
+      // provider message kept only in steps for diagnostics.
+      const rateLimited = isRateLimited(err);
       steps.push({ iteration, type: "error", content: `LLM error: ${err.message}` });
-      break;
+      await safety.audit({
+        action: "agent_tool_call_llm_error",
+        prompt: goal,
+        source,
+        deviceId,
+        result: String(err?.message || err).slice(0, 500),
+        safetyLevel: SAFETY_LEVELS.SAFE,
+        safetyReason: rateLimited ? "Provider rate limited" : "Provider call failed",
+        tokensUsed: totalTokens
+      });
+      return {
+        success: false,
+        result: rateLimited
+          ? "The model is temporarily rate limited. Nothing was executed; try again shortly."
+          : "The model could not be reached. Nothing was executed.",
+        steps,
+        tokensUsed: totalTokens,
+        executionId,
+        iterations: iteration,
+        error: rateLimited ? "rate_limited" : "model_unavailable",
+        ...(rateLimited ? { retryable: true } : {})
+      };
     }
 
     totalTokens += result.usage?.total_tokens || 0;

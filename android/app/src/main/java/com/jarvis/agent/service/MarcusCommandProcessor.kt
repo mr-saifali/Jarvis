@@ -109,6 +109,32 @@ internal fun modelErrorDetail(response: JSONObject): String =
 internal fun cleanModelErrorDetail(value: String?): String =
     value.orEmpty().trim().take(500)
 
+/** True when the model failure is a temporary provider rate/quota limit. */
+internal fun modelErrorIsRateLimited(value: String?): Boolean {
+    val text = value.orEmpty().trimStart()
+    return text.startsWith("[RATE_LIMITED]") ||
+        text.startsWith("[QUOTA_EXCEEDED]") ||
+        text.startsWith("[PROVIDER_UNAVAILABLE]") ||
+        text.startsWith("[PROVIDER_TIMEOUT]") ||
+        (text.contains("_LIMIT]") && !text.startsWith("[REMOTE_LLM_DISABLED]"))
+}
+
+/** Calm, non-alarming heading for the model-fallback card. */
+internal fun modelErrorTitle(value: String?): String = when {
+    !modelErrorIsRateLimited(value) -> "Model was unavailable"
+    value.orEmpty().trimStart().startsWith("[PROVIDER_TIMEOUT]") -> "Model timed out"
+    value.orEmpty().trimStart().startsWith("[PROVIDER_UNAVAILABLE]") -> "Model is busy right now"
+    else -> "Model is briefly rate limited"
+}
+
+/** User-facing explanation; the raw provider detail stays available separately. */
+internal fun modelErrorFriendlyDetail(value: String?): String = when {
+    !modelErrorIsRateLimited(value) -> cleanModelErrorDetail(value)
+    value.orEmpty().trimStart().startsWith("[PROVIDER_TIMEOUT]") -> "The reply took too long, so nothing was assumed. Try again in a moment."
+    value.orEmpty().trimStart().startsWith("[PROVIDER_UNAVAILABLE]") -> "The model provider is busy right now. Nothing was assumed; try again shortly."
+    else -> "The model hit a temporary rate or quota limit for this request. Nothing ran in the cloud — try again in a minute."
+}
+
 enum class AutonomyMode(val label: String, val description: String, val requiresReview: Boolean) {
     AUTO("Auto", "Local-first when safe; existing cloud approvals stay unchanged.", false),
     ASK("Ask", "Nothing is submitted or changed until you review and confirm.", true),
