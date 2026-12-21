@@ -18,8 +18,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -217,7 +215,7 @@ fun MarcusApp(
                     onEditPrompt = stateHolder::editPrompt,
                     entranceSeen = { stateHolder.entranceSeen(it) },
                     markEntranceSeen = { stateHolder.markEntranceSeen(it) },
-                    modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding()
+                    modifier = Modifier.fillMaxSize().marcusSafeInsetPadding()
                 )
                 MarcusRoute.SETTINGS -> MarcusSettingsSheet(
                     config = config,

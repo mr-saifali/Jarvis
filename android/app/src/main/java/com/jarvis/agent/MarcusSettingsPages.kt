@@ -778,6 +778,8 @@ internal fun ConnectionsPage(
     onStatus: (String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var jsonCopied by remember { mutableStateOf(false) }
     var brainUrl by remember { mutableStateOf(config.brainUrl) }
     var pairingToken by remember { mutableStateOf(config.pairingToken) }
     var showToken by remember { mutableStateOf(false) }
@@ -825,6 +827,18 @@ internal fun ConnectionsPage(
                         enabled = !busy && config.pairingToken.isNotBlank()
                     )
                 }
+                MarcusButton(
+                    if (jsonCopied) "Copied ✓ paste into Vercel JARVIS_DEVICE_TOKENS" else "Copy JSON for Vercel",
+                    {
+                        runCatching {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(config.pairingJson()))
+                            jsonCopied = true
+                            onStatus("Copied this phone's JSON (device-id and token). Paste it as the whole Vercel JARVIS_DEVICE_TOKENS value, Redeploy, then tap Pair now.", false)
+                        }.getOrElse { onStatus("Copy failed: " + it.message, true) }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy && config.pairingToken.isNotBlank()
+                )
                 Text(
                     "Uses the pairing token saved on this phone. Tap Pair now to verify the link with the Brain.",
                     color = MarcusColors.current.mutedText,

@@ -108,6 +108,67 @@ class PairingIdentityTest {
     }
 
     @Test
+    fun pastedPlainTokenIsKeptExactly() {
+        val token = "0a".repeat(32)
+        val pasted = PairingIdentity.resolvePastedToken("  $token\n", "android-me")
+        assertEquals(token, pasted.token)
+        assertEquals(false, pasted.wasJson)
+    }
+
+    @Test
+    fun pastedJsonObjectForThisPhoneYieldsItsToken() {
+        val token = "ab".repeat(32)
+        val json = "{\"android-me\":\"$token\"}"
+        val pasted = PairingIdentity.resolvePastedToken(json, "android-me")
+        assertEquals(true, pasted.wasJson)
+        assertEquals(token, pasted.token)
+        assertEquals("android-me", pasted.jsonDeviceId)
+    }
+
+    @Test
+    fun pastedJsonToleratesBomSmartQuotesEnvPrefixAndWrappingString() {
+        val token = "cd".repeat(32)
+        val variants = listOf(
+            "\uFEFF{\"android-me\":\"$token\"}\n",
+            "{ \"android-me\" : \"$token\" }",
+            "JARVIS_DEVICE_TOKENS={\"android-me\":\"$token\"}",
+            "export JARVIS_DEVICE_TOKENS=\"{\\\"android-me\\\":\\\"$token\\\"}\""
+        )
+        for (variant in variants) {
+            val pasted = PairingIdentity.resolvePastedToken(variant, "android-me")
+            assertEquals("variant: $variant", token, pasted.token)
+        }
+        val smartQuotes = PairingIdentity.resolvePastedToken("{\u201Candroid-me\u201D:\u201C$token\u201D}", "android-me")
+        assertEquals(token, smartQuotes.token)
+    }
+
+    @Test
+    fun pastedJsonForAnotherPhoneDoesNotBecomeThisPhonesToken() {
+        val token = "ef".repeat(32)
+        val pasted = PairingIdentity.resolvePastedToken("{\"android-other\":\"$token\"}", "android-me")
+        assertEquals(true, pasted.wasJson)
+        assertEquals(null, pasted.token)
+        assertEquals("android-other", pasted.jsonDeviceId)
+    }
+
+    @Test
+    fun malformedPastedJsonIsRejectedInsteadOfUsedAsAToken() {
+        for (bad in listOf("{", "{\"android-me\":}", "{\"a\":\"1\",\"a\":\"2\"}", "{\"android-me\":\"tok\"")) {
+            val pasted = PairingIdentity.resolvePastedToken(bad, "android-me")
+            assertEquals("bad: $bad", null, pasted.token)
+        }
+    }
+
+    @Test
+    fun pairingFailureHintsNameTheExactFix() {
+        assertEquals(true, pairingFailureHint("DEVICE_TOKENS_INVALID_JSON", "android-me").contains("not valid JSON"))
+        assertEquals(true, pairingFailureHint("TOKEN_NOT_IN_MAP", "android-me").contains("Copy JSON"))
+        assertEquals(true, pairingFailureHint("DEVICE_ID_MISMATCH", "android-me").contains("android-me"))
+        assertEquals(true, pairingFailureHint("DEVICE_TOKENS_EMPTY", "android-me").contains("empty"))
+        assertEquals(true, pairingFailureHint("UNKNOWN", "android-me").contains("Pair now"))
+    }
+
+    @Test
     fun downloadNamesAreSafeAndBounded() {
         assertEquals(
             "marcus-android-1234-pairing.json",

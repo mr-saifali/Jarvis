@@ -418,7 +418,24 @@ class MarcusStateHolder(
     fun saveConnection(brainUrl: String, pairingToken: String) {
         if (_busy.value) return
         val url = brainUrl.trim().trimEnd('/')
-        val token = pairingToken.trim()
+        val rawToken = pairingToken.trim()
+        val pasted = com.jarvis.agent.data.PairingIdentity.resolvePastedToken(rawToken, config.deviceId)
+        val token = pasted.token.orEmpty().trim()
+        if (pasted.wasJson && token.isBlank()) {
+            val other = pasted.jsonDeviceId
+            _settingsStatus.value = SettingsStatus(
+                if (other != null && other != config.deviceId) {
+                    "That JSON belongs to a different Device ID ($other). This phone is ${config.deviceId} — tap Copy JSON here and use that object instead."
+                } else {
+                    "That JSON could not be read as {\"device-id\":\"token\"}. Copy JSON again and paste the whole object, including both braces."
+                },
+                true
+            )
+            return
+        }
+        if (pasted.wasJson && token.isNotBlank()) {
+            MarcusLogStore.append("Parsed token from pasted JSON for Device ID ${config.deviceId}")
+        }
         if (url.isBlank() && token.isBlank()) {
             config.brainUrl = MarcusConfig.DEFAULT_BRAIN_URL
             config.pairingToken = ""
@@ -445,7 +462,7 @@ class MarcusStateHolder(
                     _operatorProfile.value
                 )
                 _pairingPaused.value = config.pairingPaused
-                _settingsStatus.value = SettingsStatus("Brain accepted this Device ID/token. Pairing is active; background bridge start is requested. Heartbeat acknowledgement is separate.", false)
+                _settingsStatus.value = SettingsStatus("Paired ✓ Brain accepted this Device ID/token. Heartbeat acknowledgement is separate.", false)
                 MarcusLogStore.append("Registered with $url")
                 try {
                     MarcusForegroundService.start(appContext)

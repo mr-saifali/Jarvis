@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -319,6 +321,18 @@ fun StatusBanner(
         }
     }
 }
+
+/**
+ * One owner for system-bar + keyboard insets on a screen root.
+ *
+ * Chained inset paddings consume what the previous one already applied, so the
+ * bottom edge gets max(nav bar, keyboard) rather than their sum. Combined with
+ * android:windowSoftInputMode="adjustResize" on MainActivity (without it Android
+ * may pan the window while Compose also pads for the IME), the composer sits
+ * exactly on top of the keyboard with no empty gap.
+ */
+fun Modifier.marcusSafeInsetPadding(): Modifier =
+    systemBarsPadding().imePadding()
 
 /** Small coloured dot used next to status text (online, setup needed, …). */
 @Composable
