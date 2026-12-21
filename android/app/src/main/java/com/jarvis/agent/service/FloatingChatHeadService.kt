@@ -17,6 +17,10 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
+import android.graphics.LinearGradient
+import android.graphics.Path
+import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -59,7 +63,11 @@ import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfileStore
 import com.jarvis.agent.persona.MarcusPersonaEngine
+import com.jarvis.agent.service.island.CoreOrbView
 import com.jarvis.agent.service.island.DynamicIslandPositionManager
+import com.jarvis.agent.service.island.IslandMood
+import com.jarvis.agent.service.island.IslandPalette
+import com.jarvis.agent.service.island.IslandWaveView
 import com.jarvis.agent.service.island.IntentRouter
 import com.jarvis.agent.service.island.JarvisOrchestrator
 import com.jarvis.agent.service.island.ProactiveVoicePolicy
@@ -75,6 +83,7 @@ import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.cos
 
 /** Unified Dynamic Island presentation/session states. */
 enum class DynamicIslandState {
@@ -83,7 +92,13 @@ enum class DynamicIslandState {
 }
 
 /**
- * Project Marcus — top-anchored Dynamic Island overlay (v3.7.6 redesign).
+ * Project Marcus — top-anchored Dynamic Island overlay (v3.8 cinematic redesign).
+ *
+ * v3.8 is a visual-only pass: every shape is now a lit 3D object — a glass
+ * Marcus core (bloom, plasma, Fresnel rim, lens streak), a bevelled OLED nudge
+ * with a rotating light-sweep rim and voice-reactive waveform, and an expanded
+ * panel with a drifting nebula, orbit-ringed hero core and cascading entrance.
+ * Gestures, voice, approvals and geometry are unchanged.
  *
  * Three shapes, one morphing window:
  *
@@ -111,15 +126,22 @@ class FloatingChatHeadService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var rootView: FrameLayout
     private lateinit var capsule: LinearLayout
-    private lateinit var dotView: DotView
+    private lateinit var dotView: CoreOrbView
     private lateinit var auraOrb: AuraOrbView
+    private lateinit var auraRim: AuraOrbView
+    private lateinit var expandedHeader: LinearLayout
+    private lateinit var heroOrb: CoreOrbView
+    private lateinit var heroTitle: TextView
+    private lateinit var heroState: TextView
+    private lateinit var heroWave: IslandWaveView
+    private lateinit var compactWave: IslandWaveView
     private lateinit var compactRow: LinearLayout
     private lateinit var detailScroll: ScrollView
     private lateinit var detailText: TextView
     private lateinit var approvalRow: LinearLayout
     private lateinit var capsuleLabel: TextView
     private lateinit var controlIcon: ControlIconView
-    private lateinit var pillArt: ImageView
+    private lateinit var pillArt: CoreOrbView
     private lateinit var approveButton: TextView
     private lateinit var cancelButton: TextView
     private lateinit var windowParams: WindowManager.LayoutParams
@@ -234,9 +256,9 @@ class FloatingChatHeadService : Service() {
         /** "5 second kuch nhi bolne pr wapas point ban jayega." */
         const val SILENCE_TO_DOT_MS = 5_000L
 
-        private val IVORY = Color.rgb(236, 236, 236)
+        private val IVORY = IslandPalette.IVORY
         private const val COMPACT_RADIUS_DP = 19f
-        private const val EXPANDED_RADIUS_DP = 26f
+        private const val EXPANDED_RADIUS_DP = 32f
         private const val CONTROL_ICON_DP = 32
         private const val MUTED_HOLD_MS = 6_000L
         private const val WAKE_PROMPT_DELAY_MS = 360L
@@ -404,12 +426,13 @@ class FloatingChatHeadService : Service() {
 
         rootView = FrameLayout(this).apply {
             setPadding(0, 0, 0, 0)
+            clipChildren = true
             contentDescription = "Marcus Dynamic Island. Tap to talk, swipe down to expand."
             setOnTouchListener(::handleIslandTouch)
         }
 
-        // Aura glow behind the expanded panel.
-        auraOrb = AuraOrbView(this).apply {
+        // Back layer: drifting nebula + key light behind the translucent glass.
+        auraOrb = AuraOrbView(this, front = false).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             )
@@ -417,8 +440,8 @@ class FloatingChatHeadService : Service() {
         }
         rootView.addView(auraOrb)
 
-        // Resting state: a single glowing point.
-        dotView = DotView(this).apply {
+        // Resting state: a single 3D glass point with bloom + lens streak.
+        dotView = CoreOrbView(this, CoreOrbView.Style.DOT).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             )
@@ -429,7 +452,6 @@ class FloatingChatHeadService : Service() {
         capsule = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = capsuleBackground()
-            elevation = dp(6).toFloat()
             setPadding(dp(9), dp(6), dp(6), dp(6))
             visibility = View.GONE
         }
@@ -439,27 +461,29 @@ class FloatingChatHeadService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)
         }
-        // Rounded-square artwork thumbnail (Spotify-nudge slot).
-        pillArt = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(7) }
-            setImageResource(R.drawable.marcus_logo)
+        // Mini Marcus core on the left of the nudge.
+        pillArt = CoreOrbView(this, CoreOrbView.Style.MINI).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(6) }
             contentDescription = "Marcus"
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(7).toFloat()
-                setColor(Color.rgb(9, 9, 11))
-            }
-            clipToOutline = true
         }
         capsuleLabel = TextView(this).apply {
             text = "Marcus"
             textSize = 12f
             typeface = Typeface.create(font(R.font.geist), Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(IVORY)
+            letterSpacing = 0.01f
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+        }
+        compactWave = IslandWaveView(this, bars = 5).apply {
+            visibility = View.GONE
+        }
+        val labelSlot = FrameLayout(this).apply {
+            addView(capsuleLabel, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL
+            ))
+            addView(compactWave, FrameLayout.LayoutParams(dp(26), dp(16), Gravity.CENTER_VERTICAL or Gravity.START))
         }
         controlIcon = ControlIconView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(CONTROL_ICON_DP), dp(CONTROL_ICON_DP))
@@ -470,23 +494,70 @@ class FloatingChatHeadService : Service() {
         }
         compactRow.addView(pillArt)
         compactRow.addView(
-            capsuleLabel,
+            labelSlot,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) }
         )
         compactRow.addView(controlIcon)
         capsule.addView(compactRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        // Expanded hero: 3D core with orbit rings, serif wordmark, live state, waveform.
+        expandedHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            visibility = View.GONE
+        }
+        heroOrb = CoreOrbView(this, CoreOrbView.Style.HERO).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        heroTitle = TextView(this).apply {
+            text = "Marcus"
+            textSize = 26f
+            typeface = font(R.font.instrument_serif)
+            setTextColor(IVORY)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            letterSpacing = -0.01f
+            setShadowLayer(dp(10).toFloat(), 0f, 0f, Color.argb(120, 3, 236, 93))
+        }
+        heroState = TextView(this).apply {
+            text = "READY"
+            textSize = 9.5f
+            typeface = font(R.font.ibm_plex_mono_medium)
+            letterSpacing = 0.32f
+            setTextColor(IslandPalette.EMERALD)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+        }
+        heroWave = IslandWaveView(this, bars = 29).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        expandedHeader.addView(heroOrb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92)))
+        expandedHeader.addView(heroTitle, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(2) })
+        expandedHeader.addView(heroState, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
+        expandedHeader.addView(heroWave, LinearLayout.LayoutParams(dp(168), dp(24)).apply {
+            topMargin = dp(10)
+            bottomMargin = dp(4)
+        })
+        capsule.addView(expandedHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         // Expanded agent content: live transcript / answer / receipts (scrollable).
         detailScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(18))
             visibility = View.GONE
         }
         detailText = TextView(this).apply {
-            textSize = 13f
+            textSize = 14f
             typeface = font(R.font.geist)
-            setTextColor(Color.rgb(226, 226, 232))
-            setLineSpacing(0f, 1.25f)
-            setPadding(dp(2), dp(2), dp(2), dp(4))
+            setTextColor(Color.rgb(230, 230, 236))
+            setLineSpacing(0f, 1.32f)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(4), dp(12), dp(4), dp(4))
         }
         detailText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -502,7 +573,7 @@ class FloatingChatHeadService : Service() {
 
         approvalRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(14), 0, 0)
             visibility = View.GONE
         }
         approveButton = pillButton("Approve", primary = true).apply {
@@ -521,6 +592,18 @@ class FloatingChatHeadService : Service() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
         )
 
+        // Front layer: rotating light-sweep rim + burst ring, above the glass.
+        auraRim = AuraOrbView(this, front = true).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            visibility = View.GONE
+        }
+        rootView.addView(auraRim)
+
         windowParams = windowParamsFor(geo.geometry.dotWindowPx, geo.geometry.dotWindowPx, currentWindowY(geo.geometry.dotWindowPx))
         windowManager.addView(rootView, windowParams)
         observeInsets()
@@ -534,49 +617,72 @@ class FloatingChatHeadService : Service() {
     private fun addRowButtons(row: LinearLayout, buttons: List<TextView>) {
         buttons.forEachIndexed { index, button ->
             row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (index > 0) leftMargin = dp(6)
+                if (index > 0) leftMargin = dp(8)
             })
         }
     }
 
     /**
-     * Spotify-style capsule: near-solid OLED black (#09090b) with only a faint
-     * top gloss and a hairline light border — no coloured neon stroke. When the
-     * capsule expands the fill turns slightly translucent and the hairline picks
-     * up the Marcus-green aura so [AuraOrbView] glows through from behind.
+     * Cinematic glass: deep OLED gradient body, a top bevel key-light, and a
+     * bottom inner shade so the island reads as a physical 3D object. The rim is
+     * drawn live by the front [AuraOrbView] (rotating light sweep). Expanded, the
+     * body turns translucent so the drifting nebula glows through from behind.
      */
     private fun capsuleBackground(radiusDp: Float = liveRadiusDp): android.graphics.drawable.Drawable {
         val expandedLook = islandMode == IslandMode.EXPANDED
-        val black = GradientDrawable(
+        val radiusPx = dp(radiusDp.toInt()).toFloat() + (radiusDp % 1f) * resources.displayMetrics.density
+        val body = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             if (expandedLook) {
-                intArrayOf(Color.argb(226, 17, 17, 21), Color.argb(232, 7, 7, 10))
+                intArrayOf(Color.argb(200, 18, 18, 24), Color.argb(214, 8, 8, 12), Color.argb(232, 3, 3, 5))
             } else {
-                intArrayOf(Color.argb(252, 20, 20, 24), Color.argb(252, 9, 9, 11))
+                intArrayOf(Color.argb(255, 26, 26, 32), Color.argb(255, 10, 10, 13), Color.argb(255, 3, 3, 5))
             }
         ).apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(radiusDp.toInt()).toFloat() + (radiusDp % 1f) * resources.displayMetrics.density
-            setStroke(
-                dp(1),
-                if (expandedLook) Color.argb(96, 3, 236, 93) else Color.argb(38, 255, 255, 255)
-            )
+            cornerRadius = radiusPx
         }
-        val gloss = GradientDrawable(
+        val bevel = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(30, 255, 255, 255), Color.argb(0, 255, 255, 255))
+            intArrayOf(
+                Color.argb(if (expandedLook) 26 else 40, 255, 255, 255),
+                Color.argb(0, 255, 255, 255),
+                Color.argb(0, 255, 255, 255)
+            )
         ).apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(radiusDp.toInt()).toFloat() + (radiusDp % 1f) * resources.displayMetrics.density
+            cornerRadius = radiusPx
         }
-        return LayerDrawable(arrayOf(black, gloss))
+        val shade = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.argb(0, 0, 0, 0),
+                Color.argb(0, 0, 0, 0),
+                Color.argb(if (expandedLook) 70 else 110, 0, 0, 0)
+            )
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+        }
+        val hairline = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(1), Color.argb(if (expandedLook) 22 else 30, 255, 255, 255))
+        }
+        return LayerDrawable(arrayOf(body, bevel, shade, hairline))
     }
 
-    private fun secondaryChipBackground(): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(17).toFloat()
-        setColor(Color.rgb(26, 26, 31))
-        setStroke(dp(1), Color.argb(30, 255, 255, 255))
+    private fun secondaryChipBackground(): android.graphics.drawable.Drawable {
+        val glass = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(40, 255, 255, 255), Color.argb(14, 255, 255, 255))
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(22).toFloat()
+            setStroke(dp(1), Color.argb(46, 255, 255, 255))
+        }
+        return glass
     }
 
     /** Tactile press feedback for capsule buttons (scale + dim, no ripple needed). */
@@ -584,7 +690,8 @@ class FloatingChatHeadService : Service() {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.95f).scaleY(0.95f).alpha(0.82f).setDuration(70).start()
             MotionEvent.ACTION_UP,
-            MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140).start()
+            MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(160)
+                .setInterpolator(OvershootInterpolator(2f)).start()
         }
         false
     }
@@ -592,23 +699,30 @@ class FloatingChatHeadService : Service() {
     private fun pillButton(text: String, primary: Boolean = false): TextView = TextView(this).apply {
         this.text = text
         gravity = Gravity.CENTER
-        textSize = 12f
+        textSize = 13f
         typeface = Typeface.create(font(R.font.geist), Typeface.BOLD)
         letterSpacing = 0.01f
-        setTextColor(if (primary) Color.rgb(4, 14, 7) else IVORY)
+        setTextColor(if (primary) Color.rgb(3, 12, 8) else IVORY)
         background = if (primary) {
-            GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
-                Color.rgb(46, 255, 128), Color.rgb(3, 236, 93)
+            val fill = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(
+                IslandPalette.EMERALD, Color.rgb(16, 230, 170), IslandPalette.CYAN
             )).apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.argb(120, 210, 255, 228))
+                cornerRadius = dp(22).toFloat()
             }
+            val gloss = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
+                Color.argb(110, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(40, 0, 0, 0)
+            )).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.argb(140, 220, 255, 240))
+            }
+            LayerDrawable(arrayOf(fill, gloss))
         } else {
             secondaryChipBackground()
         }
-        setPadding(dp(14), dp(10), dp(14), dp(10))
-        minHeight = dp(40)
+        setPadding(dp(14), dp(11), dp(14), dp(11))
+        minHeight = dp(44)
         isClickable = true
         isFocusable = true
         maxLines = 1
@@ -741,13 +855,13 @@ class FloatingChatHeadService : Service() {
         if (!::detailScroll.isInitialized || !::detailText.isInitialized) return
         val geo = geometry
         val expandedWidthPx = geo?.geometry?.expandedWidthPx ?: dp(320)
-        val textWidthPx = (expandedWidthPx - dp(14) * 2 - dp(6)).coerceAtLeast(dp(140))
+        val textWidthPx = (expandedWidthPx - dp(16) * 2 - dp(8)).coerceAtLeast(dp(140))
         detailText.measure(
             View.MeasureSpec.makeMeasureSpec(textWidthPx, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         val contentPx = detailText.measuredHeight + detailText.paddingTop + detailText.paddingBottom
-        val maxPx = dp(190)
+        val maxPx = dp(200)
         val capped = contentPx.coerceIn(dp(1), maxPx)
         val lp = detailScroll.layoutParams
         val changed = lp.height != capped
@@ -942,12 +1056,8 @@ class FloatingChatHeadService : Service() {
                     capsule.background = capsuleBackground(liveRadiusDp)
                 }
                 if (::auraOrb.isInitialized) {
-                    auraOrb.insetDp = if (islandMode == IslandMode.EXPANDED) {
-                        (EXPANDED_RADIUS_DP - liveRadiusDp).coerceIn(0f, 6f)
-                    } else {
-                        0f
-                    }
-                    auraOrb.invalidate()
+                    auraOrb.cornerDp = liveRadiusDp
+                    auraRim.cornerDp = liveRadiusDp
                 }
             }
             start()
@@ -983,45 +1093,75 @@ class FloatingChatHeadService : Service() {
         if (!::capsule.isInitialized || !::dotView.isInitialized) return
         val geo = geometry ?: return
         val expandedLook = islandMode == IslandMode.EXPANDED
+        syncMoods()
         when (islandMode) {
             IslandMode.DOT -> {
                 capsule.visibility = View.GONE
                 dotView.visibility = View.VISIBLE
-                dotView.setAlert(uiState == DynamicIslandState.ERROR)
-                if (::auraOrb.isInitialized) {
-                    auraOrb.visibility = View.GONE
-                    auraOrb.stopAura()
-                }
+                auraOrb.visibility = View.GONE
+                auraOrb.stopAura()
+                auraRim.visibility = View.GONE
+                auraRim.stopAura()
+                expandedHeader.visibility = View.GONE
                 detailScroll.visibility = View.GONE
                 approvalRow.visibility = View.GONE
+                if (animated) reveal(dotView, 120, fromScale = 0.2f, durationMs = 520) else settle(dotView)
             }
             IslandMode.CAPSULE -> {
                 dotView.visibility = View.GONE
                 capsule.visibility = View.VISIBLE
-                capsule.setPadding(dp(9), dp(3), dp(4), dp(3))
+                capsule.setPadding(dp(7), dp(3), dp(4), dp(3))
                 capsule.background = capsuleBackground(if (animated) liveRadiusDp else COMPACT_RADIUS_DP)
                 compactRow.visibility = View.VISIBLE
+                expandedHeader.visibility = View.GONE
                 detailScroll.visibility = View.GONE
                 approvalRow.visibility = View.GONE
-                if (::auraOrb.isInitialized) {
-                    auraOrb.visibility = View.GONE
-                    auraOrb.stopAura()
+                auraOrb.visibility = View.GONE
+                auraOrb.stopAura()
+                auraRim.compact = true
+                auraRim.cornerDp = if (animated) liveRadiusDp else COMPACT_RADIUS_DP
+                auraRim.visibility = View.VISIBLE
+                auraRim.startAura()
+                if (animated) {
+                    reveal(pillArt, 90, fromScale = 0.35f, durationMs = 480)
+                    reveal(capsuleLabel, 150, fromTranslateX = -dp(6).toFloat())
+                    reveal(compactWave, 150, fromScale = 0.6f)
+                    reveal(controlIcon, 190, fromScale = 0.5f)
+                } else {
+                    listOf(pillArt, capsuleLabel, compactWave, controlIcon).forEach(::settle)
                 }
                 updateCapsuleChrome()
             }
             IslandMode.EXPANDED -> {
                 dotView.visibility = View.GONE
                 capsule.visibility = View.VISIBLE
-                capsule.setPadding(dp(14), dp(14), dp(14), dp(14))
+                capsule.setPadding(dp(16), dp(10), dp(16), dp(16))
                 capsule.background = capsuleBackground(if (animated) liveRadiusDp else EXPANDED_RADIUS_DP)
                 compactRow.visibility = View.GONE
+                expandedHeader.visibility = View.VISIBLE
                 detailScroll.visibility = if (detailText.text.isNotBlank()) View.VISIBLE else View.GONE
-                if (::auraOrb.isInitialized) {
-                    auraOrb.visibility = View.VISIBLE
-                    auraOrb.alpha = if (animated) 0f else 1f
-                    auraOrb.burst = 1f
-                    auraOrb.startAura()
-                    auraOrb.animate().alpha(1f).setDuration(420).start()
+                auraOrb.compact = false
+                auraRim.compact = false
+                val corner = if (animated) liveRadiusDp else EXPANDED_RADIUS_DP
+                auraOrb.cornerDp = corner
+                auraRim.cornerDp = corner
+                auraOrb.visibility = View.VISIBLE
+                auraRim.visibility = View.VISIBLE
+                auraOrb.alpha = if (animated) 0f else 1f
+                auraRim.burst = 1f
+                auraOrb.startAura()
+                auraRim.startAura()
+                auraOrb.animate().alpha(1f).setDuration(520).start()
+                if (animated) {
+                    // Cinematic entrance: the core blooms in, then title, state, wave and text cascade.
+                    reveal(heroOrb, 40, fromScale = 0.45f, durationMs = 620, overshoot = 1.5f)
+                    reveal(heroTitle, 150, fromTranslateY = -dp(8).toFloat())
+                    reveal(heroState, 200, fromTranslateY = -dp(6).toFloat())
+                    reveal(heroWave, 250, fromScale = 0.4f)
+                    reveal(detailScroll, 290, fromTranslateY = dp(8).toFloat())
+                    reveal(approvalRow, 330, fromTranslateY = dp(10).toFloat())
+                } else {
+                    listOf(heroOrb, heroTitle, heroState, heroWave, detailScroll, approvalRow).forEach(::settle)
                 }
             }
         }
@@ -1037,16 +1177,102 @@ class FloatingChatHeadService : Service() {
         }
         val targetY = currentWindowY(targetHeight, pinTop = islandMode == IslandMode.EXPANDED)
         if (animated) {
-            morphTo(targetWidth, targetHeight, targetY)
+            if (islandMode == IslandMode.EXPANDED) {
+                morphTo(targetWidth, targetHeight, targetY, OvershootInterpolator(0.9f), 460)
+            } else if (islandMode == IslandMode.DOT) {
+                morphTo(targetWidth, targetHeight, targetY, DecelerateInterpolator(2f), 300)
+            } else {
+                morphTo(targetWidth, targetHeight, targetY, OvershootInterpolator(1.1f), 380)
+            }
         } else {
             windowParams.width = targetWidth
             windowParams.height = targetHeight
             windowParams.y = targetY
             liveRadiusDp = radiusFor(islandMode)
             if (::capsule.isInitialized) capsule.background = capsuleBackground(liveRadiusDp)
+            auraOrb.cornerDp = liveRadiusDp
+            auraRim.cornerDp = liveRadiusDp
             runCatching { windowManager.updateViewLayout(rootView, windowParams) }
         }
         if (expandedLook) scheduleIdleCheck() else cancelIdleCheck()
+    }
+
+    /** Animates a view in from a hidden starting pose (presentation only). */
+    private fun reveal(
+        view: View,
+        delayMs: Long,
+        fromScale: Float = 1f,
+        fromTranslateX: Float = 0f,
+        fromTranslateY: Float = 0f,
+        durationMs: Long = 380,
+        overshoot: Float = 1.2f
+    ) {
+        view.animate().cancel()
+        view.alpha = 0f
+        view.scaleX = fromScale
+        view.scaleY = fromScale
+        view.translationX = fromTranslateX
+        view.translationY = fromTranslateY
+        view.animate()
+            .alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+            .setStartDelay(delayMs)
+            .setDuration(durationMs)
+            .setInterpolator(OvershootInterpolator(overshoot))
+            .start()
+    }
+
+    private fun settle(view: View) {
+        view.animate().cancel()
+        view.alpha = 1f
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.translationX = 0f
+        view.translationY = 0f
+    }
+
+    /** Maps the session state onto the visual mood of every island layer. */
+    private fun currentMood(): IslandMood = when {
+        uiState == DynamicIslandState.ERROR -> IslandMood.ERROR
+        MarcusVoiceEngine.isSpeaking() || uiState == DynamicIslandState.SPEAKING -> IslandMood.SPEAKING
+        isMuted() -> IslandMood.MUTED
+        uiState == DynamicIslandState.LISTENING || uiState == DynamicIslandState.WAKE_DETECTED -> IslandMood.LISTENING
+        uiState == DynamicIslandState.THINKING || uiState == DynamicIslandState.EXECUTING -> IslandMood.THINKING
+        else -> IslandMood.IDLE
+    }
+
+    private fun syncMoods() {
+        if (!::heroOrb.isInitialized || !::auraRim.isInitialized) return
+        val mood = currentMood()
+        dotView.mood = mood
+        pillArt.mood = mood
+        heroOrb.mood = mood
+        heroWave.mood = mood
+        compactWave.mood = mood
+        auraOrb.mood = mood
+        auraRim.mood = mood
+        heroState.text = when (mood) {
+            IslandMood.LISTENING -> "●  LISTENING"
+            IslandMood.THINKING -> "●  THINKING"
+            IslandMood.SPEAKING -> "●  SPEAKING"
+            IslandMood.MUTED -> "●  MUTED"
+            IslandMood.ERROR -> "●  ATTENTION"
+            IslandMood.IDLE -> "●  READY"
+        }
+        heroState.setTextColor(mood.primary)
+        heroTitle.setShadowLayer(dp(12).toFloat(), 0f, 0f, IslandPalette.withAlpha(mood.primary, 130))
+        val showWave = mood == IslandMood.LISTENING || mood == IslandMood.SPEAKING
+        compactWave.visibility = if (showWave) View.VISIBLE else View.GONE
+        capsuleLabel.visibility = if (showWave) View.INVISIBLE else View.VISIBLE
+    }
+
+    /** Forwards mic energy to every voice-reactive layer. */
+    private fun pushVoiceLevel(rmsdB: Float) {
+        if (!::heroOrb.isInitialized) return
+        heroOrb.pushVoiceLevel(rmsdB)
+        heroWave.pushVoiceLevel(rmsdB)
+        pillArt.pushVoiceLevel(rmsdB)
+        compactWave.pushVoiceLevel(rmsdB)
+        dotView.pushVoiceLevel(rmsdB)
     }
 
     /** DOT → CAPSULE, without starting listening (callers decide). */
@@ -1138,18 +1364,6 @@ class FloatingChatHeadService : Service() {
     private fun setUiState(state: DynamicIslandState) {
         lastIslandActivityMs = SystemClock.uptimeMillis()
         uiState = state
-        if (::dotView.isInitialized) dotView.setAlert(state == DynamicIslandState.ERROR)
-        if (::auraOrb.isInitialized) {
-            auraOrb.setAuraMode(
-                when (state) {
-                    DynamicIslandState.LISTENING, DynamicIslandState.WAKE_DETECTED -> AuraOrbView.AuraMode.LISTENING
-                    DynamicIslandState.SPEAKING -> AuraOrbView.AuraMode.SPEAKING
-                    DynamicIslandState.THINKING, DynamicIslandState.EXECUTING -> AuraOrbView.AuraMode.THINKING
-                    DynamicIslandState.ERROR -> AuraOrbView.AuraMode.ERROR
-                    else -> AuraOrbView.AuraMode.IDLE
-                }
-            )
-        }
         updateCapsuleChrome()
         if (state != DynamicIslandState.LISTENING) cancelSilenceDot()
         if (islandMode != IslandMode.DOT) scheduleIdleCheck()
@@ -1180,6 +1394,7 @@ class FloatingChatHeadService : Service() {
             uiState == DynamicIslandState.ERROR -> "Error"
             else -> "Marcus"
         }
+        syncMoods()
     }
 
     private fun isMuted(): Boolean = themeConfig.globalMicMuted
@@ -1271,6 +1486,7 @@ class FloatingChatHeadService : Service() {
                     override fun onRmsChanged(rmsdB: Float) {
                         // Any audible energy restarts the "nothing said for 5s" window.
                         if (rmsdB > 1f) scheduleSilenceDot()
+                        pushVoiceLevel(rmsdB)
                     }
 
                     override fun onBufferReceived(buffer: ByteArray?) {}
@@ -1878,7 +2094,7 @@ class FloatingChatHeadService : Service() {
         morphAnimator?.cancel()
         MarcusVoiceEngine.setSpeakingListener(null)
         if (::auraOrb.isInitialized) auraOrb.stopAura()
-        if (::dotView.isInitialized) dotView.stopPulse()
+        if (::auraRim.isInitialized) auraRim.stopAura()
         handler.removeCallbacksAndMessages(null)
         stopListeningInternal()
         MarcusVoiceEngine.stop(applicationContext)
@@ -1890,94 +2106,10 @@ class FloatingChatHeadService : Service() {
     }
 
     /**
-     * Resting state — one small glowing point with a soft breathing aura.
-     * Green while idle, red when the last command could not be confirmed.
-     */
-    private class DotView(context: Context) : View(context) {
-
-        private var alert = false
-        private var phase = 0f
-        private val density = resources.displayMetrics.density
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private var glow: RadialGradient? = null
-        private var glowSize = 0
-        private var glowColor = 0
-
-        private val pulse = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1800
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            interpolator = DecelerateInterpolator(1.2f)
-            addUpdateListener { animation ->
-                phase = animation.animatedValue as Float
-                invalidate()
-            }
-        }
-
-        fun setAlert(value: Boolean) {
-            if (alert == value) return
-            alert = value
-            invalidate()
-        }
-
-        fun startPulse() {
-            if (!pulse.isStarted) pulse.start()
-        }
-
-        fun stopPulse() {
-            if (pulse.isStarted) pulse.cancel()
-        }
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            startPulse()
-        }
-
-        override fun onDetachedFromWindow() {
-            stopPulse()
-            super.onDetachedFromWindow()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val w = width
-            val h = height
-            if (w <= 0 || h <= 0) return
-            val base = if (alert) Color.rgb(248, 113, 113) else Color.rgb(3, 236, 93)
-            val maxR = (minOf(w, h) / 2f).coerceAtLeast(1f)
-            if (glow == null || glowSize != w || glowColor != base) {
-                glowSize = w
-                glowColor = base
-                glow = RadialGradient(
-                    w / 2f, h / 2f, maxR,
-                    intArrayOf(
-                        Color.argb(150, Color.red(base), Color.green(base), Color.blue(base)),
-                        Color.argb(46, Color.red(base), Color.green(base), Color.blue(base)),
-                        Color.argb(0, Color.red(base), Color.green(base), Color.blue(base))
-                    ),
-                    floatArrayOf(0f, 0.45f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-            // Breathing glow halo.
-            fillPaint.shader = glow
-            fillPaint.alpha = (150 + 90 * phase).roundToInt().coerceIn(0, 255)
-            canvas.drawCircle(w / 2f, h / 2f, maxR, fillPaint)
-            fillPaint.shader = null
-            // Crisp core point.
-            val core = (3.4f + 0.5f * phase) * density
-            fillPaint.color = base
-            fillPaint.alpha = 255
-            canvas.drawCircle(w / 2f, h / 2f, core, fillPaint)
-            fillPaint.color = Color.argb(210, 255, 255, 255)
-            canvas.drawCircle(w / 2f - core * 0.28f, h / 2f - core * 0.28f, core * 0.34f, fillPaint)
-        }
-    }
-
-    /**
-     * Compact control on the right edge of the capsule: a mic that toggles the
+     * Compact control on the right edge of the nudge: a mic that toggles the
      * global microphone mute, which swaps to a rounded stop square while Marcus
-     * is speaking (tap = silence). Canvas-drawn so it matches the island glass.
+     * is speaking (tap = silence). Drawn as a domed glass button with a key-light
+     * gloss; while active a soft halo breathes around it.
      */
     private class ControlIconView(context: Context) : View(context) {
 
@@ -1991,7 +2123,7 @@ class FloatingChatHeadService : Service() {
                 }
             }
 
-        /** True while actively listening/speaking → accent colour. */
+        /** True while actively listening/speaking → accent colour + halo. */
         var active = false
             set(value) {
                 if (field != value) {
@@ -2007,8 +2139,18 @@ class FloatingChatHeadService : Service() {
             strokeJoin = Paint.Join.ROUND
         }
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val green = Color.rgb(3, 236, 93)
-        private val red = Color.rgb(248, 113, 113)
+        private val green = IslandPalette.EMERALD
+        private val cyan = IslandPalette.CYAN
+        private val red = IslandPalette.RED
+        private var domeShader: RadialGradient? = null
+        private var domeKey = 0
+        private var shown = false
+
+        override fun onVisibilityAggregated(isVisible: Boolean) {
+            super.onVisibilityAggregated(isVisible)
+            shown = isVisible
+            if (isVisible) invalidate()
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -2017,88 +2159,131 @@ class FloatingChatHeadService : Service() {
             if (w <= 0f || h <= 0f) return
             val cx = w / 2f
             val cy = h / 2f
-            val r = minOf(w, h) / 2f
+            val outer = minOf(w, h) / 2f
+            val r = outer * 0.84f
+            val t = SystemClock.uptimeMillis() / 1000f
 
-            // Subtle circular chip behind the glyph.
-            fill.color = when {
-                icon == Icon.STOP -> Color.argb(38, 255, 255, 255)
-                icon == Icon.MIC_MUTED -> Color.argb(38, 248, 113, 113)
-                active -> Color.argb(42, 3, 236, 93)
-                else -> Color.argb(22, 255, 255, 255)
+            val tint = when {
+                icon == Icon.STOP -> Color.rgb(250, 250, 252)
+                icon == Icon.MIC_MUTED -> red
+                active -> cyan
+                else -> Color.WHITE
             }
+            // Breathing halo while live.
+            if (active || icon == Icon.STOP) {
+                val breathe = 0.5f + 0.5f * sin(t * 4.2f)
+                stroke.shader = null
+                stroke.strokeWidth = 1.4f * density
+                stroke.color = IslandPalette.withAlpha(if (icon == Icon.STOP) green else cyan, (70 + 110 * breathe).roundToInt())
+                canvas.drawCircle(cx, cy, r + (outer - r) * (0.4f + 0.5f * breathe), stroke)
+            }
+
+            // Domed glass chip.
+            val key = tint xor (w.toInt() shl 8)
+            if (domeShader == null || domeKey != key) {
+                domeKey = key
+                domeShader = RadialGradient(
+                    cx - r * 0.3f, cy - r * 0.45f, r * 1.6f,
+                    intArrayOf(
+                        IslandPalette.withAlpha(tint, if (icon == Icon.MIC && !active) 46 else 70),
+                        IslandPalette.withAlpha(tint, 16),
+                        Color.argb(40, 0, 0, 0)
+                    ),
+                    floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP
+                )
+            }
+            fill.shader = domeShader
             canvas.drawCircle(cx, cy, r, fill)
+            fill.shader = null
+            stroke.strokeWidth = 0.8f * density
+            stroke.color = Color.argb(60, 255, 255, 255)
+            canvas.drawArc(cx - r, cy - r, cx + r, cy + r, 200f, 140f, false, stroke)
 
             when (icon) {
                 Icon.STOP -> {
-                    val side = r * 0.78f
-                    fill.color = Color.rgb(245, 245, 247)
+                    val side = r * 0.62f
+                    fill.color = Color.rgb(250, 250, 252)
                     canvas.drawRoundRect(
                         cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f,
-                        side * 0.26f, side * 0.26f, fill
+                        side * 0.28f, side * 0.28f, fill
                     )
                 }
                 Icon.MIC, Icon.MIC_MUTED -> {
                     val color = when (icon) {
-                        Icon.MIC_MUTED -> Color.rgb(160, 160, 170)
-                        else -> if (active) green else Color.rgb(238, 238, 242)
+                        Icon.MIC_MUTED -> Color.rgb(170, 170, 180)
+                        else -> if (active) Color.rgb(220, 252, 255) else Color.rgb(240, 240, 244)
                     }
-                    // Mic body (rounded capsule).
-                    val bodyW = r * 0.42f
+                    val bodyW = r * 0.4f
                     val bodyTop = cy - r * 0.56f
-                    val bodyBottom = cy + r * 0.02f
+                    val bodyBottom = cy + r * 0.04f
                     fill.color = color
                     canvas.drawRoundRect(
                         cx - bodyW / 2f, bodyTop, cx + bodyW / 2f, bodyBottom,
                         bodyW / 2f, bodyW / 2f, fill
                     )
-                    // Stand arc + stem.
                     stroke.color = color
                     stroke.strokeWidth = 1.6f * density
                     canvas.drawArc(
-                        cx - r * 0.42f, cy - r * 0.22f, cx + r * 0.42f, cy + r * 0.42f,
+                        cx - r * 0.42f, cy - r * 0.22f, cx + r * 0.42f, cy + r * 0.44f,
                         0f, 180f, false, stroke
                     )
-                    canvas.drawLine(cx, cy + r * 0.42f, cx, cy + r * 0.62f, stroke)
+                    canvas.drawLine(cx, cy + r * 0.44f, cx, cy + r * 0.62f, stroke)
                     if (icon == Icon.MIC_MUTED) {
                         stroke.color = red
                         stroke.strokeWidth = 1.9f * density
-                        canvas.drawLine(cx - r * 0.52f, cy - r * 0.52f, cx + r * 0.52f, cy + r * 0.52f, stroke)
+                        canvas.drawLine(cx - r * 0.5f, cy - r * 0.5f, cx + r * 0.5f, cy + r * 0.5f, stroke)
                     }
                 }
             }
+            if (shown && (active || icon == Icon.STOP)) postInvalidateOnAnimation()
         }
     }
 
     /**
-     * Aura Orb — the "wow" layer behind the expanded capsule.
+     * Aura layers of the island, drawn in two instances:
      *
-     * Draws (inside the capsule's rounded-rect window, behind its translucent
-     * fill):
-     *   • a slow rotating green→teal sweep "aurora" hugging the capsule border,
-     *   • a breathing radial glow whose intensity follows the island state,
-     *   • a bright scanner dot + slim specular arc on the top edge,
-     *   • a one-shot expanding pulse ring when the capsule bursts open.
-     * Everything is Canvas-drawn (no bitmaps, no shaders per frame) and pauses
-     * itself when detached or collapsed — it never runs in the background.
+     *  - **back** (`front = false`, behind the translucent glass, expanded only):
+     *    two slowly drifting nebula clouds in the mood colours plus a soft top
+     *    key-light — the cinematic "space" the Marcus core floats in.
+     *  - **front** (`front = true`, above the glass, compact + expanded): a
+     *    rotating light-sweep rim (conic gradient) with a wide soft glow pass,
+     *    and the one-shot burst ring when the panel opens.
+     *
+     * Canvas-only, cached shaders moved with local matrices; pauses itself when
+     * hidden or detached — it never animates in the background.
      */
-    private class AuraOrbView(context: Context) : View(context) {
+    private class AuraOrbView(context: Context, private val front: Boolean) : View(context) {
 
-        enum class AuraMode { IDLE, LISTENING, THINKING, SPEAKING, ERROR }
+        /** Current corner radius (dp), follows the morph so the rim hugs the glass. */
+        var cornerDp: Float = EXPANDED_RADIUS_DP
+            set(value) {
+                field = value
+                invalidate()
+            }
 
-        /** Extra inset (dp) so the orb follows the corner-radius spring during morphs. */
-        var insetDp: Float = 0f
+        /** Subtler rim for the compact nudge. */
+        var compact: Boolean = false
 
         /** 1f right after expanding; decays to 0 and drives the burst ring. */
         var burst: Float = 0f
 
-        private var auraMode = AuraMode.IDLE
-        private var phase = 0f
-        private var running = false
+        var mood: IslandMood = IslandMood.IDLE
+            set(value) {
+                if (field == value) return
+                field = value
+                fromPrimary = primary
+                fromSecondary = secondary
+                blendStartMs = SystemClock.uptimeMillis()
+                invalidate()
+            }
 
+        private var running = false
         private val density = resources.displayMetrics.density
-        private val green = Color.rgb(3, 236, 93)
-        private val teal = Color.rgb(103, 232, 249)
-        private val red = Color.rgb(248, 113, 113)
+        private var primary = IslandMood.IDLE.primary
+        private var secondary = IslandMood.IDLE.secondary
+        private var fromPrimary = primary
+        private var fromSecondary = secondary
+        private var blendStartMs = 0L
 
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2106,162 +2291,147 @@ class FloatingChatHeadService : Service() {
             strokeCap = Paint.Cap.ROUND
         }
         private val rect = RectF()
-        private var glowShader: RadialGradient? = null
-        private var shaderW = 0
-        private var shaderH = 0
-        private var shaderAccent = 0
-
-        private val ticker = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 5200
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener { animation ->
-                phase = animation.animatedValue as Float
-                if (burst > 0f) burst = (burst - 0.012f).coerceAtLeast(0f)
-                invalidate()
-            }
-        }
-
-        fun setAuraMode(mode: AuraMode) {
-            if (auraMode == mode) return
-            auraMode = mode
-            invalidate()
-        }
+        private val clip = Path()
+        private val matrix = Matrix()
+        private var nebulaA: RadialGradient? = null
+        private var nebulaB: RadialGradient? = null
+        private var rimShader: SweepGradient? = null
+        private var keyLight: LinearGradient? = null
+        private var keyLightH = 0
+        private var cachedP = 0
+        private var cachedS = 0
 
         fun startAura() {
-            if (running) return
             running = true
-            ticker.start()
+            invalidate()
         }
 
         fun stopAura() {
             running = false
-            if (ticker.isStarted) ticker.cancel()
-        }
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            if (visibility == View.VISIBLE) startAura()
         }
 
         override fun onDetachedFromWindow() {
-            stopAura()
+            running = false
             super.onDetachedFromWindow()
         }
 
-        private fun accentColor(): Int = if (auraMode == AuraMode.ERROR) red else green
-
-        private fun buildShaders(w: Int, h: Int) {
-            val base = accentColor()
-            if (w == shaderW && h == shaderH && shaderAccent == base) return
-            shaderW = w
-            shaderH = h
-            shaderAccent = base
-            glowShader = RadialGradient(
-                w / 2f, h * 0.42f,
-                (w * 0.72f).coerceAtLeast(1f),
+        private fun updateColors() {
+            val p = ((SystemClock.uptimeMillis() - blendStartMs) / 420f).coerceIn(0f, 1f)
+            val e = p * p * (3f - 2f * p)
+            primary = IslandPalette.lerp(fromPrimary, mood.primary, e)
+            secondary = IslandPalette.lerp(fromSecondary, mood.secondary, e)
+            if (primary == cachedP && secondary == cachedS && rimShader != null) return
+            cachedP = primary
+            cachedS = secondary
+            val a = IslandPalette::withAlpha
+            nebulaA = RadialGradient(0f, 0f, 1f, intArrayOf(a(primary, 120), a(primary, 36), a(primary, 0)),
+                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+            nebulaB = RadialGradient(0f, 0f, 1f, intArrayOf(a(secondary, 110), a(secondary, 30), a(secondary, 0)),
+                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+            rimShader = SweepGradient(
+                0f, 0f,
                 intArrayOf(
-                    Color.argb(64, Color.red(base), Color.green(base), Color.blue(base)),
-                    Color.argb(20, Color.red(base), Color.green(base), Color.blue(base)),
-                    Color.argb(0, Color.red(base), Color.green(base), Color.blue(base))
+                    a(primary, 0), a(primary, 40), a(IslandPalette.lerp(primary, Color.WHITE, 0.55f), 255),
+                    a(primary, 60), a(secondary, 0), a(secondary, 150), a(primary, 0)
                 ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
+                floatArrayOf(0f, 0.12f, 0.2f, 0.3f, 0.5f, 0.72f, 1f)
             )
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val w = width
-            val h = height
-            if (w <= 0 || h <= 0) return
-            buildShaders(w, h)
-
-            val pulse = 0.5f + 0.5f * sin(phase * 2f * 6.2831855f)
-            val speed = when (auraMode) {
-                AuraMode.LISTENING -> 2.2f
-                AuraMode.THINKING -> 1.8f
-                AuraMode.SPEAKING -> 2.6f
-                AuraMode.ERROR -> 0.6f
-                AuraMode.IDLE -> 1f
-            }
-            // Seam-free rotation: derived from the clock, not the looping phase.
-            val seconds = SystemClock.uptimeMillis() / 1000f
-            val rotationDeg = ((seconds * speed * 80f) % 360f)
-            val energy = when (auraMode) {
-                AuraMode.LISTENING -> 0.75f + 0.25f * pulse
-                AuraMode.THINKING -> 0.65f + 0.2f * pulse
-                AuraMode.SPEAKING -> 0.8f + 0.2f * pulse
-                AuraMode.ERROR -> 0.7f
-                AuraMode.IDLE -> 0.45f + 0.15f * pulse
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            updateColors()
+            val t = SystemClock.uptimeMillis() / 1000f
+            val radius = (cornerDp * density).coerceAtMost(minOf(w, h) / 2f)
+            val energy = when (mood) {
+                IslandMood.LISTENING -> 0.85f + 0.15f * sin(t * 5f)
+                IslandMood.SPEAKING -> 0.9f + 0.1f * sin(t * 6f)
+                IslandMood.THINKING -> 0.8f
+                IslandMood.ERROR -> 0.75f
+                IslandMood.MUTED -> 0.35f
+                IslandMood.IDLE -> 0.55f + 0.1f * sin(t * 1.8f)
             }
 
-            val inset = ((4f + insetDp) * density).coerceAtLeast(0f)
-            val radius = ((26f - insetDp) * density).coerceAtLeast(density)
-            rect.set(inset, inset, w - inset, h - inset)
-
-            // 1) Breathing radial glow filling the capsule.
-            glowShader?.let { shader ->
-                fillPaint.shader = shader
-                fillPaint.alpha = (255 * energy * 0.55f).roundToInt().coerceIn(0, 255)
-                canvas.drawRoundRect(rect, radius, radius, fillPaint)
+            if (!front) {
+                rect.set(0f, 0f, w, h)
+                clip.reset()
+                clip.addRoundRect(rect, radius, radius, Path.Direction.CW)
+                canvas.save()
+                canvas.clipPath(clip)
+                // Nebula A drifts around the upper-left, B around the lower-right.
+                val ra = w * 0.62f
+                val ax = w * (0.3f + 0.14f * sin(t * 0.23f))
+                val ay = h * (0.22f + 0.1f * cos(t * 0.31f))
+                matrix.reset()
+                matrix.setScale(ra, ra * 0.8f)
+                matrix.postTranslate(ax, ay)
+                nebulaA?.setLocalMatrix(matrix)
+                fillPaint.shader = nebulaA
+                fillPaint.alpha = (255 * energy).roundToInt().coerceIn(0, 255)
+                canvas.drawRect(rect, fillPaint)
+                val rb = w * 0.56f
+                val bx = w * (0.74f + 0.12f * cos(t * 0.19f))
+                val by = h * (0.62f + 0.14f * sin(t * 0.27f))
+                matrix.reset()
+                matrix.setScale(rb, rb * 0.9f)
+                matrix.postTranslate(bx, by)
+                nebulaB?.setLocalMatrix(matrix)
+                fillPaint.shader = nebulaB
+                fillPaint.alpha = (220 * energy).roundToInt().coerceIn(0, 255)
+                canvas.drawRect(rect, fillPaint)
+                // Top key-light (studio spotlight).
+                if (keyLight == null || keyLightH != h.toInt()) {
+                    keyLightH = h.toInt()
+                    keyLight = LinearGradient(0f, 0f, 0f, h * 0.45f,
+                        Color.argb(26, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
+                }
+                fillPaint.shader = keyLight
+                fillPaint.alpha = 255
+                canvas.drawRect(rect, fillPaint)
                 fillPaint.shader = null
-            }
+                canvas.restore()
+            } else {
+                val speed = when (mood) {
+                    IslandMood.THINKING -> 210f
+                    IslandMood.LISTENING, IslandMood.SPEAKING -> 150f
+                    IslandMood.MUTED -> 30f
+                    else -> 70f
+                }
+                matrix.reset()
+                matrix.setRotate((t * speed) % 360f)
+                matrix.postTranslate(w / 2f, h / 2f)
+                rimShader?.setLocalMatrix(matrix)
+                strokePaint.shader = rimShader
+                val rimEnergy = if (compact) energy * 0.75f else energy
+                // Wide soft glow pass, then the crisp rim.
+                val glowW = (if (compact) 3f else 5f) * density
+                strokePaint.strokeWidth = glowW
+                strokePaint.alpha = (90 * rimEnergy).roundToInt().coerceIn(0, 255)
+                rect.set(glowW / 2f, glowW / 2f, w - glowW / 2f, h - glowW / 2f)
+                canvas.drawRoundRect(rect, radius - glowW / 2f, radius - glowW / 2f, strokePaint)
+                val rimW = (if (compact) 1.1f else 1.4f) * density
+                strokePaint.strokeWidth = rimW
+                strokePaint.alpha = (255 * rimEnergy).roundToInt().coerceIn(0, 255)
+                rect.set(rimW / 2f, rimW / 2f, w - rimW / 2f, h - rimW / 2f)
+                canvas.drawRoundRect(rect, radius - rimW / 2f, radius - rimW / 2f, strokePaint)
+                strokePaint.shader = null
+                strokePaint.alpha = 255
 
-            // 2) Rotating aurora comet hugging the border, drawn as short arc
-            //    segments whose alpha follows the distance from the sweep head.
-            strokePaint.shader = null
-            val strokeInset = 3f * density
-            rect.set(strokeInset, strokeInset, w - strokeInset, h - strokeInset)
-            val outerRadius = radius.coerceAtMost((h - strokeInset * 2) / 2f)
-            val segmentCount = 30
-            val sweepStep = 360f / segmentCount
-            for (segment in 0 until segmentCount) {
-                val angle = segment * sweepStep
-                val delta = ((angle - rotationDeg) % 360f + 360f) % 360f
-                val distance = if (delta <= 180f) delta else 360f - delta
-                val closeness = 1f - (distance / 180f)
-                val comet = closeness * closeness * closeness
-                if (comet < 0.02f) continue
-                val mix = comet.coerceIn(0f, 1f)
-                val r = (Color.red(green) + (Color.red(teal) - Color.red(green)) * (1f - mix) * 0.6f).roundToInt()
-                val g = (Color.green(green) + (Color.green(teal) - Color.green(green)) * (1f - mix) * 0.6f).roundToInt()
-                val b = (Color.blue(green) + (Color.blue(teal) - Color.blue(green)) * (1f - mix) * 0.6f).roundToInt()
-                val accent = if (auraMode == AuraMode.ERROR) red else Color.rgb(r, g, b)
-                for (layer in 0 until 2) {
-                    strokePaint.strokeWidth = (1.6f + layer * 1.8f) * density
-                    strokePaint.alpha = (235f * comet * energy * (if (layer == 0) 1f else 0.45f))
-                        .roundToInt().coerceIn(0, 255)
-                    strokePaint.color = accent
-                    canvas.drawArc(rect, angle - sweepStep * 0.5f, sweepStep * 1.9f, false, strokePaint)
+                // One-shot burst ring right after the panel opens.
+                if (burst > 0.01f) {
+                    burst = (burst - 0.02f).coerceAtLeast(0f)
+                    val grow = (1f - burst) * 6f * density
+                    val inset = (1f * density + grow)
+                    rect.set(inset, inset, w - inset, h - inset)
+                    strokePaint.strokeWidth = (2.6f * burst + 0.4f) * density
+                    strokePaint.color = IslandPalette.withAlpha(IslandPalette.lerp(primary, Color.WHITE, 0.4f), (200 * burst).roundToInt())
+                    canvas.drawRoundRect(rect, (radius - grow).coerceAtLeast(0f), (radius - grow).coerceAtLeast(0f), strokePaint)
                 }
             }
-            strokePaint.alpha = 255
-
-            // 3) Slim specular arc on the top edge (glass highlight) + scanner dot.
-            strokePaint.shader = null
-            strokePaint.strokeWidth = 1.6f * density
-            strokePaint.color = Color.argb((70 * energy).roundToInt().coerceIn(0, 255), 255, 255, 255)
-            canvas.drawArc(rect, 200f, 140f, false, strokePaint)
-
-            val angleRad = Math.toRadians((rotationDeg * 1.0) % 360.0 - 90.0)
-            val cx = rect.centerX() + (rect.width() / 2f) * kotlin.math.cos(angleRad).toFloat()
-            val cy = rect.centerY() + (rect.height() / 2f) * kotlin.math.sin(angleRad).toFloat()
-            fillPaint.color = accentColor()
-            fillPaint.alpha = (255 * energy).roundToInt().coerceIn(0, 255)
-            canvas.drawCircle(cx, cy, 2.2f * density, fillPaint)
-            fillPaint.alpha = 255
-
-            // 4) Burst ring right after open (one-shot).
-            if (burst > 0.01f) {
-                val grow = (1f - burst) * 9f * density
-                val burstInset = (2f * density) - grow
-                rect.set(burstInset, burstInset, w - burstInset, h - burstInset)
-                strokePaint.strokeWidth = (2.4f * burst + 0.6f) * density
-                strokePaint.color = Color.argb((150 * burst).roundToInt().coerceIn(0, 255), 3, 236, 93)
-                canvas.drawRoundRect(rect, radius + grow, radius + grow, strokePaint)
-                strokePaint.color = Color.argb(255, 255, 255, 255)
-            }
+            if (running && visibility == View.VISIBLE) postInvalidateOnAnimation()
         }
     }
 }
