@@ -491,6 +491,7 @@ private fun ChatComposer(
     val palette = MarcusColors.current
     val context = LocalContext.current
     val ioScope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     var attachedBase64 by remember { mutableStateOf<String?>(null) }
     var attachedThumb by remember { mutableStateOf<ImageBitmap?>(null) }
     val canSend = (value.isNotBlank() || attachedBase64 != null) && (attachedBase64 == null || !busy)
@@ -521,7 +522,6 @@ private fun ChatComposer(
         }
     }
     val sendInteraction = remember { MutableInteractionSource() }
-    val haptics = LocalHapticFeedback.current
 
     Column(
         modifier = Modifier
