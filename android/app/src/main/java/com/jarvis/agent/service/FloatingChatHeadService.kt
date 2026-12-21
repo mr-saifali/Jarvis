@@ -69,6 +69,7 @@ import com.jarvis.agent.service.island.IslandMood
 import com.jarvis.agent.service.island.IslandPalette
 import com.jarvis.agent.service.island.IslandWaveView
 import com.jarvis.agent.service.island.LogoIntroView
+import com.jarvis.agent.service.island.AnimeCompanionView
 import com.jarvis.agent.service.island.IntentRouter
 import com.jarvis.agent.service.island.JarvisOrchestrator
 import com.jarvis.agent.service.island.ProactiveVoicePolicy
@@ -133,8 +134,17 @@ class FloatingChatHeadService : Service() {
     private lateinit var logoIntro: LogoIntroView
     /** True while DOT → CAPSULE should play the cinematic logo intro. */
     private var introPending = false
+    private var micForeground = false
     private lateinit var expandedHeader: LinearLayout
     private lateinit var heroOrb: CoreOrbView
+    private lateinit var companion: AnimeCompanionView
+    private lateinit var diagRow: LinearLayout
+    private lateinit var diagMic: TextView
+    private lateinit var diagService: TextView
+    private lateinit var diagWake: TextView
+    private var wakeRecognizerReady = false
+    private var lastRecognizerError = 0
+    private var lastRecognizerErrorMs = 0L
     private lateinit var heroTitle: TextView
     private lateinit var heroState: TextView
     private lateinit var heroWave: IslandWaveView
@@ -341,7 +351,7 @@ class FloatingChatHeadService : Service() {
         ExecutionStore.init(applicationContext)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
+        startIslandForeground()
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return
@@ -368,6 +378,46 @@ class FloatingChatHeadService : Service() {
         } catch (e: Exception) {
             MarcusLogStore.append("Dynamic Island view failed: ${e.message}")
             stopSelf()
+        }
+    }
+
+    /**
+     * Runs the island as a microphone foreground service when the mic is granted.
+     * Android 11+ silences background mic capture (including SpeechRecognizer,
+     * which records on our behalf) unless the app holds a microphone-type FGS —
+     * without it "Hey Marcus" and tap-to-talk hear nothing while another app is open.
+     */
+    private fun startIslandForeground() {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasMicPermission()) {
+            var type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            if (Build.VERSION.SDK_INT >= 34) {
+                type = type or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            }
+            try {
+                startForeground(NOTIFICATION_ID, notification, type)
+                micForeground = true
+                refreshDiagnosticsSafe()
+                return
+            } catch (e: Exception) {
+                MarcusLogStore.append("Island: microphone foreground not allowed (${e.javaClass.simpleName}); using standard mode")
+            }
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            MarcusLogStore.append("Island: foreground start failed: ${e.message}")
+        }
+    }
+
+    /** Upgrades to the microphone FGS type once the mic permission exists (e.g. granted later). */
+    private fun ensureMicForeground() {
+        if (!micForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasMicPermission()) {
+            startIslandForeground()
         }
     }
 
@@ -535,16 +585,33 @@ class FloatingChatHeadService : Service() {
         heroWave = IslandWaveView(this, bars = 29).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        expandedHeader.addView(heroOrb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92)))
+        // Simple expanded look: calm anime companion instead of the big orb.
+        companion = AnimeCompanionView(this)
+        expandedHeader.addView(companion, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)))
         expandedHeader.addView(heroTitle, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(2) })
         expandedHeader.addView(heroState, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(6) })
-        expandedHeader.addView(heroWave, LinearLayout.LayoutParams(dp(168), dp(24)).apply {
+        // Live listening diagnostics: mic permission · foreground service · wake listener.
+        diagRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        diagMic = diagChip()
+        diagService = diagChip()
+        diagWake = diagChip()
+        listOf(diagMic, diagService, diagWake).forEachIndexed { i, chip ->
+            diagRow.addView(chip, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { if (i > 0) leftMargin = dp(5) })
+        }
+        expandedHeader.addView(diagRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
             topMargin = dp(10)
-            bottomMargin = dp(4)
+            bottomMargin = dp(6)
         })
         capsule.addView(expandedHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -1148,7 +1215,9 @@ class FloatingChatHeadService : Service() {
                     // mini core; the nudge content lands right behind it.
                     introPending = false
                     logoIntro.mood = currentMood()
-                    logoIntro.play()
+                    runCatching { logoIntro.play() }.onFailure {
+                        MarcusLogStore.append("Island intro skipped: ${it.message}")
+                    }
                     val land = LogoIntroView.LANDING_MS
                     reveal(pillArt, land - 160, fromScale = 0.2f, durationMs = 520, overshoot = 2.2f)
                     reveal(capsuleLabel, land - 60, fromTranslateX = -dp(10).toFloat(), durationMs = 420)
@@ -1167,6 +1236,8 @@ class FloatingChatHeadService : Service() {
             IslandMode.EXPANDED -> {
                 introPending = false
                 logoIntro.stop()
+                handler.removeCallbacks(diagTicker)
+                handler.post(diagTicker)
                 dotView.visibility = View.GONE
                 capsule.visibility = View.VISIBLE
                 capsule.setPadding(dp(16), dp(10), dp(16), dp(16))
@@ -1188,14 +1259,15 @@ class FloatingChatHeadService : Service() {
                 auraOrb.animate().alpha(1f).setDuration(520).start()
                 if (animated) {
                     // Cinematic entrance: the core blooms in, then title, state, wave and text cascade.
-                    reveal(heroOrb, 40, fromScale = 0.45f, durationMs = 620, overshoot = 1.5f)
+                    companion.playEntrance()
+                    reveal(companion, 0, durationMs = 260)
                     reveal(heroTitle, 150, fromTranslateY = -dp(8).toFloat())
                     reveal(heroState, 200, fromTranslateY = -dp(6).toFloat())
-                    reveal(heroWave, 250, fromScale = 0.4f)
+                    reveal(diagRow, 250, fromTranslateY = dp(6).toFloat())
                     reveal(detailScroll, 290, fromTranslateY = dp(8).toFloat())
                     reveal(approvalRow, 330, fromTranslateY = dp(10).toFloat())
                 } else {
-                    listOf(heroOrb, heroTitle, heroState, heroWave, detailScroll, approvalRow).forEach(::settle)
+                    listOf(companion, heroTitle, heroState, diagRow, detailScroll, approvalRow).forEach(::settle)
                 }
             }
         }
@@ -1229,6 +1301,87 @@ class FloatingChatHeadService : Service() {
             runCatching { windowManager.updateViewLayout(rootView, windowParams) }
         }
         if (expandedLook) scheduleIdleCheck() else cancelIdleCheck()
+    }
+
+    private fun diagChip(): TextView = TextView(this).apply {
+        textSize = 9f
+        typeface = font(R.font.ibm_plex_mono_medium)
+        letterSpacing = 0.04f
+        includeFontPadding = false
+        setPadding(dp(8), dp(4), dp(8), dp(4))
+        setTextColor(Color.argb(220, 236, 236, 240))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(Color.argb(34, 255, 255, 255))
+            setStroke(1, Color.argb(40, 255, 255, 255))
+        }
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+
+    private enum class Diag(val color: Int) {
+        OK(Color.rgb(3, 236, 93)), WARN(Color.rgb(251, 191, 36)), BAD(Color.rgb(248, 113, 113)), OFF(Color.rgb(140, 140, 150))
+    }
+
+    private fun setDiag(chip: TextView, level: Diag, label: String, value: String) {
+        val text = "● $label $value"
+        val span = android.text.SpannableString(text)
+        span.setSpan(android.text.style.ForegroundColorSpan(level.color), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        span.setSpan(android.text.style.ForegroundColorSpan(Color.argb(140, 236, 236, 240)), 2, 2 + label.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        chip.text = span
+        chip.contentDescription = "$label: $value"
+    }
+
+    private fun recognizerErrorName(code: Int): String = when (code) {
+        1, 2 -> "network"
+        3 -> "audio"
+        4, 11 -> "server"
+        5 -> "client"
+        8 -> "busy"
+        9 -> "no-perm"
+        12, 13 -> "language"
+        else -> "err $code"
+    }
+
+    private fun refreshDiagnosticsSafe() {
+        try { refreshDiagnostics() } catch (_: Exception) {}
+    }
+
+    /** Live status of each link in the listening chain, so it's clear where hearing stops. */
+    private fun refreshDiagnostics() {
+        if (!::diagWake.isInitialized || !::themeConfig.isInitialized) return
+        // 1 · Microphone permission.
+        when {
+            !hasMicPermission() -> setDiag(diagMic, Diag.BAD, "MIC", "denied")
+            isMuted() -> setDiag(diagMic, Diag.WARN, "MIC", "muted")
+            else -> setDiag(diagMic, Diag.OK, "MIC", "ok")
+        }
+        // 2 · Foreground service type (Android 10+ needs "microphone" to hear in background).
+        when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> setDiag(diagService, Diag.OK, "FGS", "on")
+            micForeground -> setDiag(diagService, Diag.OK, "FGS", "mic")
+            else -> setDiag(diagService, Diag.WARN, "FGS", "no-mic")
+        }
+        // 3 · Wake-word listener.
+        val recentError = lastRecognizerError != 0 && lastRecognizerError != 6 && lastRecognizerError != 7 &&
+            SystemClock.uptimeMillis() - lastRecognizerErrorMs < 15_000
+        when {
+            !themeConfig.islandWakeListening -> setDiag(diagWake, Diag.OFF, "WAKE", "off")
+            isMuted() -> setDiag(diagWake, Diag.OFF, "WAKE", "paused")
+            !hasMicPermission() -> setDiag(diagWake, Diag.BAD, "WAKE", "no-mic")
+            listenMode == ListenMode.WAKE && wakeRecognizerReady -> setDiag(diagWake, Diag.OK, "WAKE", "listening")
+            listenMode == ListenMode.WAKE -> setDiag(diagWake, Diag.WARN, "WAKE", "starting")
+            listenMode == ListenMode.ONE_SHOT || MarcusVoiceEngine.isSpeaking() -> setDiag(diagWake, Diag.OK, "WAKE", "busy")
+            recentError -> setDiag(diagWake, Diag.BAD, "WAKE", recognizerErrorName(lastRecognizerError))
+            wakeSessionActive -> setDiag(diagWake, Diag.WARN, "WAKE", "restarting")
+            else -> setDiag(diagWake, Diag.BAD, "WAKE", "stopped")
+        }
+    }
+
+    private val diagTicker = object : Runnable {
+        override fun run() {
+            refreshDiagnosticsSafe()
+            if (islandMode == IslandMode.EXPANDED) handler.postDelayed(this, 1000)
+        }
     }
 
     /** Animates a view in from a hidden starting pose (presentation only). */
@@ -1276,10 +1429,19 @@ class FloatingChatHeadService : Service() {
 
     private fun syncMoods() {
         if (!::heroOrb.isInitialized || !::auraRim.isInitialized) return
+        try {
+            applyMoods()
+        } catch (e: Exception) {
+            MarcusLogStore.append("Island visuals skipped: ${e.message}")
+        }
+    }
+
+    private fun applyMoods() {
         val mood = currentMood()
         dotView.mood = mood
         pillArt.mood = mood
         heroOrb.mood = mood
+        companion.mood = mood
         heroWave.mood = mood
         compactWave.mood = mood
         auraOrb.mood = mood
@@ -1295,6 +1457,7 @@ class FloatingChatHeadService : Service() {
         heroState.setTextColor(mood.primary)
         heroTitle.setShadowLayer(dp(12).toFloat(), 0f, 0f, IslandPalette.withAlpha(mood.primary, 130))
         val showWave = mood == IslandMood.LISTENING || mood == IslandMood.SPEAKING
+        refreshDiagnostics()
         compactWave.visibility = if (showWave) View.VISIBLE else View.GONE
         capsuleLabel.visibility = if (showWave) View.INVISIBLE else View.VISIBLE
     }
@@ -1303,6 +1466,7 @@ class FloatingChatHeadService : Service() {
     private fun pushVoiceLevel(rmsdB: Float) {
         if (!::heroOrb.isInitialized) return
         heroOrb.pushVoiceLevel(rmsdB)
+        companion.pushVoiceLevel(rmsdB)
         heroWave.pushVoiceLevel(rmsdB)
         pillArt.pushVoiceLevel(rmsdB)
         compactWave.pushVoiceLevel(rmsdB)
@@ -1458,6 +1622,7 @@ class FloatingChatHeadService : Service() {
     }
 
     private fun startOneShotRecognizer() {
+        ensureMicForeground()
         if (!hasMicPermission()) {
             MarcusLogStore.append("Island: microphone permission missing")
             voiceSessionActive = false
@@ -1487,6 +1652,7 @@ class FloatingChatHeadService : Service() {
 
     private fun startWakeRecognizer() {
         if (!wakeSessionActive || isMuted()) return
+        ensureMicForeground()
         if (!hasMicPermission() || !SpeechRecognizer.isRecognitionAvailable(this)) {
             MarcusLogStore.append("Island: wake listening stopped — microphone permission or recognizer unavailable")
             wakeSessionActive = false
@@ -1505,7 +1671,12 @@ class FloatingChatHeadService : Service() {
         try {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                 setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { wakeFailureCount = 0 }
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        wakeFailureCount = 0
+                        if (listenMode == ListenMode.WAKE) wakeRecognizerReady = true
+                        lastRecognizerError = 0
+                        refreshDiagnosticsSafe()
+                    }
 
                     override fun onBeginningOfSpeech() {
                         scheduleSilenceDot()
@@ -1540,6 +1711,9 @@ class FloatingChatHeadService : Service() {
                         stopListeningInternal()
                         cancelSilenceDot()
                         MarcusLogStore.append("Island recognizer error $error (wake=$wasWake, oneShot=$wasOneShot)")
+                        lastRecognizerError = error
+                        lastRecognizerErrorMs = SystemClock.uptimeMillis()
+                        refreshDiagnosticsSafe()
                         if (wasOneShot && !onDot) {
                             // Nothing usable was said → fold back to the dot.
                             goDot()
@@ -1670,6 +1844,8 @@ class FloatingChatHeadService : Service() {
         runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
         listenMode = ListenMode.NONE
+        wakeRecognizerReady = false
+        refreshDiagnosticsSafe()
     }
 
     private fun hasMicPermission(): Boolean =
@@ -1844,6 +2020,7 @@ class FloatingChatHeadService : Service() {
             if (islandMode != IslandMode.EXPANDED) expandIsland()
         }
         detailText.text = outcome.message
+        if (resolved && ::companion.isInitialized) runCatching { companion.cheer() }
         if (approvedPending) {
             if (detailScroll.visibility != View.VISIBLE) detailScroll.visibility = View.VISIBLE
             fitDetailHeight()
