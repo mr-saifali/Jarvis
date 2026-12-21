@@ -6,7 +6,7 @@ This is a configuration and verification runbook, not proof by itself that deplo
 
 ## Safety properties
 
-- Use only `gemini-3.8-flash`; no alternate provider, paid fallback, purchase, or automatic retry.
+- Use only `gemini-3.8-flash`; no alternate provider, paid fallback, or purchase. The only retry is a bounded, same-provider transient retry for HTTP 429/503/network errors: at most 2 attempts (`retryAttempts` 1..3 validation unchanged), skipped when the provider asks for a wait longer than 4s, with every attempt independently authorized and accounted by the spending guard.
 - Do not read, decrypt, print, or replace the existing Vercel credential.
 - Gemini 3 chat, agent, planner, and facade calls default to `low` thinking. Code callers may explicitly select `medium` or `high`.
 - Text-only complex/agent routes are enabled. Vision remains disabled.
@@ -76,3 +76,17 @@ Set `JARVIS_REMOTE_LLM_ENABLED=false` and redeploy the same production commit to
 - Billing tiers and project status: https://ai.google.dev/gemini-api/docs/billing
 - Project-specific rate limits: https://ai.google.dev/gemini-api/docs/rate-limits
 - Compatibility and thought signatures: https://ai.google.dev/gemini-api/docs/whats-new-gemini-3.8 and https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures
+
+## Rate-limit behaviour (v3.7.7)
+
+- Provider HTTP 429 responses are normalised to a `ModelUnavailable` with
+  `code: "RATE_LIMITED"`, the original HTTP `status`, and `retryAfterMs` parsed
+  from the `Retry-After` header or Gemini's `RetryInfo.retryDelay` (capped at
+  60s). 503 responses use `PROVIDER_UNAVAILABLE`; network/timeouts use
+  `PROVIDER_UNREACHABLE` / `PROVIDER_TIMEOUT`.
+- The raw provider message stays in traces and logs (`safeErrorDetail`); the
+  phone reply is calm ("Model abhi thoda busy hai (rate limit)…") and the
+  Android fallback card labels 429/budget-cap failures as "Model is briefly rate
+  limited" with a short friendly line instead of an alarming error block.
+- The tool-calling agent returns `error: "rate_limited"` (with `retryable:
+  true`) instead of pretending a final answer was reached.

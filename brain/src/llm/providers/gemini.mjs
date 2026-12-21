@@ -1,5 +1,6 @@
 // MARCUS — Google Gemini Provider (legacy router adapter)
 import { guardedFetch } from '../spending-guard.mjs';
+import { modelHttpError } from '../provider-errors.mjs';
 import {
   geminiContents,
   geminiGenerationConfig,
@@ -81,7 +82,7 @@ export class GeminiProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Gemini ${res.status}: ${errText}`);
+      throw modelHttpError({ label: 'Gemini', status: res.status, bodyText: errText, headers: res.headers });
     }
 
     const data = await res.json();
@@ -110,7 +111,7 @@ export class GeminiProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Gemini ${res.status}: ${errText}`);
+      throw modelHttpError({ label: 'Gemini', status: res.status, bodyText: errText, headers: res.headers });
     }
 
     const reader = res.body.getReader();

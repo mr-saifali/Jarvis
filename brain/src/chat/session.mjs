@@ -7,6 +7,7 @@ import { buildContext, remember } from "../memory/index.mjs";
 import { hasMemoryPrefix } from "../memory/extract.mjs";
 import { llmComplete, llmConfig, ModelUnavailable } from "../llm/index.mjs";
 import { logModelError, safeErrorDetail } from "../llm/tracing.mjs";
+import { isRateLimited } from "../llm/provider-errors.mjs";
 import { PERSONALITY_INSTRUCTION, resolveOperatorProfile } from "../persona/marcus-persona.mjs";
 
 const PERSONA = `You are MARCUS, the single-owner personal agent on the user's Android phone — a poised, quietly warm chief of staff: composed, precise and effortless.
@@ -99,8 +100,19 @@ export async function chat(store, { sessionId = null, message, device = null, op
   } catch (err) {
     if (!(err instanceof ModelUnavailable)) throw err;
     await logModelError(store, "Chat model unavailable", err);
-    const reply = `Model abhi unreachable hai, ${profile.name}. Deterministic commands aur local MARCUS controls abhi bhi chalte hain.`;
+    // Provider quota/rate limits are temporary, not a broken assistant. Say so
+    // calmly; the raw provider detail stays in logs/traces and modelError.
+    const limited = isRateLimited(err);
+    const reply = limited
+      ? `Model abhi thoda busy hai (rate limit), ${profile.name}. Ek minute baad try karein — deterministic commands aur local MARCUS controls abhi bhi chalte hain.`
+      : `Model abhi unreachable hai, ${profile.name}. Deterministic commands aur local MARCUS controls abhi bhi chalte hain.`;
     await append(store, session, text, reply, device?.id || null);
-    return { reply, sessionId: session.id, modelUsed: false, modelError: safeErrorDetail(err) };
+    return {
+      reply,
+      sessionId: session.id,
+      modelUsed: false,
+      modelError: safeErrorDetail(err),
+      ...(limited ? { modelErrorCode: "RATE_LIMITED" } : {})
+    };
   }
 }

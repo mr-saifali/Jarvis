@@ -229,6 +229,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
   let reply = "";
   let modelUsed = false;
   let modelError = null;
+  let modelErrorCode = null;
 
   const needsAction = intent.type === "action" || intent.type === "mixed";
   const needsReply = intent.type === "question" || intent.type === "mixed" || intent.type === "unknown";
@@ -265,6 +266,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
         sessionId = chatResult.sessionId;
         modelUsed = chatResult.modelUsed === true;
         modelError = chatResult.modelError || null;
+        if (chatResult.modelErrorCode) modelErrorCode = chatResult.modelErrorCode;
       }).catch(() => {
         reply = "Sorry, I couldn't process that.";
       })
@@ -322,6 +324,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
     executed: commandStatus === "completed",
     dispatchStatus: commandStatus || (actionResult?.kind || null),
     modelUsed,
-    ...(modelError ? { modelError } : {})
+    ...(modelError ? { modelError } : {}),
+    ...(modelErrorCode ? { modelErrorCode } : {})
   };
 }

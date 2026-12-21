@@ -88,6 +88,7 @@ class MarcusForegroundService : Service() {
             .setContentTitle("MARCUS command bar")
             .setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setVisibility(NotificationCompat.VISIBILITY_SECRET).setOnlyAlertOnce(true)
+            .setSilent(true)
             .setContentIntent(openPending)
             .setOngoing(true).addAction(action).build()
     }
@@ -174,7 +175,12 @@ class MarcusForegroundService : Service() {
                 CHANNEL_ID,
                 "Marcus Background Service",
                 NotificationManager.IMPORTANCE_LOW
-            )
+            ).apply {
+                description = "Silent background link for commands and updates"
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(channel)
         }

@@ -70,6 +70,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.agent.service.CommandActionReceipt
 import com.jarvis.agent.service.CommandOutcome
+import com.jarvis.agent.service.modelErrorFriendlyDetail
+import com.jarvis.agent.service.modelErrorIsRateLimited
+import com.jarvis.agent.service.modelErrorTitle
 import com.jarvis.agent.service.CommandState
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -474,17 +477,26 @@ private fun OutcomeContent(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        "Model was unavailable",
-                        color = palette.error,
+                        modelErrorTitle(outcome.modelError),
+                        color = if (modelErrorIsRateLimited(outcome.modelError)) palette.warning else palette.error,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        outcome.modelError,
+                        modelErrorFriendlyDetail(outcome.modelError),
                         color = palette.secondaryText,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
                     )
+                    if (modelErrorIsRateLimited(outcome.modelError)) {
+                        // Raw provider detail stays small and secondary.
+                        Text(
+                            outcome.modelError,
+                            color = palette.mutedText,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp
+                        )
+                    }
                 }
             }
         }

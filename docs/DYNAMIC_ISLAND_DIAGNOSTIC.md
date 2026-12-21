@@ -238,3 +238,30 @@ Voice honesty is unchanged: `SpeechRecognizer` still has no always-on hotword
 detection; wake listening is a visible user-started foreground-service session.
 `MarcusVoiceEngine` now exposes a speaking listener (UtteranceProgressListener)
 so the capsule/panel can swap mic ⇄ stop and know exactly when speech ends.
+
+
+## v3.7.7 fixes — mute, silence and wake timing
+
+- **Mute control is reliable.** The capsule's right-hand mic/stop control is now
+  a 32dp touch target (was 26dp) and `handleIslandTouch` no longer swallows the
+  `ACTION_DOWN` when the press lands on it, so Android delivers the tap to the
+  control instead of also treating it as an island tap (old behaviour muted and
+  immediately restarted listening on the same tap).
+- **Muted state is visible and reachable.** Tapping mute keeps the user's wake
+  preference (it pauses listening, it no longer silently turns "Hey Marcus" off),
+  renders the capsule label `Muted` with the red-slash mic, and holds that
+  capsule for 6s instead of folding to the dot after 1.8s. The settings page's
+  Global mute switch now shows the same muted capsule and restores wake
+  listening when unmuted.
+- **Stop square actually silences.** `stopSpeaking()` and
+  `emergencyStopVoiceSession()` clear a stale `SPEAKING` `uiState` and cancel
+  the 25s speaking fallback, and the control icon's stop square is driven by
+  `MarcusVoiceEngine.isSpeaking()` only — a stopped line can no longer leave the
+  stop square (or re-formed STOP chrome) on screen.
+- **No sound before the island forms.** The wake acknowledgement ("…") waits
+  360ms so it plays only after the 320ms dot→capsule morph has landed, and a
+  duplicate wake detection within 1.5s is ignored. The two foreground-service
+  notification channels (`jarvis_floating_pill_channel`,
+  `jarvis_daemon_channel`) are now explicitly silent (`setSound(null, null)`,
+  `enableVibration(false)`, `.setSilent(true)`), and only user-visible high
+  importance channels (Marcus Alerts, Reminders) make a sound.

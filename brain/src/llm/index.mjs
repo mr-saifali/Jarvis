@@ -8,19 +8,42 @@ import { SpendingLimitError } from "./spending-guard.mjs";
 import { traceCall, assertBudget, promptHash } from "./tracing.mjs";
 
 const RETRYABLE = /429|5\d\d|timeout|abort|network|ECONN|fetch failed|overloaded/i;
+const RETRYABLE_CODES = new Set(["RATE_LIMITED", "PROVIDER_UNAVAILABLE", "PROVIDER_TIMEOUT", "PROVIDER_UNREACHABLE"]);
+// A serverless function cannot wait out a long provider window; retry only when
+// the provider asks us to come back soon.
+const MAX_RETRY_WAIT_MS = 4_000;
 
-// Retries are opt-in because every attempt can consume provider quota. The
-// spending guard independently accounts for each attempt.
-async function withRetry(fn, attempts = 1) {
+function isRetryableModelError(err) {
+  if (err?.name === "SpendingLimitError") return false;
+  if (err instanceof ModelUnavailable) {
+    if (err.code) return RETRYABLE_CODES.has(err.code);
+    return err.status === 429 || err.status === 503 || RETRYABLE.test(String(err?.message || ""));
+  }
+  return RETRYABLE.test(String(err?.message || ""));
+}
+
+function retryDelayMs(err, attemptIndex) {
+  const hinted = Number(err?.retryAfterMs);
+  if (Number.isFinite(hinted) && hinted > 0) return hinted > MAX_RETRY_WAIT_MS ? null : hinted;
+  const base = 250 * 2 ** attemptIndex;
+  return base + Math.floor(Math.random() * 120);
+}
+
+// Bounded retry for transient provider limits. Every attempt still passes the
+// spending guard independently; a long Retry-After skips the retry instead of
+// holding the request open.
+async function withRetry(fn, attempts = 1, wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
   let lastErr;
   for (let i = 0; i < attempts; i++) {
     try {
       return await fn();
     } catch (err) {
       lastErr = err;
-      const retryable = err instanceof ModelUnavailable || RETRYABLE.test(String(err?.message || ""));
+      const retryable = isRetryableModelError(err);
       if (!retryable || i === attempts - 1) throw err;
-      await new Promise((r) => setTimeout(r, 100 * (i + 1)));
+      const delay = retryDelayMs(err, i);
+      if (delay === null) throw err;
+      await wait(delay);
     }
   }
   throw lastErr;
@@ -43,7 +66,7 @@ export async function llmComplete({
   store = null,
   sessionId = null,
   route = "agent",
-  retryAttempts = 1,
+  retryAttempts = 2,
   spendingGuard = null,
   env = process.env
 }) {
@@ -115,7 +138,7 @@ export async function llmJSON({
   store = null,
   sessionId = null,
   route = "agent",
-  retryAttempts = 1,
+  retryAttempts = 2,
   spendingGuard = null,
   env = process.env
 }) {

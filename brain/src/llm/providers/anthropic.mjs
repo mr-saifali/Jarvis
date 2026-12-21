@@ -1,6 +1,7 @@
 // MARCUS — Anthropic Claude Provider (Opus / Sonnet / Haiku)
 // Heavy reasoning, complex planning, multi-step automation
 import { guardedFetch } from '../spending-guard.mjs';
+import { modelHttpError } from '../provider-errors.mjs';
 
 const PROVIDER = 'anthropic';
 const DEFAULT_BASE_URL = 'https://api.anthropic.com/v1/messages';
@@ -82,7 +83,7 @@ export class AnthropicProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Anthropic ${res.status}: ${errText}`);
+      throw modelHttpError({ label: 'Anthropic', status: res.status, bodyText: errText, headers: res.headers });
     }
 
     const data = await res.json();
@@ -137,7 +138,7 @@ export class AnthropicProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Anthropic ${res.status}: ${errText}`);
+      throw modelHttpError({ label: 'Anthropic', status: res.status, bodyText: errText, headers: res.headers });
     }
 
     const reader = res.body.getReader();

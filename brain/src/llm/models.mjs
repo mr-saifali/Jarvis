@@ -185,10 +185,12 @@ export function llmConfig(env = process.env) {
 }
 
 export class ModelUnavailable extends Error {
-  constructor(message) {
+  constructor(message, { code = null, status = 503, retryAfterMs = null } = {}) {
     super(message);
     this.name = "ModelUnavailable";
-    this.status = 503;
+    this.status = Number.isInteger(status) ? status : 503;
+    if (code) this.code = String(code);
+    if (Number.isFinite(retryAfterMs) && retryAfterMs > 0) this.retryAfterMs = Math.round(retryAfterMs);
   }
 }
 
