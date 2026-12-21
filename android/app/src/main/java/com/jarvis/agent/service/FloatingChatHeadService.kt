@@ -68,6 +68,7 @@ import com.jarvis.agent.service.island.DynamicIslandPositionManager
 import com.jarvis.agent.service.island.IslandMood
 import com.jarvis.agent.service.island.IslandPalette
 import com.jarvis.agent.service.island.IslandWaveView
+import com.jarvis.agent.service.island.LogoIntroView
 import com.jarvis.agent.service.island.IntentRouter
 import com.jarvis.agent.service.island.JarvisOrchestrator
 import com.jarvis.agent.service.island.ProactiveVoicePolicy
@@ -129,6 +130,9 @@ class FloatingChatHeadService : Service() {
     private lateinit var dotView: CoreOrbView
     private lateinit var auraOrb: AuraOrbView
     private lateinit var auraRim: AuraOrbView
+    private lateinit var logoIntro: LogoIntroView
+    /** True while DOT → CAPSULE should play the cinematic logo intro. */
+    private var introPending = false
     private lateinit var expandedHeader: LinearLayout
     private lateinit var heroOrb: CoreOrbView
     private lateinit var heroTitle: TextView
@@ -603,6 +607,21 @@ class FloatingChatHeadService : Service() {
             visibility = View.GONE
         }
         rootView.addView(auraRim)
+
+        // Topmost: cinematic Marcus logo intro played as the point opens into the nudge.
+        logoIntro = LogoIntroView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            landingPoint = landing@{
+                if (pillArt.width == 0) return@landing null
+                android.graphics.PointF(
+                    capsule.left + compactRow.left + pillArt.left + pillArt.width / 2f,
+                    capsule.top + compactRow.top + pillArt.top + pillArt.height / 2f
+                )
+            }
+        }
+        rootView.addView(logoIntro)
 
         windowParams = windowParamsFor(geo.geometry.dotWindowPx, geo.geometry.dotWindowPx, currentWindowY(geo.geometry.dotWindowPx))
         windowManager.addView(rootView, windowParams)
@@ -1090,12 +1109,14 @@ class FloatingChatHeadService : Service() {
      * mode. Shared by the initial DOT state and every transition.
      */
     private fun applyModeChrome(animated: Boolean) {
-        if (!::capsule.isInitialized || !::dotView.isInitialized) return
+        if (!::capsule.isInitialized || !::dotView.isInitialized || !::logoIntro.isInitialized) return
         val geo = geometry ?: return
         val expandedLook = islandMode == IslandMode.EXPANDED
         syncMoods()
         when (islandMode) {
             IslandMode.DOT -> {
+                introPending = false
+                logoIntro.stop()
                 capsule.visibility = View.GONE
                 dotView.visibility = View.VISIBLE
                 auraOrb.visibility = View.GONE
@@ -1122,7 +1143,18 @@ class FloatingChatHeadService : Service() {
                 auraRim.cornerDp = if (animated) liveRadiusDp else COMPACT_RADIUS_DP
                 auraRim.visibility = View.VISIBLE
                 auraRim.startAura()
-                if (animated) {
+                if (animated && introPending) {
+                    // Cinematic logo intro: flare → emblem title card → flies into the
+                    // mini core; the nudge content lands right behind it.
+                    introPending = false
+                    logoIntro.mood = currentMood()
+                    logoIntro.play()
+                    val land = LogoIntroView.LANDING_MS
+                    reveal(pillArt, land - 160, fromScale = 0.2f, durationMs = 520, overshoot = 2.2f)
+                    reveal(capsuleLabel, land - 60, fromTranslateX = -dp(10).toFloat(), durationMs = 420)
+                    reveal(compactWave, land - 60, fromScale = 0.4f, durationMs = 420)
+                    reveal(controlIcon, land, fromScale = 0.3f, durationMs = 460, overshoot = 1.8f)
+                } else if (animated) {
                     reveal(pillArt, 90, fromScale = 0.35f, durationMs = 480)
                     reveal(capsuleLabel, 150, fromTranslateX = -dp(6).toFloat())
                     reveal(compactWave, 150, fromScale = 0.6f)
@@ -1133,6 +1165,8 @@ class FloatingChatHeadService : Service() {
                 updateCapsuleChrome()
             }
             IslandMode.EXPANDED -> {
+                introPending = false
+                logoIntro.stop()
                 dotView.visibility = View.GONE
                 capsule.visibility = View.VISIBLE
                 capsule.setPadding(dp(16), dp(10), dp(16), dp(16))
@@ -1282,6 +1316,7 @@ class FloatingChatHeadService : Service() {
             detailText.text = ""
             confirmArmed = false
         }
+        introPending = islandMode == IslandMode.DOT
         islandMode = IslandMode.CAPSULE
         lastIslandActivityMs = SystemClock.uptimeMillis()
         applyModeChrome(animated = true)
