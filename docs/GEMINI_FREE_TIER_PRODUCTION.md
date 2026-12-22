@@ -155,3 +155,24 @@ look at the user's own words picks the smallest package that can answer:
 | follow-up (`iska`, `aur`, `uska`, <= 3 words) | full | 6 turns | none | no |
 | anything about the user (`mujhe`, `mera`, `yaad`) | full | 2–6 turns | 3 memories / 400 chars | no |
 | phone command | local planner, usually zero model tokens; unresolved commands use the planner prompt (~357 tokens) |
+
+## Free tier now: local caps off
+
+The Gemini free tier is capped by Google, not by us, so the owner asked for the
+local day/month ceilings to stay out of the way until a paid key is added.
+
+- `JARVIS_REMOTE_HARD_CAPS=false` turns the four request/token ceilings and the
+  two USD ceilings into "unlimited". Per-request ceilings (`maxInputTokens`,
+  `maxOutputTokens`, `usdPerRequest`) and the emergency stop still apply, and the
+  ledger still records every request.
+- `/api/spending/status` then reports `capsEnabled: false` and `null` for each
+  window limit and remaining value.
+- To put caps back when a paid key arrives: remove or set
+  `JARVIS_REMOTE_HARD_CAPS=true`, then set `JARVIS_REMOTE_REQUEST_LIMIT_DAY`,
+  `_MONTH`, `JARVIS_REMOTE_TOKEN_LIMIT_DAY`, `_MONTH`,
+  `JARVIS_REMOTE_USD_LIMIT_DAY`, `_MONTH` (max allowed: 100 requests/day,
+  1,000/month, 250,000 tokens/day, 2,000,000/month, $25/day, $100/month).
+  Env changes only take effect in a new deployment.
+- The legacy trace budget (`JARVIS_BUDGET_DAILY_USD` / `_MONTHLY_USD`, hard stop
+  on by default) is separate from the guard and is raised to $25 / $100 while
+  the free tier is in use.
