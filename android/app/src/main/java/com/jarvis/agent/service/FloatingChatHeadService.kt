@@ -69,7 +69,7 @@ import com.jarvis.agent.service.island.IslandMood
 import com.jarvis.agent.service.island.IslandPalette
 import com.jarvis.agent.service.island.IslandWaveView
 import com.jarvis.agent.service.island.LogoIntroView
-import com.jarvis.agent.service.island.AnimeCompanionView
+import com.jarvis.agent.service.island.CompanionVideoView
 import com.jarvis.agent.service.island.IntentRouter
 import com.jarvis.agent.service.island.JarvisOrchestrator
 import com.jarvis.agent.service.island.ProactiveVoicePolicy
@@ -137,7 +137,7 @@ class FloatingChatHeadService : Service() {
     private var micForeground = false
     private lateinit var expandedHeader: LinearLayout
     private lateinit var heroOrb: CoreOrbView
-    private lateinit var companion: AnimeCompanionView
+    private lateinit var companion: CompanionVideoView
     private lateinit var diagRow: LinearLayout
     private lateinit var diagMic: TextView
     private lateinit var diagService: TextView
@@ -207,7 +207,7 @@ class FloatingChatHeadService : Service() {
     /** Idle-in-expanded/capsule guard: 5s without activity folds back to the dot. */
     private val idleCheckRunnable = object : Runnable {
         override fun run() {
-            if (islandMode == IslandMode.DOT) return
+            if (islandMode == IslandMode.DOT || islandMode == IslandMode.EXPANDED) return
             val approvalVisible = ::approvalRow.isInitialized && approvalRow.visibility == View.VISIBLE
             val active = uiState == DynamicIslandState.SPEAKING ||
                 (isMuted() && islandMode == IslandMode.CAPSULE) ||
@@ -481,7 +481,7 @@ class FloatingChatHeadService : Service() {
         rootView = FrameLayout(this).apply {
             setPadding(0, 0, 0, 0)
             clipChildren = true
-            contentDescription = "Marcus Dynamic Island. Tap to talk, swipe down to expand."
+            contentDescription = "Marcus Dynamic Island. Tap to talk. On the island, swipe down to expand and swipe up to close."
             setOnTouchListener(::handleIslandTouch)
         }
 
@@ -586,11 +586,11 @@ class FloatingChatHeadService : Service() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         // Simple expanded look: calm anime companion instead of the big orb.
-        companion = AnimeCompanionView(this)
-        expandedHeader.addView(companion, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)))
+        companion = CompanionVideoView(this)
+        expandedHeader.addView(companion, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         expandedHeader.addView(heroTitle, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(2) })
+        ).apply { topMargin = dp(10) })
         expandedHeader.addView(heroState, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(6) })
@@ -720,7 +720,7 @@ class FloatingChatHeadService : Service() {
         val body = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             if (expandedLook) {
-                intArrayOf(Color.argb(200, 18, 18, 24), Color.argb(214, 8, 8, 12), Color.argb(232, 3, 3, 5))
+                intArrayOf(Color.argb(246, 24, 12, 46), Color.argb(250, 11, 6, 26), Color.argb(255, 4, 3, 10))
             } else {
                 intArrayOf(Color.argb(255, 26, 26, 32), Color.argb(255, 10, 10, 13), Color.argb(255, 3, 3, 5))
             }
@@ -754,7 +754,7 @@ class FloatingChatHeadService : Service() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx
             setColor(Color.TRANSPARENT)
-            setStroke(dp(1), Color.argb(if (expandedLook) 22 else 30, 255, 255, 255))
+            setStroke(dp(1), if (expandedLook) Color.argb(70, 168, 120, 255) else Color.argb(30, 255, 255, 255))
         }
         return LayerDrawable(arrayOf(body, bevel, shade, hairline))
     }
@@ -838,10 +838,21 @@ class FloatingChatHeadService : Service() {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!gestureConsumed && event.rawY - touchDownY > dp(36)) {
-                    gestureConsumed = true
-                    if (islandMode != IslandMode.EXPANDED) {
-                        handler.post { expandIsland() }
+                if (!gestureConsumed) {
+                    val dy = event.rawY - touchDownY
+                    when (islandMode) {
+                        // Resting dot: no swipe — only a tap or the wake word opens it.
+                        IslandMode.DOT -> Unit
+                        // Nudge: even a light swipe down expands it.
+                        IslandMode.CAPSULE -> if (dy > dp(10)) {
+                            gestureConsumed = true
+                            handler.post { expandIsland() }
+                        }
+                        // Expanded: only a swipe up folds it back to the dot.
+                        IslandMode.EXPANDED -> if (dy < -dp(22)) {
+                            gestureConsumed = true
+                            handler.post { goDot(userInitiated = true) }
+                        }
                     }
                 }
                 return true
@@ -851,7 +862,7 @@ class FloatingChatHeadService : Service() {
                     val dx = abs(event.rawX - touchDownX)
                     val dy = abs(event.rawY - touchDownY)
                     val dt = SystemClock.uptimeMillis() - touchDownMs
-                    if (dx < dp(18) && dy < dp(18) && dt < 400) {
+                    if (dx < dp(14) && dy < dp(12) && dt < 400) {
                         onIslandTapped()
                     }
                 }
@@ -897,7 +908,12 @@ class FloatingChatHeadService : Service() {
             }
             IslandMode.EXPANDED -> {
                 val approvalVisible = approvalRow.visibility == View.VISIBLE
-                if (!approvalVisible) goDot()
+                when {
+                    approvalVisible -> Unit
+                    MarcusVoiceEngine.isSpeaking() -> stopSpeaking()
+                    listenMode == ListenMode.ONE_SHOT -> Unit
+                    else -> beginVoiceSession()
+                }
             }
         }
     }
@@ -1476,10 +1492,8 @@ class FloatingChatHeadService : Service() {
     /** DOT → CAPSULE, without starting listening (callers decide). */
     private fun setCapsule() {
         if (islandMode == IslandMode.CAPSULE) return
-        if (islandMode == IslandMode.EXPANDED) {
-            detailText.text = ""
-            confirmArmed = false
-        }
+        // The expanded panel only folds when the user swipes it up.
+        if (islandMode == IslandMode.EXPANDED) return
         introPending = islandMode == IslandMode.DOT
         islandMode = IslandMode.CAPSULE
         lastIslandActivityMs = SystemClock.uptimeMillis()
@@ -1516,7 +1530,11 @@ class FloatingChatHeadService : Service() {
     }
 
     /** Everything folds back into the resting dot. */
-    private fun goDot() {
+    private fun goDot(userInitiated: Boolean = false) {
+        if (islandMode == IslandMode.EXPANDED && !userInitiated) {
+            holdExpanded()
+            return
+        }
         cancelSilenceDot()
         wakePromptRunnable?.let { handler.removeCallbacks(it) }
         wakePromptRunnable = null
@@ -1543,6 +1561,30 @@ class FloatingChatHeadService : Service() {
         if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
             handler.postDelayed(wakeRestartRunnable, 250)
         }
+    }
+
+    /**
+     * The expanded panel never folds by itself (silence, errors, idle): the turn
+     * just ends and the panel stays open until the user swipes it up.
+     */
+    private fun holdExpanded() {
+        cancelSilenceDot()
+        wakePromptRunnable?.let { handler.removeCallbacks(it) }
+        wakePromptRunnable = null
+        cancelIdleCheck()
+        cancelSilenceFollowUp()
+        if (listenMode == ListenMode.ONE_SHOT) stopListeningInternal()
+        voiceSessionActive = false
+        sessionUnresolved = false
+        if (!MarcusVoiceEngine.isSpeaking() &&
+            uiState != DynamicIslandState.THINKING && uiState != DynamicIslandState.EXECUTING
+        ) {
+            uiState = if (::detailText.isInitialized && detailText.text.isNotBlank()) DynamicIslandState.RESULT
+            else DynamicIslandState.WAITING
+        }
+        updateCapsuleChrome()
+        runCatching { syncMoods() }
+        refreshDiagnosticsSafe()
     }
 
     // -------------------------------------------------------------------- state
@@ -2282,7 +2324,7 @@ class FloatingChatHeadService : Service() {
             .setLargeIcon(com.jarvis.agent.notification.MarcusNotifications.appIconBitmap(this))
             .setColor(com.jarvis.agent.notification.MarcusNotifications.ACCENT)
             .setContentTitle("Marcus Dynamic Island")
-            .setContentText("Tap the dot to talk · swipe down to expand.")
+            .setContentText("Tap the dot to talk · swipe the island down to expand.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
                     "User-initiated top dot/capsule. Android may restrict or stop background work; " +
