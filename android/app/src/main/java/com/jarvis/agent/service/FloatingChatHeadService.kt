@@ -251,27 +251,29 @@ class FloatingChatHeadService : Service() {
     private fun wakeBackoffMs(): Long =
         minOf(500L * (1L shl wakeFailureCount.coerceAtMost(6)), 30_000L)
 
-    private val wakeRestartRunnable = Runnable {
-        if (!wakeSessionActive || listenMode != ListenMode.NONE || isMuted()) return@Runnable
-        // Never open the mic while Marcus is speaking: the recognizer would
-        // transcribe our own voice and re-trigger the wake path in a loop.
-        if (MarcusVoiceEngine.isSpeaking()) return@Runnable
-        val cooldown = wakeResumeAtMs - SystemClock.uptimeMillis()
-        if (cooldown > 0L) {
-            handler.postDelayed(wakeRestartRunnable, cooldown)
-            return@Runnable
+    private val wakeRestartRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!wakeSessionActive || listenMode != ListenMode.NONE || isMuted()) return
+            // Never open the mic while Marcus is speaking: the recognizer would
+            // transcribe our own voice and re-trigger the wake path in a loop.
+            if (MarcusVoiceEngine.isSpeaking()) return
+            val cooldown = wakeResumeAtMs - SystemClock.uptimeMillis()
+            if (cooldown > 0L) {
+                handler.postDelayed(this, cooldown)
+                return
+            }
+            handler.postDelayed(
+                {
+                    if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted() &&
+                        !MarcusVoiceEngine.isSpeaking()
+                    ) {
+                        startWakeRecognizer()
+                    }
+                },
+                wakeBackoffMs()
+            )
+            wakeFailureCount++
         }
-        handler.postDelayed(
-            {
-                if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted() &&
-                    !MarcusVoiceEngine.isSpeaking()
-                ) {
-                    startWakeRecognizer()
-                }
-            },
-            wakeBackoffMs()
-        )
-        wakeFailureCount++
     }
 
     companion object {
