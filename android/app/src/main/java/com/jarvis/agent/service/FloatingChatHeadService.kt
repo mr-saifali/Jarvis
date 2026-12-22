@@ -247,7 +247,8 @@ class FloatingChatHeadService : Service() {
         // noise) pushes the window out again, even if a callback was missed.
         val quietFor = SystemClock.uptimeMillis() - lastVoiceActivityMs
         if (quietFor < SILENCE_TO_DOT_MS) {
-            handler.postDelayed(this, SILENCE_TO_DOT_MS - quietFor)
+            // Named reference, not `this`: the runnable is a SAM lambda here.
+            handler.postDelayed(silenceDotRunnable, SILENCE_TO_DOT_MS - quietFor)
             return@Runnable
         }
         stopListeningInternal()
