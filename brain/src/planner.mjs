@@ -11,6 +11,7 @@ const SENSITIVE_TYPES = new Set([
   "make_call",
   "reply_notification",
   "take_screenshot",
+  "take_photo",
   "ui_tap",
   "ui_scroll",
   "lock_screen",
@@ -173,6 +174,22 @@ function extractActionsDeterministic(text) {
       type: "take_screenshot",
       label: "Take screenshot",
       requiresUnlock: false
+    });
+  }
+
+  // Photo / selfie: "ek photo lo", "click a photo", "back camera se photo lo".
+  // Sirf saaf imperative phrasing match hoti hai — "photo bhejo"/"photo dikhao"
+  // jaise requests yahan nahi aate.
+  const photoRequested =
+    /\b(?:take|click|capture|snap|kheench|kheech|khincho|khicho)\s+(?:a\s+|an\s+|the\s+)?(?:photo|picture|selfie)\b/i.test(text)
+    || /\b(?:photo|picture|selfie)\s+(?:lo|le|lo\s+na|kheench|kheech|khincho|khicho|click\s+karo|khich\s+do)\b/i.test(text);
+  if (photoRequested) {
+    const backCamera = /\b(?:back|rear)\s+camera\b/i.test(text);
+    actions.push({
+      type: "take_photo",
+      camera: backCamera ? "back" : "front",
+      label: `Take photo with ${backCamera ? "back" : "front"} camera`,
+      requiresUnlock: true
     });
   }
 

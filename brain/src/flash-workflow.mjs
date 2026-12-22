@@ -1,8 +1,8 @@
 // The model selects operations; the server supplies labels, permission gates and
 // execution policy. Never trust model-generated device actions or status fields.
 export const compoundRequest = text => /;|[,\n]\s*(?:open|set|turn|start|pause|play|next|notify|brightness|volume|timer|dnd|flashlight)\b|\b(?:and then|then|and|aur|phir|fir)\b|और|फिर/iu.test(text);
-const tools = ['set_dnd','set_flashlight','set_brightness','set_volume','open_app','set_timer','notify','open_settings','media_control','set_alarm'];
-export const workflowInstruction = `Plan ALL parts of this immediate phone request in their original order. Use 2–8 steps. Each step has exactly two string fields: tool and value. Supported tools: set_dnd and set_flashlight (on/off), set_brightness (5–100 percent, digits only), set_volume (0–100 percent, digits only), open_app (app name), set_timer (seconds), notify (literal notification text), open_settings (wifi/bluetooth/sound/battery: open a settings screen only, never claim to toggle), media_control (play/pause/next/previous), set_alarm (absolute local time in 24h HH:MM). Never invent a missing duration, level, recipient or action. Do not substitute notify for sending a message. If any part is unsupported, ambiguous, conditional, scheduled or not requested, return an empty steps array. Return JSON only.`;
+const tools = ['set_dnd','set_flashlight','set_brightness','set_volume','open_app','set_timer','notify','open_settings','media_control','set_alarm','take_photo'];
+export const workflowInstruction = `Plan ALL parts of this immediate phone request in their original order. Use 2–8 steps. Each step has exactly two string fields: tool and value. Supported tools: set_dnd and set_flashlight (on/off), set_brightness (5–100 percent, digits only), set_volume (0–100 percent, digits only), open_app (app name), set_timer (seconds), notify (literal notification text), open_settings (wifi/bluetooth/sound/battery: open a settings screen only, never claim to toggle), media_control (play/pause/next/previous), set_alarm (absolute local time in 24h HH:MM), take_photo (front or back). Never invent a missing duration, level, recipient or action. Do not substitute notify for sending a message. If any part is unsupported, ambiguous, conditional, scheduled or not requested, return an empty steps array. Return JSON only.`;
 export const workflowSchema = {type:'OBJECT',required:['steps'],properties:{steps:{type:'ARRAY',items:{type:'OBJECT',required:['tool','value'],properties:{tool:{type:'STRING',enum:tools},value:{type:'STRING'}}}}}};
 export function validateWorkflow(data, minSteps = 2) {
   const invalid = () => { throw Object.assign(new Error('Cannot safely plan every step. Nothing was queued. Specify each app, setting or timer separately.'),{status:400}); };
@@ -33,6 +33,10 @@ export function validateWorkflow(data, minSteps = 2) {
       return {...base,app:value,label:`Open ${value}`};
     }
     if (type==='notify') return {...base,message:value,title:'Marcus',label:`Notify: ${value}`};
+    if (type==='take_photo') {
+      if (!['front','back'].includes(value)) invalid();
+      return {...base,requiresUnlock:true,camera:value,label:`Take photo with ${value} camera`};
+    }
     if (!/^\d{1,5}$/.test(value)) invalid();
     const n=Number(value);
     if (type==='set_timer') {

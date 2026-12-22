@@ -168,6 +168,20 @@
     "requirementKeys": ["accessibility", "android_28", "approval"]
   },
   {
+    "id": "camera-photo",
+    "name": "Camera photo capture",
+    "category": "Device control",
+    "description": "Take a photo by voice or text — a selfie with the front camera by default, or the back camera when you ask for it.",
+    "details": "Marcus opens its own brief capture screen instead of the system Camera app, takes one photo and saves it to the gallery (Pictures/Marcus on Android 10+). The Android camera privacy indicator appears while capturing. Photos are never uploaded by this ability. Explicit approval is required, camera permission must be granted and the screen must be unlocked.",
+    "examples": ["Marcus, ek photo lo", "Click a photo from back camera"],
+    "status": "limited",
+    "execution": "On-phone + approval",
+    "voice": true,
+    "sensitive": true,
+    "requirements": ["Camera permission", "Unlocked screen", "Explicit approval", "Display over other apps (for background voice commands)"],
+    "requirementKeys": ["camera", "approval"]
+  },
+  {
     "id": "app-launcher",
     "name": "Installed app launcher",
     "category": "Device control",
