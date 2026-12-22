@@ -86,6 +86,17 @@ object MarcusPersonaEngine {
         RegexOption.IGNORE_CASE
     )
 
+    /**
+     * Said when the wake word opened the nudge and nothing followed. Short,
+     * because it is spoken into a quiet room and long lines feel like scolding.
+     */
+    fun wakeGreeting(hour: Int): String = when (hour) {
+        in 5..11 -> "Good morning, my lord. Boliye."
+        in 17..21 -> "Good evening, my lord. Boliye."
+        in 22..23, in 0..4 -> "Haan my lord, sun raha hoon."
+        else -> "Haan my lord, boliye."
+    }
+
     fun stripWakeWord(input: String): String {
         val raw = input.trim()
         if (retiredWakeWord.containsMatchIn(raw)) return ""

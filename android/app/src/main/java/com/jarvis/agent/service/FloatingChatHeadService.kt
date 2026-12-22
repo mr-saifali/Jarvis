@@ -200,6 +200,12 @@ class FloatingChatHeadService : Service() {
     private var gestureConsumed = false
     private var lastWakeHandledMs = 0L
 
+    /**
+     * A wake word opened this turn and nothing has been said yet. Used to greet
+     * the user instead of folding silently when no command follows.
+     */
+    private var wakeTurnOpen = false
+
     /** Last moment the microphone actually carried something (speech or noise). */
     private var lastVoiceActivityMs = 0L
 
@@ -1825,6 +1831,7 @@ class FloatingChatHeadService : Service() {
                     }
 
                     override fun onBeginningOfSpeech() {
+                        wakeTurnOpen = false
                         scheduleSilenceDot()
                         cancelSilenceFollowUp()
                         lastIslandActivityMs = SystemClock.uptimeMillis()
@@ -1860,7 +1867,10 @@ class FloatingChatHeadService : Service() {
                         lastRecognizerError = error
                         lastRecognizerErrorMs = SystemClock.uptimeMillis()
                         refreshDiagnosticsSafe()
-                        if (wasOneShot && !onDot) {
+                        if (wasOneShot && wakeTurnOpen && !onDot) {
+                            // Wake word, then silence: greet instead of vanishing.
+                            greetSilentWake()
+                        } else if (wasOneShot && !onDot) {
                             // Nothing usable was said → fold back to the dot.
                             goDot()
                         } else if (wasOneShot) {
@@ -1884,6 +1894,10 @@ class FloatingChatHeadService : Service() {
                         cancelSilenceDot()
                         cancelSilenceFollowUp()
                         if (spoken.isEmpty()) {
+                            if (mode == ListenMode.ONE_SHOT && wakeTurnOpen) {
+                                greetSilentWake()
+                                return
+                            }
                             if (mode == ListenMode.WAKE && wakeSessionActive) {
                                 handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
                             } else if (islandMode != IslandMode.DOT) {
@@ -1910,6 +1924,7 @@ class FloatingChatHeadService : Service() {
                             .orEmpty()
                             .trim()
                         if (text.isBlank()) return
+                        wakeTurnOpen = false
                         scheduleSilenceDot()
                         lastIslandActivityMs = SystemClock.uptimeMillis()
                         if (listenMode == ListenMode.ONE_SHOT) {
@@ -1983,6 +1998,7 @@ class FloatingChatHeadService : Service() {
             // by itself; Marcus waits silently for a real command. A wake hit is
             // not a tap, so proactive follow-ups stay disarmed.
             MarcusLogStore.append("Island: wake phrase heard — opening the nudge")
+            wakeTurnOpen = true
             wakeResumeAtMs = now + WAKE_RESUME_AFTER_SPEECH_MS
             beginVoiceSession(userTurn = false)
             return
@@ -2115,10 +2131,31 @@ class FloatingChatHeadService : Service() {
         )
     }
 
+    /** "Marcus" … silence: one short greeting, then back to the resting dot. */
+    private fun greetSilentWake() {
+        if (!wakeTurnOpen) return
+        wakeTurnOpen = false
+        val line = MarcusPersonaEngine.wakeGreeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+        MarcusLogStore.append("Island: wake turn empty — greeting")
+        if (islandMode == IslandMode.EXPANDED) {
+            detailText.text = line
+            detailScroll.visibility = View.VISIBLE
+            fitDetailHeight()
+        }
+        runCatching {
+            MarcusVoiceEngine.speak(
+                applicationContext, line,
+                OperatorProfileStore(applicationContext).profile.language
+            )
+        }
+        goDot()
+    }
+
     // ------------------------------------------------------------ command flow
 
     private fun submitCommand(command: String, source: String) {
         if (busy) return
+        wakeTurnOpen = false
         busy = true
         cancelSilenceDot()
         cancelSilenceFollowUp()
