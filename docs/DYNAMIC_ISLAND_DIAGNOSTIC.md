@@ -265,3 +265,51 @@ so the capsule/panel can swap mic ⇄ stop and know exactly when speech ends.
   `jarvis_daemon_channel`) are now explicitly silent (`setSound(null, null)`,
   `enableVibration(false)`, `.setSilent(true)`), and only user-visible high
   importance channels (Marcus Alerts, Reminders) make a sound.
+
+
+## v3.11.1 — resting dot is silent, touch expands immediately
+
+Two field reports: the resting dot sometimes made a **pop sound by itself**
+while sitting on screen, and touching the island did not expand it.
+
+### Why it sounded off on its own (root cause)
+
+Wake listening runs as a visible foreground-service `SpeechRecognizer`
+session whenever "Wake listening" is on. The v3.7.6–v3.11.0 flow treated a
+phrase-only hit as a conversation start:
+
+- `onPartialResults` matched `IntentRouter.containsWakePhrase` and called
+  `handleWakeTranscript(after.ifBlank { "Hey Marcus" })`, so any partial
+  transcript containing "marcus" (including ambient noise) fired the wake path.
+- `handleWakeTranscript` formed the capsule and, `360 ms` later,
+  `wakePromptRunnable` called `MarcusVoiceEngine.speak(… "I am here, my lord.")`.
+- `onResults` blank / `onError` / `goDot()` re-armed the recognizer every
+  250 ms with `wakeRestartRunnable`, so the loop could repeat.
+
+No ringtone, `SoundPool`, `ToneGenerator` or notification sound exists in the
+island code — the pop was TTS from that wake acknowledgement.
+
+### What changed
+
+- **Phrase-only wake is silent.** `handleWakeTranscript` with no command after
+  the phrase logs and returns: no capsule, no `WAKE_DETECTED`, no TTS. On the
+  dot, wake listening resumes after a short pause (`WAKE_RESUME_AFTER_SPEECH_MS`).
+- **Partial results never trigger wake.** Only a final `onResults` transcript
+  with a real command after the phrase ("Hey Marcus, call mom") acts.
+- **Wake listening never hears Marcus.** It pauses while TTS is speaking
+  (`onSpeakingChanged(true)` cancels a `WAKE` listen) and `wakeRestartRunnable`
+  refuses to start while `MarcusVoiceEngine.isSpeaking()` or inside the
+  post-speech cooldown.
+- **Proactive follow-up only for user turns.** `scheduleSilenceFollowUp()` is no
+  longer armed by `startWakeRecognizer()`, and `fireSilenceFollowUp()` requires
+  `userInitiatedSession` (tap / expand), so passive wake listening can never
+  speak "I am still here, my lord.".
+- **Touch expands immediately.** `onIslandTapped()` now calls `expandIsland()`
+  for both DOT and CAPSULE (single tap, tap slop `14×12 dp`, any press length);
+  the mic/stop control stays its own click target, swipe-down still expands and
+  swipe-up on the panel still folds to the dot. EXPANDED tap keeps its
+  start-turn / stop-speaking behaviour.
+
+Voice honesty is unchanged: `SpeechRecognizer` has no always-on hotword
+detection, so wake listening remains a visible foreground-service session; it
+just no longer speaks or opens anything unless it hears a command.
