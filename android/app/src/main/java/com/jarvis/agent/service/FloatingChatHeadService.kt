@@ -1822,7 +1822,20 @@ class FloatingChatHeadService : Service() {
     private fun createRecognizer(wakeMode: Boolean) {
         val generation = ++recognizerGeneration
         try {
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            // The beep comes from the Google app's cloud recogniser, not from us.
+            // The on-device recogniser (Android 12+) runs inside the platform and
+            // stays silent, which is what makes Assistant-style wake listening
+            // possible at all. Fall back to the cloud one only when missing.
+            val onDevice = wakeMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(this) }.getOrDefault(false)
+            if (wakeMode) {
+                MarcusLogStore.append(
+                    "Island: wake engine ${if (onDevice) "on-device (silent)" else "cloud (system beep possible)"}"
+                )
+            }
+            val engine = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+                else SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer = engine.apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
                         wakeFailureCount = 0
@@ -1953,6 +1966,7 @@ class FloatingChatHeadService : Service() {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, OperatorProfileStore(applicationContext).profile.language)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    if (wakeMode) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                     // One session = one system beep. A wake session therefore stays
                     // open far longer, while a command session keeps its quick 1.8s
                     // end-of-speech so the answer is not delayed.
