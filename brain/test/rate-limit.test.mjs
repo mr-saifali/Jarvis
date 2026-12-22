@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { ModelUnavailable } from "../src/llm/models.mjs";
 import { llmComplete, resetRouter } from "../src/llm/index.mjs";
 import { callProvider } from "../src/llm/providers.mjs";
-import { parseRetryAfterMs, modelHttpError, isRateLimited } from "../src/llm/provider-errors.mjs";
+import { parseRetryAfterMs, modelHttpError, isRateLimited, nextPacificMidnight } from "../src/llm/provider-errors.mjs";
 import { chat } from "../src/chat/session.mjs";
 import { executeWithToolCalling } from "../src/agent/tool-agent.mjs";
 import { enableRemoteRequestsForTests } from "./remote-test-helper.mjs";
@@ -158,6 +161,104 @@ test("llmComplete skips retrying when the provider asks for a long wait", async 
     (error) => error.code === "RATE_LIMITED" && error.retryAfterMs === 45000
   );
   assert.equal(fetcher.mock.callCount(), 1);
+});
+
+const DAILY_QUOTA_BODY = {
+  error: {
+    message: "You exceeded your current quota. Quota exceeded for metric: generate_content_free_tier_requests, limit: 20, " +
+      "model: gemini-3.8-flash, description: Generate content requests per day limit exceeded on Free Tier."
+  }
+};
+
+function geminiEnv(t) {
+  isolateProviderEnv(t);
+  process.env.GEMINI_API_KEY = "dummy-test-key";
+  process.env.JARVIS_LLM_MODEL = "google:gemini-3.8-flash";
+}
+
+test("llmComplete does not repeat a timed-out attempt", async (t) => {
+  geminiEnv(t);
+  const fetcher = t.mock.method(globalThis, "fetch", async () => {
+    throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  });
+  await assert.rejects(
+    llmComplete({ task: "chat", store: chatStore(), messages: [{ role: "user", content: "hello" }] }),
+    (error) => error.code === "PROVIDER_TIMEOUT"
+  );
+  assert.equal(fetcher.mock.callCount(), 1);
+});
+
+test("an exhausted daily provider quota is not retried, even with a short retry hint", async (t) => {
+  geminiEnv(t);
+  const fetcher = t.mock.method(globalThis, "fetch", async () => response(DAILY_QUOTA_BODY, 429, { "retry-after": "1" }));
+  await assert.rejects(
+    llmComplete({ task: "chat", store: chatStore(), messages: [{ role: "user", content: "hello" }] }),
+    (error) => {
+      assert.equal(error.code, "QUOTA_EXCEEDED");
+      assert.equal(isRateLimited(error), true);
+      assert.equal(error.resetAt, nextPacificMidnight());
+      return true;
+    }
+  );
+  assert.equal(fetcher.mock.callCount(), 1);
+});
+
+test("Google's daily quota reset is the next midnight Pacific, across clock changes", () => {
+  const cases = [
+    ["2026-12-22T03:44:00.500Z", "2026-12-22T08:00:00.000Z"], // winter
+    ["2026-07-01T07:00:00.000Z", "2026-07-02T07:00:00.000Z"], // summer, exactly at a reset
+    ["2027-03-14T09:30:00.000Z", "2027-03-15T07:00:00.000Z"], // 23-hour day
+    ["2026-11-01T07:30:00.000Z", "2026-11-02T08:00:00.000Z"] // 25-hour day
+  ];
+  for (const [now, reset] of cases) {
+    assert.equal(new Date(nextPacificMidnight(Date.parse(now))).toISOString(), reset);
+  }
+});
+
+test("a failed chat message costs one request and names the real cause", async (t) => {
+  geminiEnv(t);
+  const timeout = () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); };
+  const cases = [
+    { fetch: () => response({ error: { message: "high demand" } }, 503), code: "PROVIDER_UNAVAILABLE", reply: /bahut load/ },
+    { fetch: timeout, code: "PROVIDER_TIMEOUT", reply: /time par jawab nahi/ },
+    { fetch: () => response(DAILY_QUOTA_BODY, 429), code: "QUOTA_EXCEEDED", reply: /daily quota .* \d{1,2} \w+, \d{1,2}:\d{2} [ap]m par reset hoga/ }
+  ];
+  for (const expected of cases) {
+    const fetcher = t.mock.method(globalThis, "fetch", async () => expected.fetch());
+    const result = await chat(chatStore(), { message: "hello" });
+    assert.equal(fetcher.mock.callCount(), 1, expected.code);
+    assert.equal(result.modelErrorCode, expected.code);
+    assert.match(result.reply, expected.reply);
+    assert.doesNotMatch(result.reply, /rate limit|ek minute/i);
+    fetcher.mock.restore();
+  }
+});
+
+test("MARCUS's own daily cap is reported with its reset time, not as a brief rate limit", async (t) => {
+  geminiEnv(t);
+  const directory = mkdtempSync(path.join(tmpdir(), "jarvis-daily-cap-"));
+  const original = [process.env.JARVIS_REMOTE_REQUEST_LIMIT_DAY, process.env.JARVIS_SPENDING_LEDGER_PATH];
+  t.after(() => {
+    [process.env.JARVIS_REMOTE_REQUEST_LIMIT_DAY, process.env.JARVIS_SPENDING_LEDGER_PATH] = original;
+    rmSync(directory, { recursive: true, force: true });
+  });
+  process.env.JARVIS_REMOTE_REQUEST_LIMIT_DAY = "1";
+  process.env.JARVIS_SPENDING_LEDGER_PATH = path.join(directory, "ledger.json");
+  const fetcher = t.mock.method(globalThis, "fetch", async () => response({
+    candidates: [{ content: { parts: [{ text: "Hello." }] }, finishReason: "STOP" }],
+    usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 3 }
+  }));
+
+  // An unrecognised stored timezone must not break the explanation.
+  const store = { ...chatStore(), getSettings: async () => ({ timezone: "Not/AZone" }) };
+  assert.equal((await chat(store, { message: "hello" })).reply, "Hello.");
+  const blocked = await chat(store, { message: "hello again" });
+
+  assert.equal(fetcher.mock.callCount(), 1);
+  assert.equal(blocked.modelErrorCode, "REQUEST_DAY_LIMIT");
+  assert.match(blocked.reply, /MARCUS ki apni daily model limit/);
+  assert.match(blocked.reply, /\d{1,2} \w+, \d{1,2}:\d{2} [ap]m ke baad/);
+  assert.doesNotMatch(blocked.reply, /rate limit|ek minute/i);
 });
 
 test("chat keeps a calm rate-limit reply while logs retain provider detail", async (t) => {

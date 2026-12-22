@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { LocalJsonStore } from "../src/store.mjs";
 import { routeAndExecute } from "../src/chat/action-router.mjs";
+import { enableRemoteRequestsForTests } from "./remote-test-helper.mjs";
 
 function fixture(t) {
   const dir = mkdtempSync(path.join(tmpdir(), "marcus-action-router-"));
@@ -93,4 +94,66 @@ test("device actions retain queued receipts and honest execution language", asyn
   assert.match(result.reply, /not confirmed|acknowledges/i);
   assert.doesNotMatch(result.reply, /it\.\./);
   assert.equal((await store.listCommands()).length, 1);
+});
+
+/** Opt this test in to a mocked Gemini; returns the request bodies it received. */
+function mockGemini(t, part) {
+  const keys = ["GEMINI_API_KEY", "GEMINI_FLASH_MODEL", "JARVIS_LLM_MODEL"];
+  const original = keys.map((key) => process.env[key]);
+  const restoreRemote = enableRemoteRequestsForTests();
+  process.env.GEMINI_API_KEY = "dummy-test-key";
+  process.env.GEMINI_FLASH_MODEL = "gemini-3.8-flash";
+  process.env.JARVIS_LLM_MODEL = "google:gemini-3.8-flash";
+  t.after(() => {
+    restoreRemote();
+    keys.forEach((key, index) => {
+      if (original[index] === undefined) delete process.env[key];
+      else process.env[key] = original[index];
+    });
+  });
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    bodies.push(JSON.parse(options.body));
+    return new Response(JSON.stringify({
+      candidates: [{ content: { role: "model", parts: [part] }, finishReason: "STOP" }],
+      usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 5 }
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  });
+  return bodies;
+}
+
+test("an unclear message gets its answer from a single model request", async (t) => {
+  const store = await setup(t);
+  const bodies = mockGemini(t, { text: "AutoCAD is a drafting tool, my lord." });
+  const result = await request(store, "AutoCAD");
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0].tools[0].functionDeclarations[0].name, "run_phone_command");
+  assert.equal(result.reply, "AutoCAD is a drafting tool, my lord.");
+  assert.equal(result.modelUsed, true);
+  assert.equal((await store.listCommands()).length, 0);
+});
+
+test("the same single request can turn an unclear message into a phone command", async (t) => {
+  const store = await setup(t);
+  const bodies = mockGemini(t, {
+    functionCall: { id: "call-1", name: "run_phone_command", args: { action: "turn on battery saver" } }
+  });
+  const result = await request(store, "battery saver laga do");
+  assert.equal(bodies.length, 1);
+  assert.equal(result.intent.type, "action");
+  assert.equal(result.actionResult.kind, "command");
+  // The command is planned from the user's own words, not the model's wording.
+  assert.equal(result.actionResult.command.prompt, "battery saver laga do");
+  assert.equal(result.executed, false);
+  assert.equal((await store.listCommands()).length, 1);
+});
+
+test("an explicit memory request is saved instead of becoming a phone command", async (t) => {
+  const store = await setup(t);
+  const bodies = mockGemini(t, { text: "Noted, my lord." });
+  const result = await request(store, "note that my car is parked at B2");
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0].tools, undefined);
+  assert.equal(result.reply, "Noted, my lord.");
+  assert.match((await store.listMemories(10, "android-a"))[0].text, /car is parked at B2/i);
 });

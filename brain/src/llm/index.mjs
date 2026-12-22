@@ -7,8 +7,10 @@ import { callProvider } from "./providers.mjs";
 import { SpendingLimitError } from "./spending-guard.mjs";
 import { traceCall, assertBudget, promptHash } from "./tracing.mjs";
 
-const RETRYABLE = /429|5\d\d|timeout|abort|network|ECONN|fetch failed|overloaded/i;
-const RETRYABLE_CODES = new Set(["RATE_LIMITED", "PROVIDER_UNAVAILABLE", "PROVIDER_TIMEOUT", "PROVIDER_UNREACHABLE"]);
+// Every attempt spends provider quota. A timeout has already used its full wait
+// and an exhausted daily quota stays exhausted, so neither is repeated.
+const RETRYABLE = /429|5\d\d|network|ECONN|fetch failed|overloaded/i;
+const RETRYABLE_CODES = new Set(["RATE_LIMITED", "PROVIDER_UNAVAILABLE", "PROVIDER_UNREACHABLE"]);
 // A serverless function cannot wait out a long provider window; retry only when
 // the provider asks us to come back soon.
 const MAX_RETRY_WAIT_MS = 4_000;

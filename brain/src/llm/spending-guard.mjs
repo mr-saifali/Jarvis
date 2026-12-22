@@ -34,8 +34,8 @@ export const SPENDING_ABSOLUTE_LIMITS = Object.freeze({
 });
 
 export class SpendingLimitError extends ModelUnavailable {
-  constructor(code, message) {
-    super(message);
+  constructor(code, message, { resetAt = null } = {}) {
+    super(message, { resetAt });
     this.name = "SpendingLimitError";
     this.code = code;
     this.status = 503;
@@ -461,25 +461,41 @@ function assertRemoteConfiguration(policy) {
   }
 }
 
+/**
+ * When enough of the oldest requests have left the rolling window for this one
+ * to fit. Null means it is over the limit on its own, so waiting cannot help.
+ */
+function windowResetAt(rows, windowMs, fits) {
+  const remaining = [...rows].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  while (remaining.length > 0) {
+    const expired = remaining.shift();
+    if (fits(remaining)) return Date.parse(expired.createdAt) + windowMs + 1;
+  }
+  return null;
+}
+
 function checkLimits(policy, rows, reservation, local) {
   if (local) return;
   const remoteRows = rows.filter((row) => row.local !== true);
   const day = recentRequests({ requests: remoteRows }, reservation.nowMs, DAY_MS);
   const month = recentRequests({ requests: remoteRows }, reservation.nowMs, MONTH_MS);
-  const nextDay = [...day, reservation];
-  const nextMonth = [...month, reservation];
-  const dailyCost = sumCost(day) + Number(reservation.estimatedUsd || 0);
-  const monthlyCost = sumCost(month) + Number(reservation.estimatedUsd || 0);
+  const requests = (window) => window.length + 1;
+  const tokens = (window) => sumTokens([...window, reservation]);
+  const usd = (window) => sumCost(window) + Number(reservation.estimatedUsd || 0);
   const checks = [
-    [nextDay.length <= policy.requestsPerDay, "REQUEST_DAY_LIMIT", "daily request"],
-    [nextMonth.length <= policy.requestsPerMonth, "REQUEST_MONTH_LIMIT", "monthly request"],
-    [sumTokens(nextDay) <= policy.tokensPerDay, "TOKEN_DAY_LIMIT", "daily token"],
-    [sumTokens(nextMonth) <= policy.tokensPerMonth, "TOKEN_MONTH_LIMIT", "monthly token"],
-    [dailyCost <= policy.usdPerDay + 1e-12, "USD_DAY_LIMIT", "daily USD"],
-    [monthlyCost <= policy.usdPerMonth + 1e-12, "USD_MONTH_LIMIT", "monthly USD"]
+    [day, DAY_MS, requests, policy.requestsPerDay, "REQUEST_DAY_LIMIT", "daily request"],
+    [month, MONTH_MS, requests, policy.requestsPerMonth, "REQUEST_MONTH_LIMIT", "monthly request"],
+    [day, DAY_MS, tokens, policy.tokensPerDay, "TOKEN_DAY_LIMIT", "daily token"],
+    [month, MONTH_MS, tokens, policy.tokensPerMonth, "TOKEN_MONTH_LIMIT", "monthly token"],
+    [day, DAY_MS, usd, policy.usdPerDay + 1e-12, "USD_DAY_LIMIT", "daily USD"],
+    [month, MONTH_MS, usd, policy.usdPerMonth + 1e-12, "USD_MONTH_LIMIT", "monthly USD"]
   ];
-  const failed = checks.find(([ok]) => !ok);
-  if (failed) throw new SpendingLimitError(failed[1], `The ${failed[2]} hard budget would be exceeded; no request was sent.`);
+  for (const [window, windowMs, used, limit, code, label] of checks) {
+    if (used(window) <= limit) continue;
+    throw new SpendingLimitError(code, `The ${label} hard budget would be exceeded; no request was sent.`, {
+      resetAt: windowResetAt(window, windowMs, (remaining) => used(remaining) <= limit)
+    });
+  }
 }
 
 export class SpendingReservation {

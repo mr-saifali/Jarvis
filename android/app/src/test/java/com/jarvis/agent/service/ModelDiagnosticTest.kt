@@ -40,6 +40,21 @@ class ModelDiagnosticTest {
     }
 
     @Test
+    fun exhaustedLimitsAreNotDescribedAsBriefRateLimits() {
+        val expectedTitles = mapOf(
+            "[REQUEST_DAY_LIMIT] The daily request hard budget would be exceeded" to "MARCUS daily limit reached",
+            "[TOKEN_MONTH_LIMIT] The monthly token hard budget would be exceeded" to "MARCUS monthly limit reached",
+            "[INPUT_TOKEN_LIMIT] Estimated input exceeds the request cap" to "Request is over MARCUS's limit",
+            "[QUOTA_EXCEEDED] Google 429: requests per day limit exceeded" to "Provider daily quota used up"
+        )
+        expectedTitles.forEach { (detail, title) ->
+            assertEquals(title, modelErrorTitle(detail))
+            assertTrue(modelErrorIsRateLimited(detail))
+            assertFalse(modelErrorFriendlyDetail(detail).contains("try again in a minute"))
+        }
+    }
+
+    @Test
     fun successfulModelAnswerKeepsItsExistingLabel() {
         val answer = CommandOutcome(
             "Hello!",

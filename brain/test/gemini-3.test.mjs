@@ -82,6 +82,8 @@ test("Gemini 3.8 request config defaults to low thinking and uses conservative l
   const worstCaseEstimate = estimatedCostUsd(MODEL, { input: 16_384, output: 1_024 });
   assert.ok(Math.abs(worstCaseEstimate - 0.032256) < 1e-12);
   assert.ok(worstCaseEstimate < 0.05);
+  // An unpriced model is estimated at $20/$80 and would fail that same cap.
+  assert.ok(estimatedCostUsd("gemini-3.5-flash-lite", { input: 16_384, output: 1_024 }) < 0.05);
 
   const legacy = geminiGenerationConfig({
     model: "gemini-2.5-flash",

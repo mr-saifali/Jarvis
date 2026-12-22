@@ -134,6 +134,44 @@ test("request and token reservations block excess work before network", async ()
   );
 });
 
+test("an exhausted rolling limit reports when a request will fit again", async () => {
+  const HOUR = 60 * 60 * 1000;
+  const start = 1_800_000_000_000;
+  let now = start;
+  const clocked = (overrides) => new SpendingGuard({
+    env: env(overrides), ledger: new MemorySpendingLedger(), now: () => now
+  });
+  const spend = async (spendingGuard) => (await spendingGuard.authorize(request())).complete({ input: 1, output: 1 });
+  const denial = (promise) => promise.then(() => assert.fail("expected a denial"), (error) => error);
+
+  const byRequests = clocked({ JARVIS_REMOTE_REQUEST_LIMIT_DAY: "2" });
+  await spend(byRequests);
+  now = start + HOUR;
+  await spend(byRequests);
+  now = start + 2 * HOUR;
+  const requestLimit = await denial(byRequests.authorize(request()));
+  assert.equal(requestLimit.code, "REQUEST_DAY_LIMIT");
+  assert.equal(requestLimit.resetAt, start + 24 * HOUR + 1);
+  now = requestLimit.resetAt - 1;
+  assert.equal((await denial(byRequests.authorize(request()))).code, "REQUEST_DAY_LIMIT");
+  now = requestLimit.resetAt;
+  await spend(byRequests);
+
+  // Each request reserves 35 tokens, so a 90-token request needs both to expire.
+  now = start;
+  const byTokens = clocked({ JARVIS_REMOTE_TOKEN_LIMIT_DAY: "100" });
+  await spend(byTokens);
+  now = start + HOUR;
+  await spend(byTokens);
+  const tokenLimit = await denial(byTokens.authorize(request({ maxTokens: 87 })));
+  assert.equal(tokenLimit.code, "TOKEN_DAY_LIMIT");
+  assert.equal(tokenLimit.resetAt, start + 25 * HOUR + 1);
+
+  const oversized = await denial(byTokens.authorize(request({ maxTokens: 200 })));
+  assert.equal(oversized.code, "TOKEN_DAY_LIMIT");
+  assert.equal(oversized.resetAt, undefined, "waiting cannot help a request that is over the limit alone");
+});
+
 test("concurrent reservations cannot oversubscribe a file-backed request budget", async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-spending-concurrency-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));

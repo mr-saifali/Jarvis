@@ -8,6 +8,7 @@
 import { ModelUnavailable } from "./models.mjs";
 
 const MAX_RETRY_AFTER_MS = 60_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Pull the human-readable message out of a provider error body. */
 export function providerErrorText(bodyText, status) {
@@ -45,19 +46,44 @@ export function parseRetryAfterMs(headerValue = null, bodyText = "") {
   return Math.min(Math.max(0, Math.round(ms)), MAX_RETRY_AFTER_MS);
 }
 
+/** Google resets daily Gemini quotas at midnight Pacific time. */
+export function nextPacificMidnight(nowMs = Date.now()) {
+  const clock = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    hourCycle: "h23",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric"
+  });
+  const sinceMidnight = (ms) => {
+    const part = Object.fromEntries(clock.formatToParts(ms).map(({ type, value }) => [type, Number(value)]));
+    return (part.hour * 3600 + part.minute * 60 + part.second) * 1000 + (ms % 1000);
+  };
+  const next = nowMs - sinceMidnight(nowMs) + DAY_MS;
+  // A daylight-saving change on the way leaves that an hour before or after midnight.
+  const drift = sinceMidnight(next);
+  return next - (drift > DAY_MS / 2 ? drift - DAY_MS : drift);
+}
+
 /**
  * Build a ModelUnavailable for a non-2xx provider response.
  * Message shape stays `${label} ${status}: ${bodyText}` so existing traces and
  * diagnostics keep working.
  */
 export function modelHttpError({ label, status, bodyText = "", headers = null }) {
-  const code = status === 429 ? "RATE_LIMITED" : status === 503 ? "PROVIDER_UNAVAILABLE" : undefined;
+  // Providers also use 429 for an exhausted daily quota. That stays exhausted
+  // for hours, even when the response carries a short retry hint.
+  const dailyQuota = status === 429 && /per[ _]?day/i.test(String(bodyText || ""));
+  const code = dailyQuota ? "QUOTA_EXCEEDED"
+    : status === 429 ? "RATE_LIMITED"
+      : status === 503 ? "PROVIDER_UNAVAILABLE" : undefined;
   const headerValue = headers && typeof headers.get === "function" ? headers.get("retry-after") : null;
   const retryAfterMs = code ? parseRetryAfterMs(headerValue, bodyText) : null;
   return new ModelUnavailable(`${label} ${status}: ${providerErrorText(bodyText, status)}`, {
     code,
     status,
-    retryAfterMs
+    retryAfterMs,
+    resetAt: dailyQuota && /^(?:google|gemini)/i.test(label) ? nextPacificMidnight() : null
   });
 }
 
