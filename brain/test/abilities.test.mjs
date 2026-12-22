@@ -79,6 +79,8 @@ const PHONE_ABILITIES = [
   ["torch jalao", "set_flashlight", { enabled: true }],
   ["torch bujhao", "set_flashlight", { enabled: false }],
   ["screenshot lo", "take_screenshot", {}],
+  ["ek photo lo", "take_photo", { camera: "front" }],
+  ["click a photo from back camera", "take_photo", { camera: "back" }],
   ["phone bajao", "ring_phone", {}],
   ["lock karo", "lock_screen", {}],
   ["dnd on", "set_dnd", { enabled: true }],

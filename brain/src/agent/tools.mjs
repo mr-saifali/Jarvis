@@ -146,6 +146,19 @@ const DEFINITIONS = {
     idempotent: false,
     build: () => base("take_screenshot", "Take screenshot")
   },
+  take_photo: {
+    description: "Take a photo with the phone camera (front selfie by default, or back camera) and save it to the phone gallery. Requires explicit approval.",
+    parameters: {
+      type: "object",
+      properties: { camera: { type: "string", enum: ["front", "back"] } }
+    },
+    risk: "sensitive",
+    idempotent: false,
+    build: (a) => {
+      const camera = a.camera === "back" ? "back" : "front";
+      return base("take_photo", `Take photo with ${camera} camera`, { camera }, true);
+    }
+  },
   ring_phone: {
     description: "Ring the phone loudly to find it.",
     parameters: { type: "object", properties: { message: { type: "string" } } },

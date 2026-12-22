@@ -26,6 +26,13 @@ const ACTION_KEYWORDS = {
   unmute: ["unmute", "awaz chalu", "normal mode", "sound on"],
   vibrate_mode: ["vibrate mode", "sirf vibrate", "vibration mode"],
   screenshot: ["screenshot", "screen shot", "screenshot le", "screen capture"],
+  take_photo: [
+    "photo lo", "photo le", "photo kheench", "photo kheech", "photo khincho", "photo khicho",
+    "photo click", "click a photo", "click photo", "click a picture", "click picture",
+    "take a photo", "take photo", "take a picture", "take selfie",
+    "selfie lo", "selfie le", "selfie kheench", "selfie kheech", "selfie khincho", "selfie khicho",
+    "picture lo", "picture le", "capture a photo", "snap a photo"
+  ],
   lock: ["lock the screen", "screen lock", "phone lock", "lock karo"],
   unlock: ["unlock", "screen unlock"],
   ring: ["ring my phone", "phone ring", "ring karo", "find my phone", "phone dhundo", "phone bajao", "phone dhundho"],
