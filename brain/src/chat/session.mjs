@@ -9,6 +9,7 @@ import { llmComplete, llmConfig, ModelUnavailable } from "../llm/index.mjs";
 import { logModelError, safeErrorDetail } from "../llm/tracing.mjs";
 import { isRateLimited } from "../llm/provider-errors.mjs";
 import { resolveOperatorProfile } from "../persona/marcus-persona.mjs";
+import { planPrompt } from "./prompt-plan.mjs";
 
 // Kept deliberately short: this block rides with every single message, so it
 // carries only the rules chat actually needs. The long persona text lives in
@@ -35,6 +36,9 @@ const PHONE_ACTION_TOOL = {
     properties: { action: { type: "string", description: "The requested phone action in a few words." } }
   }
 };
+
+// Small talk ("thanks", "theek hai") only needs the essentials.
+const MICRO_PERSONA = `You are MARCUS, the user's personal agent on their Android phone. Reply in one or two short sentences in the user's own Hindi, Hinglish or English mix, address them as "my lord", never invent facts and never claim an action ran.`;
 
 // Six recent turns keep continuity without replaying a whole conversation.
 const HISTORY_TURNS = 6;
@@ -141,17 +145,26 @@ export async function chat(store, { sessionId = null, message, device = null, op
     });
   }
 
-  // Four short memories are enough to steer a reply; a long block costs tokens
-  // on every message and mostly repeats what is already in the history.
-  const memoryCtx = await buildContext(store, text, { deviceId: device?.id || null, maxChars: 600, limit: 4 });
+  // The prompt carries only what this kind of message can use: small talk gets a
+  // one-line persona, a personal question gets a few memories, a follow-up gets
+  // the recent turns. See prompt-plan.mjs.
+  const offerPhoneAction = allowPhoneAction && !hasMemoryPrefix(text);
+  const plan = planPrompt({ text, allowPhoneAction: offerPhoneAction });
+  const memoryCtx = plan.memory
+    ? await buildContext(store, text, { deviceId: device?.id || null, ...plan.memory })
+    : "";
   const settings = await store.getSettings();
   const profile = resolveOperatorProfile(settings, operator || device?.operator_profile || null);
   const history = Array.isArray(session.messages) ? session.messages : [];
   const messages = [
-    { role: "system", content: PERSONA },
-    { role: "system", content: `Operator: name=${profile.name}; language=${profile.language}.` },
+    { role: "system", content: plan.persona === "micro" ? MICRO_PERSONA : PERSONA },
+    ...(plan.operatorLine
+      ? [{ role: "system", content: `Operator: name=${profile.name}; language=${profile.language}.` }]
+      : []),
     ...(memoryCtx ? [{ role: "system", content: memoryCtx }] : []),
-    ...history.slice(-HISTORY_TURNS).map((m) => ({ role: m.role, content: clipForPrompt(m.content) })),
+    ...(plan.historyTurns > 0
+      ? history.slice(-plan.historyTurns).map((m) => ({ role: m.role, content: clipForPrompt(m.content) }))
+      : []),
     { role: "user", content: text }
   ];
 
@@ -163,7 +176,6 @@ export async function chat(store, { sessionId = null, message, device = null, op
   }
 
   // An explicit "note that ..." must reach append() below to be saved.
-  const offerPhoneAction = allowPhoneAction && !hasMemoryPrefix(text);
   try {
     const out = await llmComplete({
       task: "chat",
@@ -171,7 +183,7 @@ export async function chat(store, { sessionId = null, message, device = null, op
       store,
       sessionId: session.id,
       messages,
-      tools: offerPhoneAction ? [PHONE_ACTION_TOOL] : null,
+      tools: plan.tools ? [PHONE_ACTION_TOOL] : null,
       maxTokens: 600,
       temperature: 0.5,
       // Failed attempts also use up the daily cap and the provider quota.

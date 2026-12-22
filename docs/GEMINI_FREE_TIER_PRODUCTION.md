@@ -142,3 +142,16 @@ Budgets that keep that small, and tests that fail if they creep back:
 | Memory block | 4 memories, 600 characters (`buildContext`) |
 | History | last 6 turns, each clipped to 240 characters |
 | Tool declaration | `run_phone_command` only, offered only when the message may be a command |
+
+### Per-message prompt tiers (`brain/src/chat/prompt-plan.mjs`)
+
+The same package is no longer sent with every message. A deterministic, free
+look at the user's own words picks the smallest package that can answer:
+
+| Message kind | Persona | History | Memories | Tool |
+| --- | --- | --- | --- | --- |
+| small talk (`thanks`, `theek hai bhai`) | one line | none | none | only if the caller offers it |
+| fresh question | full | 2 turns | none | no |
+| follow-up (`iska`, `aur`, `uska`, <= 3 words) | full | 6 turns | none | no |
+| anything about the user (`mujhe`, `mera`, `yaad`) | full | 2–6 turns | 3 memories / 400 chars | no |
+| phone command | local planner, usually zero model tokens; unresolved commands use the planner prompt (~357 tokens) |
