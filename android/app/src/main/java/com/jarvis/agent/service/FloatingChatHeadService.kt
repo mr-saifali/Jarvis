@@ -245,21 +245,22 @@ class FloatingChatHeadService : Service() {
         }
     }
 
-    /** 5s of one-shot listening with nothing said → back to the resting dot. */
-    private val silenceDotRunnable = Runnable {
-        if (islandMode == IslandMode.DOT) return@Runnable
-        if (listenMode != ListenMode.ONE_SHOT || uiState != DynamicIslandState.LISTENING) return@Runnable
-        // Never cut a sentence in half: anything the mic picked up (speech or
-        // noise) pushes the window out again, even if a callback was missed.
-        val quietFor = SystemClock.uptimeMillis() - lastVoiceActivityMs
-        if (quietFor < SILENCE_TO_DOT_MS) {
-            // Named reference, not `this`: the runnable is a SAM lambda here.
-            handler.postDelayed(silenceDotRunnable, SILENCE_TO_DOT_MS - quietFor)
-            return@Runnable
+    /** 10s of one-shot listening with nothing said → back to the resting dot. */
+    private val silenceDotRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (islandMode == IslandMode.DOT) return
+            if (listenMode != ListenMode.ONE_SHOT || uiState != DynamicIslandState.LISTENING) return
+            // Never cut a sentence in half: anything the mic picked up (speech or
+            // noise) pushes the window out again, even if a callback was missed.
+            val quietFor = SystemClock.uptimeMillis() - lastVoiceActivityMs
+            if (quietFor < SILENCE_TO_DOT_MS) {
+                handler.postDelayed(this, SILENCE_TO_DOT_MS - quietFor)
+                return
+            }
+            stopListeningInternal()
+            MarcusLogStore.append("Island: ${SILENCE_TO_DOT_MS / 1000}s silence → back to dot")
+            goDot()
         }
-        stopListeningInternal()
-        MarcusLogStore.append("Island: ${SILENCE_TO_DOT_MS / 1000}s silence → back to dot")
-        goDot()
     }
     private val silenceFollowUpRunnable = Runnable { fireSilenceFollowUp() }
     private var wakeFailureCount = 0
