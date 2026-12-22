@@ -24,6 +24,7 @@ import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -1832,6 +1833,8 @@ class FloatingChatHeadService : Service() {
                 MarcusLogStore.append(
                     "Island: wake engine ${if (onDevice) "on-device (silent)" else "cloud (system beep possible)"}"
                 )
+                // Cloud engine only: hush the beep streams it uses.
+                if (!onDevice) hushSonification()
             }
             val engine = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
                 else SpeechRecognizer.createSpeechRecognizer(this)
@@ -2144,6 +2147,28 @@ class FloatingChatHeadService : Service() {
             applicationContext, line,
             OperatorProfileStore(applicationContext).profile.language
         )
+    }
+
+    /**
+     * The cloud recogniser beeps through the system/notification sonification
+     * streams. Only when we are forced onto it, hush exactly those two for a
+     * moment around the session start; media, calls and alarms are never
+     * touched, and a stream that the user already muted stays muted.
+     */
+    private fun hushSonification(ms: Long = 700L) {
+        val audio = runCatching { getSystemService(AudioManager::class.java) }.getOrNull() ?: return
+        val streams = intArrayOf(AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION)
+        val wereMuted = BooleanArray(streams.size) { index ->
+            runCatching { audio.isStreamMute(streams[index]) }.getOrDefault(false)
+        }
+        streams.indices.forEach { index ->
+            if (!wereMuted[index]) runCatching { audio.adjustStreamVolume(streams[index], AudioManager.ADJUST_MUTE, 0) }
+        }
+        handler.postDelayed({
+            streams.indices.forEach { index ->
+                if (!wereMuted[index]) runCatching { audio.adjustStreamVolume(streams[index], AudioManager.ADJUST_UNMUTE, 0) }
+            }
+        }, ms)
     }
 
     /** "Marcus" … silence: one short greeting, then back to the resting dot. */
