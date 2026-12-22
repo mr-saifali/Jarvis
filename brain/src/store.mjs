@@ -612,25 +612,41 @@ export class SupabaseRestStore {
   }
 
   async _rest(table, { method = "GET", query = "", body = null, prefer = "return=representation" } = {}) {
-    const endpoint = `${this.baseUrl}/rest/v1/${table}${query ? `?${query}` : ""}`;
-    const headers = {
-      apikey: this.apiKey,
-      Authorization: `Bearer ${this.apiKey}`,
-      "Content-Type": "application/json",
-      Prefer: prefer
-    };
-    const res = await fetch(endpoint, {
-      method,
-      headers,
-      body: body !== null ? JSON.stringify(body) : undefined
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      throw new Error(`Supabase ${method} ${table} failed (${res.status}): ${errText}`);
+    // A column the deployment knows about but the project does not (PGRST204)
+    // used to fail the whole command, so nothing executed. Drop the offending
+    // field and retry instead: the row is still worth writing without it.
+    let payload = body;
+    for (let attempt = 0; ; attempt += 1) {
+      const endpoint = `${this.baseUrl}/rest/v1/${table}${query ? `?${query}` : ""}`;
+      const headers = {
+        apikey: this.apiKey,
+        Authorization: `Bearer ${this.apiKey}`,
+        "Content-Type": "application/json",
+        Prefer: prefer
+      };
+      const res = await fetch(endpoint, {
+        method,
+        headers,
+        body: payload !== null && payload !== undefined ? JSON.stringify(payload) : undefined
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        const drift = attempt < 3 && payload && typeof payload === "object" && !Array.isArray(payload) && errText.includes("PGRST204")
+          ? /Could not find the '([^']+)' column/i.exec(errText)
+          : null;
+        const unknownColumn = drift && drift[1] ? drift : null;
+        if (unknownColumn && Object.hasOwn(payload, unknownColumn[1])) {
+          const next = { ...payload };
+          delete next[unknownColumn[1]];
+          payload = next;
+          continue;
+        }
+        throw new Error(`Supabase ${method} ${table} failed (${res.status}): ${errText}`);
+      }
+      if (res.status === 204) return null;
+      const text = await res.text();
+      return text ? JSON.parse(text) : null;
     }
-    if (res.status === 204) return null;
-    const text = await res.text();
-    return text ? JSON.parse(text) : null;
   }
 
   async getSettings() {
