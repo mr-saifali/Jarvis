@@ -28,6 +28,7 @@ import { resolveUrl, openInBrowser, searchAndOpen, findOnPage, scrollPage, brows
 import { remember, forget, memorySummary } from "../src/memory/index.mjs";
 import { chat } from "../src/chat/index.mjs";
 import { routeAndExecute, detectIntent } from "../src/chat/action-router.mjs";
+import { DUPLICATE_WINDOW_MS, isNoiseNotification, purgeExpiredNotifications } from "../src/notification-filter.mjs";
 import { createGoal, tickProactive, dailyBriefing2 } from "../src/proactive/index.mjs";
 import { describeScreen, summarizeScreen } from "../src/perception/index.mjs";
 import { listSkillManifests, registerSkill, executeSkill } from "../src/skills/registry.mjs";
@@ -717,6 +718,7 @@ export function createApiHandler(
       // Manual/Cron scheduler tick
       if ((method === "GET" || method === "POST") && pathname === "/api/cron/tick") {
         const fired = await tickScheduler(store);
+        await purgeExpiredNotifications(store);
         return sendJson(res, 200, { ok: true, fired });
       }
 
@@ -966,19 +968,22 @@ export function createApiHandler(
         const body = await readBody(req);
         const deviceId = String(body.deviceId || "sim-pixel-9");
         if (identity ? deviceId !== identity : deviceId !== "sim-pixel-9") return denied();
-        const notif = await store.createNotification({
-          id: makeId("notif"),
+        const incoming = {
           device_id: deviceId,
           app: String(body.app || "System"),
           sender: String(body.sender || "Notification"),
-          text: String(body.text || ""),
-          read: false
-        });
-        await store.addLog(
-          "info",
-          "notification",
-          `[${notif.app}] ${notif.sender}: ${notif.text}`
-        );
+          text: String(body.text || "")
+        };
+        await purgeExpiredNotifications(store);
+        const skipped = isNoiseNotification({ ...incoming, packageName: body.packageName })
+          ? "noise"
+          : (await store.hasRecentNotification(incoming, new Date(Date.now() - DUPLICATE_WINDOW_MS).toISOString()))
+            ? "duplicate"
+            : null;
+        if (skipped) return sendJson(res, 200, { ok: true, skipped, triggered: [] });
+        // The message text lives only in the notifications table, so the
+        // retention window covers every copy.
+        const notif = await store.createNotification({ id: makeId("notif"), ...incoming, read: false });
         const triggered = await evaluateRules(store, "notification", notif, deviceId);
         return sendJson(res, 200, { ok: true, notification: notif, triggered });
       }
