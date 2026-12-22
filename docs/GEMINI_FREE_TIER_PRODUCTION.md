@@ -110,3 +110,16 @@ To return to the 2026-12-18 configuration, set `GEMINI_FLASH_MODEL=gemini-3.8-fl
   so a slow answer that already used a request is not thrown away.
 - The tool-calling agent returns `error: "rate_limited"` (with `retryable:
   true`) instead of pretending a final answer was reached.
+
+## Chat timing and "could not confirm submission"
+
+- Chat runs on Flash-Lite, which now defaults to `thinkingLevel: "minimal"` (its
+  own default). Other Gemini 3 models keep `low`. Callers can still pass an
+  explicit supported level; Flash-Lite also accepts `low`, `medium` and `high`.
+- `/api/chat/session` writes `chat:start` and `chat:done` (or `chat:failed`) rows
+  to `jarvis_logs` with the round-trip `ms`, the message length and the error
+  code — never the message text. If a phone reports "I could not confirm
+  submission" and no `chat:start` row exists for that moment, the request never
+  reached the Brain and the fault is on the phone/network side. If `chat:start`
+  exists without `chat:done`, the Brain was still working when the phone hung up
+  (the app reads with a 45 s timeout).

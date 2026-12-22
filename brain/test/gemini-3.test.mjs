@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  defaultThinkingLevelFor,
   geminiContents,
   geminiGenerationConfig,
+  thinkingLevelsFor,
   geminiUsage,
   parseGeminiResponse
 } from "../src/llm/providers/gemini-compat.mjs";
@@ -52,6 +54,19 @@ const volumeTool = {
   }
 };
 
+test("Flash-Lite thinks minimally by default so chat stays fast", () => {
+  const lite = "gemini-3.5-flash-lite";
+  assert.deepEqual(geminiGenerationConfig({ model: lite }).thinkingConfig, { thinkingLevel: "minimal" });
+  assert.deepEqual(geminiGenerationConfig({ model: lite, thinkingLevel: "MINIMAL" }).thinkingConfig, { thinkingLevel: "minimal" });
+  assert.deepEqual(geminiGenerationConfig({ model: lite, thinkingLevel: "low" }).thinkingConfig, { thinkingLevel: "low" });
+  assert.deepEqual(geminiGenerationConfig({ model: lite, thinkingLevel: "high" }).thinkingConfig, { thinkingLevel: "high" });
+  assert.throws(() => geminiGenerationConfig({ model: lite, thinkingLevel: "maximum" }), /minimal, low, medium, high/);
+  assert.equal(defaultThinkingLevelFor(lite), "minimal");
+  assert.equal(defaultThinkingLevelFor(MODEL), "low");
+  assert.ok(thinkingLevelsFor(lite).has("minimal"));
+  assert.ok(!thinkingLevelsFor(MODEL).has("minimal"));
+});
+
 test("Gemini 3.8 request config defaults to low thinking and uses conservative local estimates", () => {
   const modern = geminiGenerationConfig({
     model: MODEL,
@@ -73,7 +88,7 @@ test("Gemini 3.8 request config defaults to low thinking and uses conservative l
   assert.equal(modern.responseSchema.properties.ok.type, "BOOLEAN");
   assert.throws(
     () => geminiGenerationConfig({ model: MODEL, thinkingLevel: "minimal" }),
-    /low, medium, or high/
+    /low, medium, high/
   );
   assert.deepEqual(
     geminiGenerationConfig({ model: MODEL }).thinkingConfig,

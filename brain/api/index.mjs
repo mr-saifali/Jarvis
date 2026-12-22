@@ -1017,21 +1017,52 @@ export function createApiHandler(
       if (method === "POST" && pathname === "/api/chat/session") {
         const body = await readBody(req, 100_000);
         if (identity && body.deviceId && body.deviceId !== identity) return denied();
+        // Timing breadcrumbs: a message that never shows up here never reached
+        // the Brain, which is the difference between a phone-side timeout and a
+        // slow model. Message text itself is never logged.
+        const chatStartedAt = Date.now();
+        const chatMeta = { device: identity || body.deviceId || "auto", chars: String(body.message || "").length };
+        const traceChat = (level, message, meta) =>
+          store.addLog(level, "chat", message, meta).catch(() => null);
+        await traceChat("info", "chat:start", chatMeta);
         if (identity && body.sessionId) {
           const ownedSession = await store.getSession(String(body.sessionId));
           if (!ownedSession || ownedSession.device_id !== identity) {
             return sendJson(res, 403, { ok: false, error: "This chat session does not belong to this phone" });
           }
         }
-        const result = await routeAndExecute(store, {
-          sessionId: body.sessionId || null,
-          message: body.message,
-          deviceId: identity || body.deviceId || "auto",
-          device: identity ? { id: identity } : null,
-          operator: body.operator || null,
-          source: identity ? "device" : "user"
-        });
-        return sendJson(res, 200, { ok: true, ...result });
+        try {
+          const result = await routeAndExecute(store, {
+            sessionId: body.sessionId || null,
+            message: body.message,
+            deviceId: identity || body.deviceId || "auto",
+            device: identity ? { id: identity } : null,
+            operator: body.operator || null,
+            source: identity ? "device" : "user"
+          });
+          const ms = Date.now() - chatStartedAt;
+          await traceChat(ms > 10_000 ? "warn" : "info", "chat:done", {
+            ...chatMeta,
+            ms,
+            modelUsed: result.modelUsed === true,
+            ...(result.modelErrorCode ? { code: result.modelErrorCode } : {})
+          });
+          return sendJson(res, 200, { ok: true, ...result });
+        } catch (error) {
+          const ms = Date.now() - chatStartedAt;
+          await traceChat("error", "chat:failed", {
+            ...chatMeta,
+            ms,
+            code: error?.code || null,
+            error: String(error?.message || error).slice(0, 200)
+          });
+          return sendJson(res, 503, {
+            ok: false,
+            code: error?.code || "CHAT_FAILED",
+            error: "Brain could not finish this message. Nothing is assumed to have run.",
+            ms
+          });
+        }
       }
 
       // ---------------- Marcus X: memory ----------------
