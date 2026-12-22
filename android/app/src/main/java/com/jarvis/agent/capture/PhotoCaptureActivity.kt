@@ -42,7 +42,7 @@ class PhotoCaptureActivity : ComponentActivity() {
         private const val CAPTURE_TIMEOUT_MS = 10_000L
     }
 
-    private val mainExecutor by lazy { ContextCompat.getMainExecutor(this) }
+    private val uiExecutor by lazy { ContextCompat.getMainExecutor(this) }
     private val handler = Handler(Looper.getMainLooper())
     private var finished = false
 
@@ -121,7 +121,7 @@ class PhotoCaptureActivity : ComponentActivity() {
                     )
                 )
             }
-        }, mainExecutor)
+        }, uiExecutor)
     }
 
     private fun shoot(imageCapture: ImageCapture, useGallery: Boolean) {
@@ -152,7 +152,7 @@ class PhotoCaptureActivity : ComponentActivity() {
             ImageCapture.OutputFileOptions.Builder(File(dir, fileName)).build()
         }
 
-        imageCapture.takePicture(output, mainExecutor, object : ImageCapture.OnImageSavedCallback {
+        imageCapture.takePicture(output, uiExecutor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(result: ImageCapture.OutputFileResults) {
                 if (useGallery) {
                     val savedUri = result.savedUri
