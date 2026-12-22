@@ -12,8 +12,8 @@ android {
         applicationId = "com.saifali.jarvis"
         minSdk = 24
         targetSdk = 34
-        versionCode = 37
-        versionName = "3.11.2"
+        versionCode = 38
+        versionName = "3.12.0"
     }
 
     signingConfigs {
