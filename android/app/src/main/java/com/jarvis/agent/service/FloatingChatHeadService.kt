@@ -200,6 +200,22 @@ class FloatingChatHeadService : Service() {
     private var gestureConsumed = false
     private var lastWakeHandledMs = 0L
 
+    /**
+     * A wake word opened this turn and nothing has been said yet. Used to greet
+     * the user instead of folding silently when no command follows.
+     */
+    private var wakeTurnOpen = false
+
+    /** Last moment the microphone actually carried something (speech or noise). */
+    private var lastVoiceActivityMs = 0L
+
+    /**
+     * Bumped for every recogniser we create. Callbacks from an older (already
+     * destroyed) recogniser are ignored, so a wake hit that switches to a
+     * one-shot session can never submit the same words twice.
+     */
+    private var recognizerGeneration = 0
+
     /** While speaking the panel never folds; this re-checks in case TTS callbacks fail. */
     private val speakingFallbackRunnable = Runnable {
         if (uiState == DynamicIslandState.SPEAKING && !MarcusVoiceEngine.isSpeaking()) {
@@ -229,12 +245,20 @@ class FloatingChatHeadService : Service() {
         }
     }
 
-    /** 5s of one-shot listening with nothing said → back to the resting dot. */
-    private val silenceDotRunnable = Runnable {
-        if (islandMode == IslandMode.DOT) return@Runnable
-        if (listenMode == ListenMode.ONE_SHOT && uiState == DynamicIslandState.LISTENING) {
+    /** 10s of one-shot listening with nothing said → back to the resting dot. */
+    private val silenceDotRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (islandMode == IslandMode.DOT) return
+            if (listenMode != ListenMode.ONE_SHOT || uiState != DynamicIslandState.LISTENING) return
+            // Never cut a sentence in half: anything the mic picked up (speech or
+            // noise) pushes the window out again, even if a callback was missed.
+            val quietFor = SystemClock.uptimeMillis() - lastVoiceActivityMs
+            if (quietFor < SILENCE_TO_DOT_MS) {
+                handler.postDelayed(this, SILENCE_TO_DOT_MS - quietFor)
+                return
+            }
             stopListeningInternal()
-            MarcusLogStore.append("Island: 5s silence → back to dot")
+            MarcusLogStore.append("Island: ${SILENCE_TO_DOT_MS / 1000}s silence → back to dot")
             goDot()
         }
     }
@@ -286,8 +310,21 @@ class FloatingChatHeadService : Service() {
         const val ACTION_SHOW_MUTED = "com.jarvis.agent.DYNAMIC_ISLAND_SHOW_MUTED"
         const val EXTRA_WAKE_ENABLED = "wake_enabled"
 
-        /** "5 second kuch nhi bolne pr wapas point ban jayega." */
+        /** "10 second kuch nhi bolne pr wapas point ban jayega." */
         const val SILENCE_TO_DOT_MS = 10_000L
+
+        /**
+         * Gap between wake-listening sessions. The platform recogniser beeps
+         * every time a session opens, so restarting after 250ms made the phone
+         * beep non-stop. Every wake restart now waits this long.
+         */
+        private const val WAKE_RESTART_MS = 900L
+
+        /**
+         * Length of one wake session before the service finalises it. One
+         * session = one beep, so keeping it open means a quiet phone.
+         */
+        private const val WAKE_INPUT_SILENCE_MS = 12_000L
 
         private val IVORY = IslandPalette.IVORY
         private const val COMPACT_RADIUS_DP = 19f
@@ -1620,7 +1657,7 @@ class FloatingChatHeadService : Service() {
         if (islandMode == IslandMode.DOT) {
             applyModeChrome(animated = false)
             if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-                handler.postDelayed(wakeRestartRunnable, 250)
+                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
             }
             return
         }
@@ -1631,7 +1668,7 @@ class FloatingChatHeadService : Service() {
         approvalRow.visibility = View.GONE
         applyModeChrome(animated = true)
         if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-            handler.postDelayed(wakeRestartRunnable, 250)
+            handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
         }
     }
 
@@ -1758,6 +1795,9 @@ class FloatingChatHeadService : Service() {
 
     private fun scheduleSilenceDot() {
         cancelSilenceDot()
+        // Every caller (start of listening, mouth opens, sound energy, partial
+        // text) is proof of activity, so the silence window restarts from here.
+        lastVoiceActivityMs = SystemClock.uptimeMillis()
         if (islandMode != IslandMode.DOT && listenMode == ListenMode.ONE_SHOT) {
             handler.postDelayed(silenceDotRunnable, SILENCE_TO_DOT_MS)
         }
@@ -1780,8 +1820,22 @@ class FloatingChatHeadService : Service() {
     }
 
     private fun createRecognizer(wakeMode: Boolean) {
+        val generation = ++recognizerGeneration
         try {
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            // The beep comes from the Google app's cloud recogniser, not from us.
+            // The on-device recogniser (Android 12+) runs inside the platform and
+            // stays silent, which is what makes Assistant-style wake listening
+            // possible at all. Fall back to the cloud one only when missing.
+            val onDevice = wakeMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(this) }.getOrDefault(false)
+            if (wakeMode) {
+                MarcusLogStore.append(
+                    "Island: wake engine ${if (onDevice) "on-device (silent)" else "cloud (system beep possible)"}"
+                )
+            }
+            val engine = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+                else SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer = engine.apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
                         wakeFailureCount = 0
@@ -1791,6 +1845,7 @@ class FloatingChatHeadService : Service() {
                     }
 
                     override fun onBeginningOfSpeech() {
+                        wakeTurnOpen = false
                         scheduleSilenceDot()
                         cancelSilenceFollowUp()
                         lastIslandActivityMs = SystemClock.uptimeMillis()
@@ -1826,18 +1881,23 @@ class FloatingChatHeadService : Service() {
                         lastRecognizerError = error
                         lastRecognizerErrorMs = SystemClock.uptimeMillis()
                         refreshDiagnosticsSafe()
-                        if (wasOneShot && !onDot) {
+                        if (wasOneShot && wakeTurnOpen && !onDot) {
+                            // Wake word, then silence: greet instead of vanishing.
+                            greetSilentWake()
+                        } else if (wasOneShot && !onDot) {
                             // Nothing usable was said → fold back to the dot.
                             goDot()
                         } else if (wasOneShot) {
-                            if (wakeSessionActive && !isMuted()) handler.postDelayed(wakeRestartRunnable, 250)
+                            if (wakeSessionActive && !isMuted()) handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
                         }
                         if (wasWake && wakeSessionActive && !isMuted() && islandMode == IslandMode.DOT) {
-                            handler.postDelayed(wakeRestartRunnable, 250)
+                            handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
                         }
                     }
 
                     override fun onResults(results: Bundle?) {
+                        // A newer recogniser owns the microphone now: this one is stale.
+                        if (generation != recognizerGeneration) return
                         val spoken = results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
@@ -1848,8 +1908,12 @@ class FloatingChatHeadService : Service() {
                         cancelSilenceDot()
                         cancelSilenceFollowUp()
                         if (spoken.isEmpty()) {
+                            if (mode == ListenMode.ONE_SHOT && wakeTurnOpen) {
+                                greetSilentWake()
+                                return
+                            }
                             if (mode == ListenMode.WAKE && wakeSessionActive) {
-                                handler.postDelayed(wakeRestartRunnable, 250)
+                                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
                             } else if (islandMode != IslandMode.DOT) {
                                 goDot()
                             }
@@ -1859,7 +1923,7 @@ class FloatingChatHeadService : Service() {
                             if (IntentRouter.containsWakePhrase(spoken)) {
                                 handleWakeTranscript(spoken)
                             } else if (wakeSessionActive) {
-                                handler.postDelayed(wakeRestartRunnable, 250)
+                                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
                             }
                         } else {
                             submitCommand(spoken, "Voice")
@@ -1867,12 +1931,14 @@ class FloatingChatHeadService : Service() {
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
+                        if (generation != recognizerGeneration) return
                         val text = partialResults
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
                             .orEmpty()
                             .trim()
                         if (text.isBlank()) return
+                        wakeTurnOpen = false
                         scheduleSilenceDot()
                         lastIslandActivityMs = SystemClock.uptimeMillis()
                         if (listenMode == ListenMode.ONE_SHOT) {
@@ -1884,9 +1950,13 @@ class FloatingChatHeadService : Service() {
                             }
                             return
                         }
-                        // Wake mode is passive: a partial result is never acted on
-                        // (it used to fire "Hey Marcus" on any partial match, which
-                        // made the island speak by itself). Only onResults decides.
+                        // Wake mode: act the moment the phrase shows up. Waiting for
+                        // the final result is what made "Hey Marcus" feel dead — the
+                        // session often ended first, and all the phone did was beep.
+                        // The phrase only opens the nudge; Marcus never speaks here.
+                        if (listenMode == ListenMode.WAKE && IntentRouter.containsWakePhrase(text)) {
+                            handleWakeTranscript(text)
+                        }
                     }
 
                     override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -1896,7 +1966,18 @@ class FloatingChatHeadService : Service() {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, OperatorProfileStore(applicationContext).profile.language)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 1800L)
+                    if (wakeMode) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    // One session = one system beep. A wake session therefore stays
+                    // open far longer, while a command session keeps its quick 1.8s
+                    // end-of-speech so the answer is not delayed.
+                    putExtra(
+                        "android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS",
+                        if (wakeMode) WAKE_INPUT_SILENCE_MS else 1800L
+                    )
+                    putExtra(
+                        "android.speech.extra.SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS",
+                        if (wakeMode) WAKE_INPUT_SILENCE_MS else 3000L
+                    )
                 }
                 startListening(intent)
             }
@@ -1924,28 +2005,17 @@ class FloatingChatHeadService : Service() {
             return
         }
         lastWakeHandledMs = now
+        MarcusLogStore.append("Island: wake heard \"${transcript.take(40)}\"")
         val after = IntentRouter.afterWakePhrase(transcript)
         if (after.isBlank()) {
-            // Phrase only: stay on the resting dot, make no sound, open nothing.
-            // Wake listening resumes after a short pause so a duplicate
-            // detection of the same utterance cannot chain.
-            MarcusLogStore.append("Island: wake phrase heard (no command) — staying silent")
-            if (islandMode == IslandMode.DOT) {
-                wakeResumeAtMs = now + WAKE_RESUME_AFTER_SPEECH_MS
-                if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-                    handler.postDelayed(wakeRestartRunnable, 250)
-                }
-                return
-            }
-            // The panel is already open: let the user speak their command there.
-            // This turn continues the wake hit and is not a tap, so proactive
-            // follow-ups stay disarmed.
-            if (!isMuted()) {
-                voiceSessionActive = true
-                userInitiatedSession = false
-                sessionUnresolved = true
-                startOneShotRecognizer()
-            }
+            // Phrase only ("Hey Marcus"): open the nudge and start listening —
+            // this is the whole point of the wake word. It still never speaks
+            // by itself; Marcus waits silently for a real command. A wake hit is
+            // not a tap, so proactive follow-ups stay disarmed.
+            MarcusLogStore.append("Island: wake phrase heard — opening the nudge")
+            wakeTurnOpen = true
+            wakeResumeAtMs = now + WAKE_RESUME_AFTER_SPEECH_MS
+            beginVoiceSession(userTurn = false)
             return
         }
         cancelSilenceDot()
@@ -2003,7 +2073,7 @@ class FloatingChatHeadService : Service() {
         if (islandMode == IslandMode.DOT) {
             updateCapsuleChrome()
             if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-                handler.postDelayed(wakeRestartRunnable, 250)
+                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
             }
             return
         }
@@ -2018,7 +2088,7 @@ class FloatingChatHeadService : Service() {
                 } else {
                     if (wakeSessionActive) {
                         wakeResumeAtMs = maxOf(wakeResumeAtMs, SystemClock.uptimeMillis() + WAKE_RESUME_AFTER_SPEECH_MS)
-                        handler.postDelayed(wakeRestartRunnable, 250)
+                        handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
                     }
                     scheduleIdleCheck()
                 }
@@ -2076,10 +2146,31 @@ class FloatingChatHeadService : Service() {
         )
     }
 
+    /** "Marcus" … silence: one short greeting, then back to the resting dot. */
+    private fun greetSilentWake() {
+        if (!wakeTurnOpen) return
+        wakeTurnOpen = false
+        val line = MarcusPersonaEngine.wakeGreeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+        MarcusLogStore.append("Island: wake turn empty — greeting")
+        if (islandMode == IslandMode.EXPANDED) {
+            detailText.text = line
+            detailScroll.visibility = View.VISIBLE
+            fitDetailHeight()
+        }
+        runCatching {
+            MarcusVoiceEngine.speak(
+                applicationContext, line,
+                OperatorProfileStore(applicationContext).profile.language
+            )
+        }
+        goDot()
+    }
+
     // ------------------------------------------------------------ command flow
 
     private fun submitCommand(command: String, source: String) {
         if (busy) return
+        wakeTurnOpen = false
         busy = true
         cancelSilenceDot()
         cancelSilenceFollowUp()
