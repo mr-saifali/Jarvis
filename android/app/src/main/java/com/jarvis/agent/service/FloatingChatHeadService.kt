@@ -2403,7 +2403,7 @@ class FloatingChatHeadService : Service() {
             .setLargeIcon(com.jarvis.agent.notification.MarcusNotifications.appIconBitmap(this))
             .setColor(com.jarvis.agent.notification.MarcusNotifications.ACCENT)
             .setContentTitle("Marcus Dynamic Island")
-            .setContentText("Say "Hey Marcus" or tap the dot · tap the island to expand.")
+            .setContentText("Say \"Hey Marcus\" or tap the dot · tap the island to expand.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
                     "User-initiated top dot/capsule. Android may restrict or stop background work; " +
