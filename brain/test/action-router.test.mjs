@@ -157,3 +157,49 @@ test("an explicit memory request is saved instead of becoming a phone command", 
   assert.equal(result.reply, "Noted, my lord.");
   assert.match((await store.listMemories(10, "android-a"))[0].text, /car is parked at B2/i);
 });
+
+
+test("a chat request stays small: capped persona, history and memory", async (t) => {
+  const store = await setup(t);
+  const { remember } = await import("../src/memory/index.mjs");
+  for (let i = 0; i < 8; i++) {
+    await remember(store, {
+      text: `Memory ${i}: ${"detail ".repeat(40)}`,
+      source: "user",
+      deviceId: "android-a",
+      explicit: true,
+      allowModel: false
+    });
+  }
+  const history = [];
+  for (let i = 0; i < 20; i++) {
+    history.push({ role: "user", content: `Question ${i}: ${"padhai ".repeat(60)}` });
+    history.push({ role: "assistant", content: `Answer ${i}: ${"jawab ".repeat(60)}` });
+  }
+  const session = await store.createSession({
+    id: "chat_budget",
+    device_id: "android-a",
+    title: "budget",
+    messages: history
+  });
+  const bodies = mockGemini(t, { text: "Chhota jawab, my lord." });
+  await routeAndExecute(store, {
+    sessionId: session.id,
+    message: "to phir kya karun?",
+    deviceId: "android-a",
+    device: { id: "android-a" },
+    source: "device"
+  });
+  assert.equal(bodies.length, 1);
+  const body = bodies[0];
+  const system = body.systemInstruction.parts.map((part) => part.text).join("\n");
+  assert.ok(system.length <= 1_300, `system instruction too long: ${system.length} chars`);
+  assert.ok(body.contents.length <= 7, `history not capped: ${body.contents.length} turns`);
+  for (const content of body.contents) {
+    assert.ok(content.parts[0].text.length <= 300, `history turn too long: ${content.parts[0].text.length} chars`);
+  }
+  // ~2.8k chars is roughly 700 tokens; the tool declaration is the only part
+  // that must stay small on its own even when it is offered.
+  assert.ok(JSON.stringify(body.tools || []).length <= 500, `tool declaration too long: ${JSON.stringify(body.tools || []).length} chars`);
+  assert.ok(JSON.stringify(body).length <= 3_000, `chat payload regressed: ${JSON.stringify(body).length} chars`);
+});

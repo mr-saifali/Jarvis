@@ -123,3 +123,22 @@ To return to the 2026-12-18 configuration, set `GEMINI_FLASH_MODEL=gemini-3.8-fl
   reached the Brain and the fault is on the phone/network side. If `chat:start`
   exists without `chat:done`, the Brain was still working when the phone hung up
   (the app reads with a 45 s timeout).
+
+## What rides along with every prompt
+
+A chat message sends one request. Its body is roughly: system instruction
+(persona + operator line + memory block), the last few turns of history, the new
+message, and — only when the message might be a phone command — one tool
+declaration. Measured on the real code with 6 turns of history and 4 memories:
+about 2.4k characters (~600 tokens); a first message with no history is about
+1.1k characters (~275 tokens).
+
+Budgets that keep that small, and tests that fail if they creep back:
+
+| Part | Budget |
+| --- | --- |
+| Chat persona | one short block; the long persona text stays out of per-message calls |
+| Operator line | `name` + `language` only |
+| Memory block | 4 memories, 600 characters (`buildContext`) |
+| History | last 6 turns, each clipped to 240 characters |
+| Tool declaration | `run_phone_command` only, offered only when the message may be a command |
