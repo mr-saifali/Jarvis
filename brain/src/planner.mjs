@@ -49,14 +49,22 @@ function formatHHMM(hour, minute) {
 function extractActionsDeterministic(text) {
   const actions = [];
   const lower = text.toLowerCase();
-  const settings = lower.trim().match(/^(?:open\s+)?(wi-?fi|bluetooth|sound|battery)\s+(?:ki\s+)?settings?(?:\s+(?:kholo|open karo))?[.!]?$/);
+  const settings = lower.trim().match(
+    /^(?:open\s+)?(wi-?fi|bluetooth|sound|awaz|battery|power|dnd)\s+(?:ki\s+|ka\s+)?settings?(?:\s+(?:kholo|khol|open karo|dikhao))?[.!]?$/
+  );
   if (settings) {
-    const panel = settings[1].replace('-', '');
+    const panel = settings[1].replace('-', '').replace("awaz", "sound").replace("power", "battery");
     return [{type:'open_settings',panel,label:`Open ${panel} settings`,requiresUnlock:true}];
   }
 
   // Flashlight / Torch
-  if (/\b(?:turn\s+on|enable|activate)\s+(?:the\s+)?(?:flashlight|torch)\b/i.test(text) || /^(?:flashlight|torch)\s+on$/i.test(text.trim())) {
+  const torchOn = /\b(?:turn\s+on|enable|activate)\s+(?:the\s+)?(?:flashlight|torch)\b/i.test(text)
+    || /^(?:flashlight|torch)\s+on$/i.test(text.trim())
+    || /\b(?:torch|flashlight)\s+(?:jalao|jala\s+do|chalu\s+karo|on\s+karo)\b/i.test(text);
+  const torchOff = /\b(?:torch|flashlight)\s+(?:bujhao|bujha\s+do|band\s+karo|off\s+karo)\b/i.test(text);
+  if (torchOff) {
+    actions.push({ type: "set_flashlight", enabled: false, label: "Turn off flashlight", requiresUnlock: false });
+  } else if (torchOn) {
     actions.push({
       type: "set_flashlight",
       enabled: true,
@@ -83,22 +91,22 @@ function extractActionsDeterministic(text) {
       label: `Set volume to ${level}%`,
       requiresUnlock: false
     });
-  } else if (/\b(?:unmute|normal\s+ringer)\b/i.test(text)) {
+  } else if (/\b(?:unmute|normal\s+ringer|awaz\s+chalu|sound\s+on)\b/i.test(text)) {
     actions.push({ type: "set_volume", mode: "unmute", label: "Unmute phone", requiresUnlock: false });
-  } else if (/\b(?:mute)\b/i.test(text)) {
+  } else if (/\b(?:mute|silent|awaz\s+band|sound\s+off)\b/i.test(text) && !/\bcamera\b/i.test(text)) {
     actions.push({ type: "set_volume", mode: "mute", label: "Mute phone", requiresUnlock: false });
-  } else if (/\bvibrate\s+mode\b/i.test(text)) {
+  } else if (/\b(?:vibrate\s+mode|sirf\s+vibrate|vibration\s+mode)\b/i.test(text)) {
     actions.push({ type: "set_volume", mode: "vibrate", label: "Set phone to vibrate", requiresUnlock: false });
   }
 
   // Media control
-  if (/\b(?:next\s+(?:song|track|music)|skip\s+track)\b/i.test(text)) {
+  if (/\b(?:next\s+(?:song|track|music)|skip\s+track|agla\s+(?:gaana|song))\b/i.test(text)) {
     actions.push({ type: "media_control", command: "next", label: "Next track", requiresUnlock: false });
-  } else if (/\b(?:previous|prev)\s+(?:song|track|music)\b/i.test(text)) {
+  } else if (/\b(?:previous|prev)\s+(?:song|track|music)\b/i.test(text) || /\bpichla\s+(?:gaana|song)\b/i.test(text)) {
     actions.push({ type: "media_control", command: "previous", label: "Previous track", requiresUnlock: false });
-  } else if (/\bpause\s+(?:music|media|song|playback)\b/i.test(text)) {
+  } else if (/\b(?:pause|stop)\s+(?:music|media|song|playback)\b/i.test(text) || /\b(?:gaana|music)\s+(?:roko|band\s+karo)\b/i.test(text)) {
     actions.push({ type: "media_control", command: "pause", label: "Pause media", requiresUnlock: false });
-  } else if (/\bplay\s+(?:music|media|song)\b/i.test(text)) {
+  } else if (/\bplay\s+(?:music|media|song)\b/i.test(text) || /\b(?:gaana|music|song)\s+(?:chalao|bajao|play\s+karo)\b/i.test(text)) {
     actions.push({ type: "media_control", command: "play", label: "Play media", requiresUnlock: false });
   }
 
@@ -150,7 +158,7 @@ function extractActionsDeterministic(text) {
   }
 
   // Ring / Find phone
-  if (/\b(?:ring|find)\s+(?:my\s+)?phone\b/i.test(text)) {
+  if (/\b(?:ring|find)\s+(?:my\s+)?phone\b/i.test(text) || /\bphone\s+(?:bajao|baja\s+do|dhundo|dhundho)\b/i.test(text)) {
     actions.push({
       type: "ring_phone",
       message: "Marcus is locating your phone",
@@ -169,7 +177,9 @@ function extractActionsDeterministic(text) {
   }
 
   // Timer: "set a timer for 5 minutes"
-  const timerMatch = text.match(/\btimer\s+(?:for\s+)?(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)/i);
+  const timerMatch = text.match(/\btimer\s+(?:for\s+)?(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)/i)
+    || text.match(/\btimer\s+(?:lagao|set\s+karo|set)\s+(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)/i)
+    || text.match(/\b(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\s*(?:ka\s+)?timer/i);
   if (timerMatch) {
     const qty = Number.parseInt(timerMatch[1], 10);
     const unit = timerMatch[2].toLowerCase();
@@ -184,7 +194,9 @@ function extractActionsDeterministic(text) {
   }
 
   // Clipboard: "copy Hello world to clipboard"
-  const clipMatch = text.match(/\bcopy\s+(.+?)\s+to\s+clipboard\b/i);
+  const clipMatch = text.match(/\bcopy\s+(.+?)\s+to\s+clipboard\b/i)
+    || text.match(/\bclipboard\s+(?:me|mein)\s+(?:daalo|copy\s+karo|likho)\s+(.+)$/i)
+    || text.match(/^(.+?)\s+clipboard\s+(?:me|mein)\s+copy\s+karo$/i);
   if (clipMatch) {
     const clipText = clipMatch[1].trim().replace(/^["']|["']$/g, "");
     actions.push({
@@ -205,11 +217,17 @@ function extractActionsDeterministic(text) {
   if (tapMatch) {
     actions.push({ type: "ui_tap", target: tapMatch[1].trim(), label: `Tap "${tapMatch[1].trim()}"`, requiresUnlock: true });
   }
-  if (/\bopen\s+quick\s+settings\b/i.test(text)) {
+  if (/\bopen\s+quick\s+settings\b/i.test(text) || /\bquick\s+settings\s+kholo\b/i.test(text) || /\bsettings\s+panel\s+kholo\b/i.test(text)) {
     actions.push({ type: "open_quick_settings", label: "Open Quick Settings", requiresUnlock: false });
   }
-  if (/\bopen\s+notifications?\b/i.test(text)) {
+  if (/\bopen\s+notifications?\b/i.test(text) || /\bnotification\s*(?:panel|shade)?\s*(?:kholo|dikhao)\b/i.test(text)) {
     actions.push({ type: "open_notifications", label: "Open Notifications Shade", requiresUnlock: false });
+  }
+  if (/^(?:go\s+)?home(?:\s+jao|\s+pe\s+jao)?$/i.test(text.trim()) || /\bhome\s+(?:jao|pe\s+jao|screen)\b/i.test(text)) {
+    actions.push({ type: "navigate_home", label: "Press Android Home", requiresUnlock: true });
+  }
+  if (/\bback\s+(?:jao|karo)\b/i.test(text) || /^go\s+back$/i.test(text.trim())) {
+    actions.push({ type: "navigate_back", label: "Press Android Back", requiresUnlock: true });
   }
 
   // Open app (skip generic phrases like "open quick settings" / "open notifications" / URLs)
@@ -274,8 +292,10 @@ function extractActionsDeterministic(text) {
     });
   }
 
-  // Call: "call Mom"
-  const callMatch = text.match(/\b(?:call|phone|dial)\s+([A-Za-z0-9_+ ]+?)(?:$|\s+and\s+)/i);
+  // Call: "call Mom". A verb phrase such as "phone mute karo" is not a call.
+  const NOT_A_RECIPIENT = /^(?:mute|unmute|silent|vibrate|lock|unlock|ring|bajao|band|karo|chalu|setting|settings|me|pe|par|on|off|mode|ko|se|ki|ka)\b/i;
+  let callMatch = text.match(/\b(?:call|phone|dial)\s+([A-Za-z0-9_+ ]+?)(?:$|\s+and\s+)/i);
+  if (callMatch && NOT_A_RECIPIENT.test(callMatch[1].trim())) callMatch = null;
   if (callMatch && !lower.includes("will call") && !lower.includes("auto-reply")) {
     const recipient = callMatch[1].trim();
     actions.push({
@@ -287,14 +307,14 @@ function extractActionsDeterministic(text) {
   }
 
   // Do Not Disturb
-  if (/\b(?:turn\s+on|enable|activate)\s+(?:do\s+not\s+disturb|dnd)\b/i.test(text)) {
+  if (/\b(?:turn\s+on|enable|activate)\s+(?:do\s+not\s+disturb|dnd)\b/i.test(text) || /\bdnd\s*(?:on|chalu|lagao|enable)\b/i.test(text)) {
     actions.push({
       type: "set_dnd",
       enabled: true,
       label: "Enable Do Not Disturb",
       requiresUnlock: false
     });
-  } else if (/\b(?:turn\s+off|disable|deactivate)\s+(?:do\s+not\s+disturb|dnd)\b/i.test(text)) {
+  } else if (/\b(?:turn\s+off|disable|deactivate)\s+(?:do\s+not\s+disturb|dnd)\b/i.test(text) || /\bdnd\s*(?:off|band|hatao|disable)\b/i.test(text)) {
     actions.push({
       type: "set_dnd",
       enabled: false,
@@ -316,7 +336,9 @@ function extractActionsDeterministic(text) {
   }
 
   // Alarm
-  const alarmMatch = text.match(/\balarm\s+(?:for|at)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
+  const alarmMatch = text.match(/\balarm\s+(?:for|at)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i)
+    || text.match(/\balarm\s+(?:lagao|set\s+karo|banao|set)\s*(?:for\s+|at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i)
+    || text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*baje\s*(?:ka\s+)?alarm/i);
   if (alarmMatch) {
     const { hour, minute } = parseTime12or24(alarmMatch[1], alarmMatch[2], alarmMatch[3]);
     const hhmm = formatHHMM(hour, minute);
@@ -378,7 +400,9 @@ function extractActionsDeterministic(text) {
   }
 
   // Lock / Home / Back
-  if (/\block\s+(?:the\s+)?(?:phone|screen|device)\b/i.test(text)) {
+  if (/\block\s+(?:the\s+)?(?:phone|screen|device)\b/i.test(text)
+    || /\b(?:phone|screen)\s+lock\s+(?:karo|kar\s+do)\b/i.test(text)
+    || /^lock\s+(?:karo|kar\s+do)$/i.test(text.trim())) {
     actions.push({ type: "lock_screen", label: "Lock device screen", requiresUnlock: false });
   }
   if (/\bgo\s+home\b/i.test(text)) {
