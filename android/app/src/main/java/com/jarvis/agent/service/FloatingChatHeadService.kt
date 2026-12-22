@@ -104,21 +104,24 @@ enum class DynamicIslandState {
  *
  * Three shapes, one morphing window:
  *
- *  - **DOT** (default): a single glowing point resting at the top edge.
+ *  - **DOT** (default): a single glowing point resting at the top edge. It is
+ *    completely silent: it never speaks on its own.
  *  - **CAPSULE**: iPhone/Spotify-nudge proportion (≈126×38dp) with the Marcus
  *    artwork on the left, a short state word, and ONE control on the right:
  *    a mic (tap = global mute toggle) that becomes a stop square while Marcus
- *    is speaking (tap = silence). Tap the dot or say the wake word to form the
- *    capsule and start listening; 5s without speech folds it back to the dot.
- *  - **EXPANDED**: swipe DOWN on the island to open the clean agent panel —
- *    aura orb, live transcript / answer / approval buttons only (no Talk
- *    button, no hint copy, no chip strip). Tapping the panel folds it to the dot.
+ *    is speaking (tap = silence).
+ *  - **EXPANDED**: touching the dot or capsule (or swiping down on the capsule)
+ *    opens the clean agent panel immediately — companion, live state, transcript
+ *    / answer / approval buttons only. Swipe UP on the panel folds it back to
+ *    the dot; a finished turn leaves the panel open until the user swipes it up.
  *
- * Voice honesty: wake listening uses `SpeechRecognizer` partial results in a
- * user-started foreground-service session. SpeechRecognizer offers **no**
- * guaranteed always-on background hotword detection; it requires the island
- * session the user started (visible dot/capsule + system mic indicator), and
- * every restart is visible in the capsule state. There is no hidden recording.
+ * Voice honesty: wake listening uses `SpeechRecognizer` in a user-started
+ * foreground-service session. SpeechRecognizer offers **no** guaranteed
+ * always-on background hotword detection; it requires the island session the
+ * user started (visible dot/capsule + system mic indicator), and every restart
+ * is visible in the capsule state. There is no hidden recording. A wake phrase
+ * without a command stays silent (nothing forms, nothing is spoken); only a
+ * phrase followed by a real command acts.
  */
 class FloatingChatHeadService : Service() {
 
@@ -236,18 +239,34 @@ class FloatingChatHeadService : Service() {
         }
     }
     private val silenceFollowUpRunnable = Runnable { fireSilenceFollowUp() }
-    private var wakePromptRunnable: Runnable? = null
     private var wakeFailureCount = 0
+
+    /** True only when the user started the turn (tap / expand), never from wake noise. */
+    private var userInitiatedSession = false
+
+    /** Wake listening stays quiet until this uptime, so it never hears its own TTS tail. */
+    private var wakeResumeAtMs = 0L
 
     /** Exponential backoff so a recognizer that keeps failing cannot busy-loop the battery. */
     private fun wakeBackoffMs(): Long =
         minOf(500L * (1L shl wakeFailureCount.coerceAtMost(6)), 30_000L)
 
-    private val wakeRestartRunnable = Runnable {
-        if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
+    private val wakeRestartRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!wakeSessionActive || listenMode != ListenMode.NONE || isMuted()) return
+            // Never open the mic while Marcus is speaking: the recognizer would
+            // transcribe our own voice and re-trigger the wake path in a loop.
+            if (MarcusVoiceEngine.isSpeaking()) return
+            val cooldown = wakeResumeAtMs - SystemClock.uptimeMillis()
+            if (cooldown > 0L) {
+                handler.postDelayed(this, cooldown)
+                return
+            }
             handler.postDelayed(
                 {
-                    if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
+                    if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted() &&
+                        !MarcusVoiceEngine.isSpeaking()
+                    ) {
                         startWakeRecognizer()
                     }
                 },
@@ -275,8 +294,10 @@ class FloatingChatHeadService : Service() {
         private const val EXPANDED_RADIUS_DP = 32f
         private const val CONTROL_ICON_DP = 32
         private const val MUTED_HOLD_MS = 6_000L
-        private const val WAKE_PROMPT_DELAY_MS = 360L
         private const val WAKE_DEBOUNCE_MS = 1_500L
+
+        /** Pause before wake listening resumes after TTS ends (never hears its own tail). */
+        private const val WAKE_RESUME_AFTER_SPEECH_MS = 900L
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running
@@ -437,6 +458,7 @@ class FloatingChatHeadService : Service() {
                 themeConfig.islandWakeListening = enabled
                 if (enabled && !themeConfig.globalMicMuted) {
                     wakeSessionActive = true
+                    wakeResumeAtMs = 0L
                     startWakeRecognizer()
                 } else {
                     wakeSessionActive = false
@@ -818,9 +840,10 @@ class FloatingChatHeadService : Service() {
     // ------------------------------------------------------------------ gestures
 
     /**
-     * Tap = talk (dot/capsule) or fold (expanded); swipe DOWN = open the clean
-     * expanded agent panel. The mic/stop control is a real child view with its own
-     * click listener, so its taps never reach this handler.
+     * Touch = open the clean expanded agent panel (dot/capsule, one tap); swipe
+     * DOWN also expands it, swipe UP on the panel folds back to the dot. The
+     * mic/stop control is a real child view with its own click listener, so its
+     * taps never reach this handler.
      */
     private fun handleIslandTouch(view: View, event: MotionEvent): Boolean {
         // The right-hand control is a real clickable child. Returning false on
@@ -862,7 +885,11 @@ class FloatingChatHeadService : Service() {
                     val dx = abs(event.rawX - touchDownX)
                     val dy = abs(event.rawY - touchDownY)
                     val dt = SystemClock.uptimeMillis() - touchDownMs
-                    if (dx < dp(14) && dy < dp(12) && dt < 400) {
+                    // DOT / CAPSULE: any touch (not a drag) opens the panel, no
+                    // long-press or swipe required. EXPANDED keeps the short-tap
+                    // window for starting a voice turn.
+                    val tapSlopHit = dx < dp(14) && dy < dp(12)
+                    if (tapSlopHit && (islandMode != IslandMode.EXPANDED || dt < 400)) {
                         onIslandTapped()
                     }
                 }
@@ -894,18 +921,14 @@ class FloatingChatHeadService : Service() {
     private fun onIslandTapped() {
         lastIslandActivityMs = SystemClock.uptimeMillis()
         when (islandMode) {
-            IslandMode.DOT -> beginVoiceSession()
-            IslandMode.CAPSULE -> {
-                when {
-                    MarcusVoiceEngine.isSpeaking() -> stopSpeaking()
-                    isMuted() -> {
-                        setUiState(DynamicIslandState.WAITING)
-                        updateCapsuleChrome()
-                        goDot()
-                    }
-                    else -> beginVoiceSession()
-                }
-            }
+            // Touching the resting point opens the full agent panel right away
+            // (one tap, no swipe), and is the only thing that opens it.
+            IslandMode.DOT -> expandIsland()
+            // Touching the capsule opens the panel too; the mic/stop control
+            // keeps its own tap target for mute / silence.
+            IslandMode.CAPSULE -> expandIsland()
+            // Already open: the panel never folds by itself; a tap only starts
+            // a turn when nothing is pending, speaking or already listening.
             IslandMode.EXPANDED -> {
                 val approvalVisible = approvalRow.visibility == View.VISIBLE
                 when {
@@ -933,13 +956,13 @@ class FloatingChatHeadService : Service() {
 
     /** Stop button: silence Marcus now and end the listening turn. */
     private fun stopSpeaking() {
-        wakePromptRunnable?.let { handler.removeCallbacks(it) }
-        wakePromptRunnable = null
         voiceSessionActive = false
+        userInitiatedSession = false
         sessionUnresolved = false
         cancelSilenceFollowUp()
         handler.removeCallbacks(speakingFallbackRunnable)
         MarcusVoiceEngine.stop(applicationContext)
+        wakeResumeAtMs = SystemClock.uptimeMillis() + WAKE_RESUME_AFTER_SPEECH_MS
         // Engine stop() may be a no-op when already quiet; never leave the
         // island stuck in SPEAKING with a stop square after the user silenced it.
         if (uiState == DynamicIslandState.SPEAKING) {
@@ -1505,6 +1528,7 @@ class FloatingChatHeadService : Service() {
         if (islandMode == IslandMode.EXPANDED) return
         val pendingApproval = latestOutcome?.state == CommandState.APPROVAL ||
             latestOutcome?.state == CommandState.QUEUED
+        if (listenMode == ListenMode.WAKE) stopListeningInternal()
         islandMode = IslandMode.EXPANDED
         expandStartedMs = SystemClock.uptimeMillis()
         lastIslandActivityMs = SystemClock.uptimeMillis()
@@ -1524,7 +1548,7 @@ class FloatingChatHeadService : Service() {
             isMuted() -> setUiState(DynamicIslandState.WAITING)
             MarcusVoiceEngine.isSpeaking() -> setUiState(DynamicIslandState.SPEAKING)
             uiState == DynamicIslandState.THINKING || uiState == DynamicIslandState.EXECUTING -> Unit
-            else -> beginVoiceSession()
+            else -> beginVoiceSession(userTurn = true)
         }
         scheduleIdleCheck()
     }
@@ -1536,8 +1560,6 @@ class FloatingChatHeadService : Service() {
             return
         }
         cancelSilenceDot()
-        wakePromptRunnable?.let { handler.removeCallbacks(it) }
-        wakePromptRunnable = null
         cancelIdleCheck()
         handler.removeCallbacks(speakingFallbackRunnable)
         cancelSilenceFollowUp()
@@ -1545,6 +1567,8 @@ class FloatingChatHeadService : Service() {
         voiceSessionActive = false
         sessionUnresolved = false
         confirmArmed = false
+        userInitiatedSession = false
+        wakeResumeAtMs = maxOf(wakeResumeAtMs, SystemClock.uptimeMillis() + WAKE_RESUME_AFTER_SPEECH_MS)
         if (islandMode == IslandMode.DOT) {
             applyModeChrome(animated = false)
             if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
@@ -1569,8 +1593,6 @@ class FloatingChatHeadService : Service() {
      */
     private fun holdExpanded() {
         cancelSilenceDot()
-        wakePromptRunnable?.let { handler.removeCallbacks(it) }
-        wakePromptRunnable = null
         cancelIdleCheck()
         cancelSilenceFollowUp()
         if (listenMode == ListenMode.ONE_SHOT) stopListeningInternal()
@@ -1642,8 +1664,9 @@ class FloatingChatHeadService : Service() {
 
     // --------------------------------------------------------------- voice core
 
-    private fun beginVoiceSession() {
+    private fun beginVoiceSession(userTurn: Boolean = true) {
         if (busy) return
+        userInitiatedSession = userTurn
         if (isMuted()) {
             if (islandMode == IslandMode.DOT) setCapsule()
             setUiState(DynamicIslandState.WAITING)
@@ -1705,7 +1728,6 @@ class FloatingChatHeadService : Service() {
         stopListeningInternal()
         listenMode = ListenMode.WAKE
         setUiState(DynamicIslandState.LISTENING)
-        scheduleSilenceFollowUp()
         createRecognizer(wakeMode = true)
     }
 
@@ -1814,11 +1836,9 @@ class FloatingChatHeadService : Service() {
                             }
                             return
                         }
-                        if (listenMode != ListenMode.WAKE) return
-                        if (!IntentRouter.containsWakePhrase(text)) return
-                        val after = IntentRouter.afterWakePhrase(text)
-                        stopListeningInternal()
-                        handleWakeTranscript(after.ifBlank { "Hey Marcus" })
+                        // Wake mode is passive: a partial result is never acted on
+                        // (it used to fire "Hey Marcus" on any partial match, which
+                        // made the island speak by itself). Only onResults decides.
                     }
 
                     override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -1840,45 +1860,55 @@ class FloatingChatHeadService : Service() {
         }
     }
 
+    /**
+     * A wake phrase was heard. It only reflects what the microphone picked up:
+     * it must never make Marcus speak on its own. A phrase-only hit ("Hey
+     * Marcus" with no command) opens nothing and stays completely silent, so
+     * accidental matches on ambient noise are harmless. Only a real command
+     * after the phrase ("Hey Marcus, call mom") acts.
+     */
     private fun handleWakeTranscript(transcript: String) {
         // The wake recognizer restarts right after a hit; ignore a duplicate
-        // detection of the same utterance so the capsule/TTS doesn't double-fire.
+        // detection of the same utterance so the capsule doesn't double-fire.
         val now = SystemClock.uptimeMillis()
         if (now - lastWakeHandledMs < WAKE_DEBOUNCE_MS) {
             MarcusLogStore.append("Island: duplicate wake ignored")
             return
         }
         lastWakeHandledMs = now
+        val after = IntentRouter.afterWakePhrase(transcript)
+        if (after.isBlank()) {
+            // Phrase only: stay on the resting dot, make no sound, open nothing.
+            // Wake listening resumes after a short pause so a duplicate
+            // detection of the same utterance cannot chain.
+            MarcusLogStore.append("Island: wake phrase heard (no command) — staying silent")
+            if (islandMode == IslandMode.DOT) {
+                wakeResumeAtMs = now + WAKE_RESUME_AFTER_SPEECH_MS
+                if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
+                    handler.postDelayed(wakeRestartRunnable, 250)
+                }
+                return
+            }
+            // The panel is already open: let the user speak their command there.
+            // This turn continues the wake hit and is not a tap, so proactive
+            // follow-ups stay disarmed.
+            if (!isMuted()) {
+                voiceSessionActive = true
+                userInitiatedSession = false
+                sessionUnresolved = true
+                startOneShotRecognizer()
+            }
+            return
+        }
         cancelSilenceDot()
         cancelSilenceFollowUp()
-        val after = IntentRouter.afterWakePhrase(transcript)
+        voiceSessionActive = true
+        userInitiatedSession = true
+        followUpSpokenThisSession = false
+        sessionUnresolved = true
         if (islandMode == IslandMode.DOT) setCapsule()
         setUiState(DynamicIslandState.WAKE_DETECTED)
-        if (after.isBlank()) {
-            val line = MarcusPersonaEngine.spokenLine(MarcusPersonaEngine.SpokenLine.HERE)
-            if (islandMode == IslandMode.EXPANDED) {
-                detailText.text = line
-                detailScroll.visibility = View.VISIBLE
-                fitDetailHeight()
-            }
-            voiceSessionActive = true
-            sessionUnresolved = true
-            // Speak only after the 320ms dot→capsule morph lands, so the
-            // acknowledgement never plays before the island has formed.
-            wakePromptRunnable?.let { handler.removeCallbacks(it) }
-            val prompt = Runnable {
-                if (uiState == DynamicIslandState.WAKE_DETECTED) {
-                    MarcusVoiceEngine.speak(applicationContext, line, OperatorProfileStore(applicationContext).profile.language)
-                }
-            }
-            wakePromptRunnable = prompt
-            handler.postDelayed(prompt, WAKE_PROMPT_DELAY_MS)
-        } else {
-            voiceSessionActive = true
-            followUpSpokenThisSession = false
-            sessionUnresolved = true
-            submitCommand(after, "Wake")
-        }
+        submitCommand(after, "Wake")
     }
 
     private fun stopListeningInternal() {
@@ -1907,6 +1937,8 @@ class FloatingChatHeadService : Service() {
         if (speaking) {
             cancelSilenceDot()
             cancelSilenceFollowUp()
+            // Wake listening pauses while TTS talks; it never hears itself.
+            if (listenMode == ListenMode.WAKE) stopListeningInternal()
             setUiState(DynamicIslandState.SPEAKING)
             // Safety net if a TTS engine skips its completion callback.
             handler.postDelayed(speakingFallbackRunnable, 25_000)
@@ -1919,6 +1951,7 @@ class FloatingChatHeadService : Service() {
                 else -> DynamicIslandState.WAITING
             }
         }
+        wakeResumeAtMs = SystemClock.uptimeMillis() + WAKE_RESUME_AFTER_SPEECH_MS
         if (islandMode == IslandMode.DOT) {
             updateCapsuleChrome()
             if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
@@ -1930,19 +1963,21 @@ class FloatingChatHeadService : Service() {
         lastIslandActivityMs = SystemClock.uptimeMillis()
         when (islandMode) {
             IslandMode.CAPSULE -> {
-                if (voiceSessionActive && !busy && !isMuted() && hasMicPermission() &&
-                    SpeechRecognizer.isRecognitionAvailable(this)
+                if (voiceSessionActive && userInitiatedSession && !busy && !isMuted() &&
+                    hasMicPermission() && SpeechRecognizer.isRecognitionAvailable(this)
                 ) {
                     startOneShotRecognizer()
-                } else if (!busy && !isMuted()) {
-                    scheduleIdleCheck()
                 } else {
+                    if (wakeSessionActive) {
+                        wakeResumeAtMs = maxOf(wakeResumeAtMs, SystemClock.uptimeMillis() + WAKE_RESUME_AFTER_SPEECH_MS)
+                        handler.postDelayed(wakeRestartRunnable, 250)
+                    }
                     scheduleIdleCheck()
                 }
             }
             IslandMode.EXPANDED -> {
-                if (voiceSessionActive && !busy && !isMuted() && hasMicPermission() &&
-                    SpeechRecognizer.isRecognitionAvailable(this) &&
+                if (voiceSessionActive && userInitiatedSession && !busy && !isMuted() &&
+                    hasMicPermission() && SpeechRecognizer.isRecognitionAvailable(this) &&
                     latestOutcome?.state != CommandState.APPROVAL &&
                     latestOutcome?.state != CommandState.QUEUED
                 ) {
@@ -1951,11 +1986,7 @@ class FloatingChatHeadService : Service() {
                     scheduleIdleCheck()
                 }
             }
-            IslandMode.DOT -> {
-                if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-                    handler.postDelayed(wakeRestartRunnable, 250)
-                }
-            }
+            IslandMode.DOT -> Unit // handled above (early return)
         }
     }
 
@@ -1978,7 +2009,7 @@ class FloatingChatHeadService : Service() {
             globalMicMuted = themeConfig.globalMicMuted,
             quietHoursEnabled = themeConfig.proactiveQuietHours,
             hourOfDay = hour,
-            sessionActive = voiceSessionActive && islandMode != IslandMode.DOT,
+            sessionActive = voiceSessionActive && userInitiatedSession && islandMode != IslandMode.DOT,
             unresolved = sessionUnresolved,
             alreadySpokenThisSession = followUpSpokenThisSession
         )
@@ -2076,8 +2107,8 @@ class FloatingChatHeadService : Service() {
         }
         updateCapsuleChrome()
         if (!approvedPending && !MarcusVoiceEngine.isSpeaking()) {
-            if (islandMode == IslandMode.CAPSULE && voiceSessionActive && !isMuted() &&
-                hasMicPermission() && SpeechRecognizer.isRecognitionAvailable(this)
+            if (islandMode == IslandMode.CAPSULE && voiceSessionActive && userInitiatedSession &&
+                !isMuted() && hasMicPermission() && SpeechRecognizer.isRecognitionAvailable(this)
             ) {
                 startOneShotRecognizer()
             } else {
