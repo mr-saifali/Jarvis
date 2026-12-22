@@ -110,3 +110,35 @@ To return to the 2026-12-18 configuration, set `GEMINI_FLASH_MODEL=gemini-3.8-fl
   so a slow answer that already used a request is not thrown away.
 - The tool-calling agent returns `error: "rate_limited"` (with `retryable:
   true`) instead of pretending a final answer was reached.
+
+## Chat timing and "could not confirm submission"
+
+- Chat runs on Flash-Lite, which now defaults to `thinkingLevel: "minimal"` (its
+  own default). Other Gemini 3 models keep `low`. Callers can still pass an
+  explicit supported level; Flash-Lite also accepts `low`, `medium` and `high`.
+- `/api/chat/session` writes `chat:start` and `chat:done` (or `chat:failed`) rows
+  to `jarvis_logs` with the round-trip `ms`, the message length and the error
+  code — never the message text. If a phone reports "I could not confirm
+  submission" and no `chat:start` row exists for that moment, the request never
+  reached the Brain and the fault is on the phone/network side. If `chat:start`
+  exists without `chat:done`, the Brain was still working when the phone hung up
+  (the app reads with a 45 s timeout).
+
+## What rides along with every prompt
+
+A chat message sends one request. Its body is roughly: system instruction
+(persona + operator line + memory block), the last few turns of history, the new
+message, and — only when the message might be a phone command — one tool
+declaration. Measured on the real code with 6 turns of history and 4 memories:
+about 2.4k characters (~600 tokens); a first message with no history is about
+1.1k characters (~275 tokens).
+
+Budgets that keep that small, and tests that fail if they creep back:
+
+| Part | Budget |
+| --- | --- |
+| Chat persona | one short block; the long persona text stays out of per-message calls |
+| Operator line | `name` + `language` only |
+| Memory block | 4 memories, 600 characters (`buildContext`) |
+| History | last 6 turns, each clipped to 240 characters |
+| Tool declaration | `run_phone_command` only, offered only when the message may be a command |
