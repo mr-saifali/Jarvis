@@ -401,7 +401,9 @@ class MarcusApiClient(private val config: MarcusConfig) {
                 put("deviceId", config.deviceId)
                 operator?.let { put("operator", it.toJson()) }
             }
-            val res = postJson("/api/chat/session", body)
+            // Outlast the Brain's 30 s model timeout: hanging up earlier loses a
+            // slow answer that has already used one of the day's model requests.
+            val res = postJson("/api/chat/session", body, readTimeoutMs = 45_000)
             // Store session ID for multi-turn conversation
             res.optString("sessionId").let { if (it.isNotEmpty()) chatSessionId = it }
             res

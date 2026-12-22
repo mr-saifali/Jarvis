@@ -9,8 +9,6 @@
  */
 
 import { dispatchCommand, resolveTargetDevice } from "../engine.mjs";
-import { llmConfig, llmJSON } from "../llm/index.mjs";
-import { logModelError } from "../llm/tracing.mjs";
 import { chat } from "./session.mjs";
 import { handleDirectMarcusRequest, stripWakeWord, resolveOperatorProfile } from "../marcus-request.mjs";
 import { createDeviceAutomation } from "../device-automation.mjs";
@@ -107,52 +105,8 @@ export function detectIntent(message) {
     return { type: "question", actions: [], confidence: 0.8 };
   }
 
-  // Default: could be either — use LLM to decide
+  // Default: could be either — the chat request decides (see routeAndExecute)
   return { type: "unknown", actions: [], confidence: 0.5 };
-}
-
-/**
- * LLM se intent decide karwao (for unknown cases)
- */
-export async function llmDetectIntent(message, { store = null, sessionId = null } = {}) {
-  const config = llmConfig();
-  if (!config.enabled) return detectIntent(message);
-
-  try {
-    const result = await llmJSON({
-      task: "classify",
-      route: "chat",
-      store,
-      sessionId,
-      messages: [{
-        role: "user",
-        content: `Classify this message as ACTION (user wants to DO something on phone) or QUESTION (user wants information).
-
-Message: "${message}"
-
-Respond with JSON: { "type": "action" | "question" | "mixed", "actions": ["list of intended actions if action"], "reasoning": "brief explanation" }
-
-Examples:
-- "Torch on karo" → action, ["torch"]
-- "Torch kya hai?" → question
-- "Torch on karo aur batao kaise kaam karta hai" → mixed, ["torch"]
-- "Aaj ka weather kaisa hai" → question
-- "YouTube pe R2H video chalao" → action, ["youtube"]`
-      }],
-      temperature: 0.1
-    });
-
-    const data = result.data || {};
-    return {
-      type: data.type || "unknown",
-      actions: (Array.isArray(data.actions) ? data.actions : []).map(a => ({ action: a, confidence: 0.8 })),
-      reasoning: data.reasoning,
-      confidence: 0.85
-    };
-  } catch (err) {
-    await logModelError(store, "Intent classification unavailable", err);
-    return detectIntent(message);
-  }
 }
 
 /**
@@ -217,13 +171,6 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
 
   // Step 1: Detect intent
   let intent = detectIntent(text);
-
-  // If unknown, use LLM to decide
-  if (intent.type === "unknown") {
-    intent = await llmDetectIntent(text, { store, sessionId });
-  }
-
-  // Step 2+3: Execute action AND generate reply in parallel (for mixed intent)
   let actionResult = null;
   let actionSummary = "";
   let reply = "";
@@ -231,8 +178,30 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
   let modelError = null;
   let modelErrorCode = null;
 
+  const answer = async ({ allowPhoneAction = false } = {}) => {
+    try {
+      const chatResult = await chat(store, { sessionId, message: text, device: directDevice, operator, allowPhoneAction });
+      sessionId = chatResult.sessionId;
+      modelUsed = chatResult.modelUsed === true;
+      if (chatResult.phoneAction) {
+        intent = { type: "action", actions: [{ action: chatResult.phoneAction, confidence: 0.8 }], confidence: 0.85 };
+        return;
+      }
+      reply = chatResult.reply;
+      modelError = chatResult.modelError || null;
+      modelErrorCode = chatResult.modelErrorCode || null;
+    } catch {
+      reply = "Sorry, I couldn't process that.";
+    }
+  };
+
+  // If keywords could not decide, one chat request either answers or asks for
+  // the phone action.
+  if (intent.type === "unknown") await answer({ allowPhoneAction: true });
+
+  // Step 2+3: Execute action AND generate reply in parallel (for mixed intent)
   const needsAction = intent.type === "action" || intent.type === "mixed";
-  const needsReply = intent.type === "question" || intent.type === "mixed" || intent.type === "unknown";
+  const needsReply = intent.type === "question" || intent.type === "mixed";
 
   // Run action dispatch and chat generation in parallel
   const promises = [];
@@ -258,20 +227,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
     );
   }
 
-  if (needsReply) {
-    promises.push(
-      chat(store, { sessionId, message: text, device: directDevice, operator })
-      .then(chatResult => {
-        reply = chatResult.reply;
-        sessionId = chatResult.sessionId;
-        modelUsed = chatResult.modelUsed === true;
-        modelError = chatResult.modelError || null;
-        if (chatResult.modelErrorCode) modelErrorCode = chatResult.modelErrorCode;
-      }).catch(() => {
-        reply = "Sorry, I couldn't process that.";
-      })
-    );
-  }
+  if (needsReply) promises.push(answer());
 
   // Wait for both to complete
   await Promise.all(promises);

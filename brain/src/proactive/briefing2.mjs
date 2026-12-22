@@ -24,7 +24,10 @@ export async function dailyBriefing2(store, device, settings, { useModel = true 
         { role: "user", content: base }
       ],
       maxTokens: 400,
-      temperature: 0.4
+      temperature: 0.4,
+      // The plain briefing below is a complete fallback; do not spend a second
+      // request from the daily quota that chat shares.
+      retryAttempts: 1
     });
     return { text: out.content.trim() || base, modelUsed: true };
   } catch (err) {

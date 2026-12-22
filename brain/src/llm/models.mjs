@@ -48,6 +48,7 @@ export const PRICES = {
   // than assuming that a key is on the free tier. Cache storage is not included.
   // Review this entry when Google pricing changes; it is not a provider invoice.
   "gemini-3.8-flash": { input: 1.5, output: 7.5, cacheRead: 0.15 },
+  "gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cacheRead: 0.03 },
   "muse-spark-1.3": { input: 1.25, output: 4.25, cacheRead: 0.1 },
   "muse-wonder-1.0": { input: 2, output: 8, cacheRead: 0.2 }
 };
@@ -185,12 +186,14 @@ export function llmConfig(env = process.env) {
 }
 
 export class ModelUnavailable extends Error {
-  constructor(message, { code = null, status = 503, retryAfterMs = null } = {}) {
+  constructor(message, { code = null, status = 503, retryAfterMs = null, resetAt = null } = {}) {
     super(message);
     this.name = "ModelUnavailable";
     this.status = Number.isInteger(status) ? status : 503;
     if (code) this.code = String(code);
     if (Number.isFinite(retryAfterMs) && retryAfterMs > 0) this.retryAfterMs = Math.round(retryAfterMs);
+    // Epoch ms at which an exhausted cap or quota frees up, when that is known.
+    if (Number.isFinite(resetAt)) this.resetAt = resetAt;
   }
 }
 

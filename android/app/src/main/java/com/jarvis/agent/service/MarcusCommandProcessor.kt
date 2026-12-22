@@ -124,6 +124,10 @@ internal fun modelErrorTitle(value: String?): String = when {
     !modelErrorIsRateLimited(value) -> "Model was unavailable"
     value.orEmpty().trimStart().startsWith("[PROVIDER_TIMEOUT]") -> "Model timed out"
     value.orEmpty().trimStart().startsWith("[PROVIDER_UNAVAILABLE]") -> "Model is busy right now"
+    value.orEmpty().trimStart().startsWith("[QUOTA_EXCEEDED]") -> "Provider daily quota used up"
+    value.orEmpty().contains("_DAY_LIMIT]") -> "MARCUS daily limit reached"
+    value.orEmpty().contains("_MONTH_LIMIT]") -> "MARCUS monthly limit reached"
+    value.orEmpty().contains("_LIMIT]") -> "Request is over MARCUS's limit"
     else -> "Model is briefly rate limited"
 }
 
@@ -132,6 +136,10 @@ internal fun modelErrorFriendlyDetail(value: String?): String = when {
     !modelErrorIsRateLimited(value) -> cleanModelErrorDetail(value)
     value.orEmpty().trimStart().startsWith("[PROVIDER_TIMEOUT]") -> "The reply took too long, so nothing was assumed. Try again in a moment."
     value.orEmpty().trimStart().startsWith("[PROVIDER_UNAVAILABLE]") -> "The model provider is busy right now. Nothing was assumed; try again shortly."
+    value.orEmpty().trimStart().startsWith("[QUOTA_EXCEEDED]") -> "The provider's daily quota for this model is used up. Sending again before it resets will not help."
+    value.orEmpty().contains("_DAY_LIMIT]") || value.orEmpty().contains("_MONTH_LIMIT]") ->
+        "This is MARCUS's own safety limit, not a provider error. Nothing was sent; the reply above says when it resets."
+    value.orEmpty().contains("_LIMIT]") -> "This request is larger than MARCUS's own limit, so it was not sent. Sending it again will not help."
     else -> "The model hit a temporary rate or quota limit for this request. Nothing ran in the cloud — try again in a minute."
 }
 
