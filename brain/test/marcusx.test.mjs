@@ -322,7 +322,7 @@ test("Persona answers real time and date questions from the zoned clock", () => 
 test("Ability catalog keeps approval-gated device actions truthful", () => {
   const catalog = ABILITY_CATALOG;
   assert.deepEqual(validateAbilityCatalog(), []);
-  for (const id of ["system-screenshot", "ui-automation", "whatsapp-ui", "notification-reply", "sms", "calls"]) {
+  for (const id of ["system-screenshot", "camera-photo", "ui-automation", "whatsapp-ui", "notification-reply", "sms", "calls"]) {
     const ability = catalog.find((entry) => entry.id === id);
     assert.equal(ability.sensitive, true, id);
     assert.ok(ability.execution.includes("approval"), id);
