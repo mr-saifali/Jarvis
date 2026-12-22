@@ -371,11 +371,12 @@ class MarcusApiClient(private val config: MarcusConfig) {
         return URLEncoder.encode(commandId, "UTF-8").replace("+", "%20")
     }
 
-    suspend fun postNotification(app: String, sender: String, text: String) =
+    suspend fun postNotification(app: String, sender: String, text: String, packageName: String) =
         withContext(Dispatchers.IO) {
             val body = JSONObject().apply {
                 put("deviceId", config.deviceId)
                 put("app", app)
+                put("packageName", packageName)
                 put("sender", sender)
                 put("text", text)
             }
