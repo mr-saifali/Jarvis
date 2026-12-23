@@ -317,6 +317,19 @@ export class LocalJsonStore {
       .slice(0, limit);
   }
 
+  async hasRecentNotification({ device_id, app, sender, text }, since) {
+    return this._read().notifications.some(n => n.device_id === device_id && n.app === app
+      && n.sender === sender && n.text === text && n.received_at >= since);
+  }
+
+  // Also drops the log lines that older builds wrote with the message text.
+  async deleteNotificationsBefore(cutoff) {
+    const db = this._read();
+    db.notifications = db.notifications.filter(n => n.received_at >= cutoff);
+    db.logs = db.logs.filter(l => l.source !== "notification" || l.created_at >= cutoff);
+    this._write(db);
+  }
+
   async createNotification(notif) {
     const db = this._read();
     const row = {
@@ -612,25 +625,41 @@ export class SupabaseRestStore {
   }
 
   async _rest(table, { method = "GET", query = "", body = null, prefer = "return=representation" } = {}) {
-    const endpoint = `${this.baseUrl}/rest/v1/${table}${query ? `?${query}` : ""}`;
-    const headers = {
-      apikey: this.apiKey,
-      Authorization: `Bearer ${this.apiKey}`,
-      "Content-Type": "application/json",
-      Prefer: prefer
-    };
-    const res = await fetch(endpoint, {
-      method,
-      headers,
-      body: body !== null ? JSON.stringify(body) : undefined
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      throw new Error(`Supabase ${method} ${table} failed (${res.status}): ${errText}`);
+    // A column the deployment knows about but the project does not (PGRST204)
+    // used to fail the whole command, so nothing executed. Drop the offending
+    // field and retry instead: the row is still worth writing without it.
+    let payload = body;
+    for (let attempt = 0; ; attempt += 1) {
+      const endpoint = `${this.baseUrl}/rest/v1/${table}${query ? `?${query}` : ""}`;
+      const headers = {
+        apikey: this.apiKey,
+        Authorization: `Bearer ${this.apiKey}`,
+        "Content-Type": "application/json",
+        Prefer: prefer
+      };
+      const res = await fetch(endpoint, {
+        method,
+        headers,
+        body: payload !== null && payload !== undefined ? JSON.stringify(payload) : undefined
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        const drift = attempt < 3 && payload && typeof payload === "object" && !Array.isArray(payload) && errText.includes("PGRST204")
+          ? /Could not find the '([^']+)' column/i.exec(errText)
+          : null;
+        const unknownColumn = drift && drift[1] ? drift : null;
+        if (unknownColumn && Object.hasOwn(payload, unknownColumn[1])) {
+          const next = { ...payload };
+          delete next[unknownColumn[1]];
+          payload = next;
+          continue;
+        }
+        throw new Error(`Supabase ${method} ${table} failed (${res.status}): ${errText}`);
+      }
+      if (res.status === 204) return null;
+      const text = await res.text();
+      return text ? JSON.parse(text) : null;
     }
-    if (res.status === 204) return null;
-    const text = await res.text();
-    return text ? JSON.parse(text) : null;
   }
 
   async getSettings() {
@@ -831,6 +860,21 @@ export class SupabaseRestStore {
         query: `order=received_at.desc&limit=${limit}${unreadDevice ? `&read=eq.false&device_id=eq.${encodeURIComponent(unreadDevice)}` : ""}`
       })) || []
     );
+  }
+
+  async hasRecentNotification({ device_id, app, sender, text }, since) {
+    // Filter text here rather than in the URL: messages can be long.
+    const rows = await this._rest("jarvis_notifications", {
+      query: `select=sender,text&device_id=eq.${encodeURIComponent(device_id)}&app=eq.${encodeURIComponent(app)}&received_at=gte.${encodeURIComponent(since)}&order=received_at.desc&limit=100`
+    });
+    return (rows || []).some(n => n.sender === sender && n.text === text);
+  }
+
+  // Also drops the log lines that older builds wrote with the message text.
+  async deleteNotificationsBefore(cutoff) {
+    const before = encodeURIComponent(cutoff);
+    await this._rest("jarvis_notifications", { method: "DELETE", query: `received_at=lt.${before}`, prefer: "return=minimal" });
+    await this._rest("jarvis_logs", { method: "DELETE", query: `source=eq.notification&created_at=lt.${before}`, prefer: "return=minimal" });
   }
 
   async createNotification(notif) {

@@ -121,26 +121,26 @@ internal fun modelErrorIsRateLimited(value: String?): Boolean {
 
 /** Calm, non-alarming heading for the model-fallback card. */
 internal fun modelErrorTitle(value: String?): String = when {
-    !modelErrorIsRateLimited(value) -> "Model was unavailable"
-    value.orEmpty().trimStart().startsWith("[PROVIDER_TIMEOUT]") -> "Model timed out"
-    value.orEmpty().trimStart().startsWith("[PROVIDER_UNAVAILABLE]") -> "Model is busy right now"
-    value.orEmpty().trimStart().startsWith("[QUOTA_EXCEEDED]") -> "Provider daily quota used up"
-    value.orEmpty().contains("_DAY_LIMIT]") -> "MARCUS daily limit reached"
-    value.orEmpty().contains("_MONTH_LIMIT]") -> "MARCUS monthly limit reached"
-    value.orEmpty().contains("_LIMIT]") -> "Request is over MARCUS's limit"
-    else -> "Model is briefly rate limited"
+    !modelErrorIsRateLimited(value) -> "Model se baat nahi hui"
+    value.orEmpty().trimStart().startsWith("[PROVIDER_TIMEOUT]") -> "Model slow raha"
+    value.orEmpty().trimStart().startsWith("[PROVIDER_UNAVAILABLE]") -> "Model abhi busy hai"
+    value.orEmpty().trimStart().startsWith("[QUOTA_EXCEEDED]") -> "Aaj ka quota khatam"
+    value.orEmpty().contains("_DAY_LIMIT]") -> "Aaj ki limit khatam"
+    value.orEmpty().contains("_MONTH_LIMIT]") -> "Mahine ki limit khatam"
+    value.orEmpty().contains("_LIMIT]") -> "Request limit se badi hai"
+    else -> "Thodi der rukna padega"
 }
 
 /** User-facing explanation; the raw provider detail stays available separately. */
 internal fun modelErrorFriendlyDetail(value: String?): String = when {
     !modelErrorIsRateLimited(value) -> cleanModelErrorDetail(value)
-    value.orEmpty().trimStart().startsWith("[PROVIDER_TIMEOUT]") -> "The reply took too long, so nothing was assumed. Try again in a moment."
-    value.orEmpty().trimStart().startsWith("[PROVIDER_UNAVAILABLE]") -> "The model provider is busy right now. Nothing was assumed; try again shortly."
-    value.orEmpty().trimStart().startsWith("[QUOTA_EXCEEDED]") -> "The provider's daily quota for this model is used up. Sending again before it resets will not help."
+    value.orEmpty().trimStart().startsWith("[PROVIDER_TIMEOUT]") -> "Jawab late aaya, isliye chhod diya. Phir bol dijiye."
+    value.orEmpty().trimStart().startsWith("[PROVIDER_UNAVAILABLE]") -> "Model busy hai. Ek minute baad try kijiye."
+    value.orEmpty().trimStart().startsWith("[QUOTA_EXCEEDED]") -> "Aaj ka free quota khatam. Kal reset hoga — abhi bar-bar bhejne se kuch nahi hoga."
     value.orEmpty().contains("_DAY_LIMIT]") || value.orEmpty().contains("_MONTH_LIMIT]") ->
-        "This is MARCUS's own safety limit, not a provider error. Nothing was sent; the reply above says when it resets."
-    value.orEmpty().contains("_LIMIT]") -> "This request is larger than MARCUS's own limit, so it was not sent. Sending it again will not help."
-    else -> "The model hit a temporary rate or quota limit for this request. Nothing ran in the cloud — try again in a minute."
+        "Ye MARCUS ki apni limit hai, provider ka error nahi. Reset ka time upar likha hai."
+    value.orEmpty().contains("_LIMIT]") -> "Ye request limit se badi hai, bheji nahi gayi."
+    else -> "Thodi der ke liye rate limit hai. Ek minute baad bol dijiye."
 }
 
 enum class AutonomyMode(val label: String, val description: String, val requiresReview: Boolean) {
@@ -304,33 +304,33 @@ class MarcusCommandProcessor(context: Context) {
         }
         val outcome = when {
             !response.optBoolean("ok", true) || actionError.isNotBlank() || status == "failed" -> CommandOutcome(
-                answer.ifBlank { actionError.ifBlank { "I could not confirm that request. No success is assumed." } },
+                answer.ifBlank { actionError.ifBlank { "Ye nahi ho paya, my lord." } },
                 CommandState.FAILED,
                 profile
             )
             status == "awaiting_approval" -> CommandOutcome(
-                answer.ifBlank { "Understood, ${profile.name}. This action is waiting for your explicit approval. Nothing has been sent or changed yet." },
+                answer.ifBlank { "Aapki permission chahiye, ${profile.name}." },
                 CommandState.APPROVAL,
                 profile
             )
             status == "queued" -> CommandOutcome(
-                answer.ifBlank { "Command received, ${profile.name}. Execution is not confirmed until the handset acknowledges it." },
+                answer.ifBlank { "Bhej diya, ${profile.name}. Phone ka jawab aate hi batata hoon." },
                 CommandState.QUEUED,
                 profile
             )
             status == "cancelled" -> CommandOutcome(
-                answer.ifBlank { "Command cancelled. No execution is confirmed." },
+                answer.ifBlank { "Cancel kar diya." },
                 CommandState.CANCELLED,
                 profile
             )
             status == "completed" -> CommandOutcome(
-                answer.ifBlank { "Brain reported completed; inspect the receipts for details." },
+                answer.ifBlank { "Ho gaya, ${profile.name}." },
                 CommandState.COMPLETED,
                 profile
             )
             answer.isNotBlank() -> CommandOutcome(answer, CommandState.BRAIN_ANSWER, profile)
             else -> CommandOutcome(
-                "Marcus received the request but returned no answer. No action or completion is assumed.",
+                "Jawab khaali aaya. Kuch hua nahi.",
                 CommandState.ERROR,
                 profile
             )
@@ -351,7 +351,7 @@ class MarcusCommandProcessor(context: Context) {
         }
         val receiptCheckedOutcome = if (outcome.state == CommandState.COMPLETED && !successfulActionReceipts(receipts)) {
             outcome.copy(
-                message = "Brain reported completed, but action receipts are missing or not successful. No completion is assumed.",
+                message = "Ho gaya lagta hai, par receipt nahi mili. Pakka nahi.",
                 state = CommandState.FAILED
             )
         } else {

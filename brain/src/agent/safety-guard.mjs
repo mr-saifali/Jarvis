@@ -83,13 +83,13 @@ export class SafetyGuard {
     }
 
     // 3. Check if actions require approval
-    const sensitiveActions = actions.filter(a =>
-      a.sensitive || [
-        'send_message', 'send_sms', 'make_call', 'reply_notification',
-        'take_screenshot', 'ui_tap', 'ui_scroll', 'lock_screen',
-        'summarize_notifications', 'save_to_vault', 'save_note'
-      ].includes(a.type)
-    );
+      const sensitiveActions = actions.filter(a =>
+        a.sensitive || [
+          'send_message', 'send_sms', 'make_call', 'reply_notification',
+          'take_screenshot', 'take_photo', 'ui_tap', 'ui_scroll', 'lock_screen',
+          'summarize_notifications', 'save_to_vault', 'save_note'
+        ].includes(a.type)
+      );
 
     if (sensitiveActions.length > 0 && this.config.requireApprovalForSensitive) {
       return {
@@ -346,6 +346,7 @@ export class SafetyGuard {
       set_timer: { required: ['seconds'], properties: { seconds: { type: 'integer' }, label: { type: 'string' } } },
       media_control: { required: ['command'], properties: { command: { type: 'string', enum: ['play', 'pause', 'next', 'previous'] } } },
       take_screenshot: { required: [], properties: {} },
+      take_photo: { required: [], properties: { camera: { type: 'string', enum: ['front', 'back'] } } },
       notify: { required: ['message'], properties: { title: { type: 'string' }, message: { type: 'string' } } },
       speak_tts: { required: ['text'], properties: { text: { type: 'string' } } },
       navigate_maps: { required: ['destination'], properties: { destination: { type: 'string' } } },
