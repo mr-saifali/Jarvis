@@ -146,7 +146,7 @@ export async function runRunnerSkill(text, { env = process.env, fetchImpl = fetc
     return answer(`Image ready: ${url}`);
   }
 
-  const runId = message.match(/\brun\s*#?\s*(\d{4,})\b/i)?.[1];
+  const runId = message.match(/\brun\s*#?\s*(\d{2,})\b/i)?.[1];
   // "sandbox run 999 result" is a report request, not a new command to run.
   if (runId && /\b(?:result|status|report|hua|kaisa|kaise|output)\b/i.test(lower)) {
     try {
