@@ -11,16 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.RectF
-import android.graphics.Shader
-import android.graphics.SweepGradient
-import android.graphics.LinearGradient
-import android.graphics.Path
-import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -48,7 +39,6 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.Interpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -65,7 +55,10 @@ import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.data.OperatorProfileStore
 import com.jarvis.agent.persona.MarcusPersonaEngine
+import com.jarvis.agent.service.island.AuraOrbView
+import com.jarvis.agent.service.island.ControlIconView
 import com.jarvis.agent.service.island.CoreOrbView
+import com.jarvis.agent.service.island.EXPANDED_RADIUS_DP
 import com.jarvis.agent.service.island.DynamicIslandPositionManager
 import com.jarvis.agent.service.island.IslandMood
 import com.jarvis.agent.service.island.IslandPalette
@@ -87,8 +80,6 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sin
-import kotlin.math.cos
 
 /** Unified Dynamic Island presentation/session states. */
 enum class DynamicIslandState {
@@ -141,19 +132,7 @@ class FloatingChatHeadService : Service() {
     /** True while DOT → CAPSULE should play the cinematic logo intro. */
     private var introPending = false
     private var micForeground = false
-    private lateinit var expandedHeader: LinearLayout
-    private lateinit var heroOrb: CoreOrbView
     private lateinit var companion: CompanionVideoView
-    private lateinit var diagRow: LinearLayout
-    private lateinit var diagMic: TextView
-    private lateinit var diagService: TextView
-    private lateinit var diagWake: TextView
-    private var wakeRecognizerReady = false
-    private var lastRecognizerError = 0
-    private var lastRecognizerErrorMs = 0L
-    private lateinit var heroTitle: TextView
-    private lateinit var heroState: TextView
-    private lateinit var heroWave: IslandWaveView
     private lateinit var compactWave: IslandWaveView
     private lateinit var compactRow: LinearLayout
     private lateinit var detailScroll: ScrollView
@@ -334,7 +313,6 @@ class FloatingChatHeadService : Service() {
 
         private val IVORY = IslandPalette.IVORY
         private const val COMPACT_RADIUS_DP = 19f
-        private const val EXPANDED_RADIUS_DP = 32f
         /** Keeps written text clear of the front camera at the top of the panel. */
         private const val EXPANDED_TOP_PAD_DP = 34
         private const val CONTROL_ICON_DP = 32
@@ -465,7 +443,6 @@ class FloatingChatHeadService : Service() {
             try {
                 startForeground(NOTIFICATION_ID, notification, type)
                 micForeground = true
-                refreshDiagnosticsSafe()
                 return
             } catch (e: Exception) {
                 MarcusLogStore.append("Island: microphone foreground not allowed (${e.javaClass.simpleName}); using standard mode")
@@ -623,37 +600,6 @@ class FloatingChatHeadService : Service() {
         compactRow.addView(controlIcon)
         capsule.addView(compactRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // Expanded hero: 3D core with orbit rings, serif wordmark, live state, waveform.
-        expandedHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            visibility = View.GONE
-        }
-        heroOrb = CoreOrbView(this, CoreOrbView.Style.HERO).apply {
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        heroTitle = TextView(this).apply {
-            text = "Marcus"
-            textSize = 26f
-            typeface = font(R.font.instrument_serif)
-            setTextColor(IVORY)
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            letterSpacing = -0.01f
-            setShadowLayer(dp(10).toFloat(), 0f, 0f, Color.argb(120, 3, 236, 93))
-        }
-        heroState = TextView(this).apply {
-            text = "READY"
-            textSize = 9.5f
-            typeface = font(R.font.ibm_plex_mono_medium)
-            letterSpacing = 0.32f
-            setTextColor(IslandPalette.EMERALD)
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-        }
-        heroWave = IslandWaveView(this, bars = 29).apply {
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
         // Simple expanded look: calm anime companion instead of the big orb.
         // Expanded = text-free: the companion video fills the whole panel as its
         // background (added to rootView behind the glass), only what you say and
@@ -663,21 +609,6 @@ class FloatingChatHeadService : Service() {
             cornerPx = dp(EXPANDED_RADIUS_DP.toInt()).toFloat()
             visibility = View.GONE
         }
-        // Live listening diagnostics: mic permission · foreground service · wake listener.
-        diagRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        diagMic = diagChip()
-        diagService = diagChip()
-        diagWake = diagChip()
-        listOf(diagMic, diagService, diagWake).forEachIndexed { i, chip ->
-            diagRow.addView(chip, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { if (i > 0) leftMargin = dp(5) })
-        }
-        capsule.addView(expandedHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
         // Expanded agent content: live transcript / answer / receipts (scrollable).
         detailScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -1283,7 +1214,6 @@ class FloatingChatHeadService : Service() {
                 auraOrb.stopAura()
                 auraRim.visibility = View.GONE
                 auraRim.stopAura()
-                expandedHeader.visibility = View.GONE
                 companion.visibility = View.GONE
                 detailScroll.visibility = View.GONE
                 approvalRow.visibility = View.GONE
@@ -1297,7 +1227,6 @@ class FloatingChatHeadService : Service() {
                 capsule.minimumHeight = 0
                 capsule.background = capsuleBackground(if (animated) liveRadiusDp else COMPACT_RADIUS_DP)
                 compactRow.visibility = View.VISIBLE
-                expandedHeader.visibility = View.GONE
                 if (companion.visibility == View.VISIBLE) {
                     companion.animate().alpha(0f).setDuration(160).withEndAction { companion.visibility = View.GONE }.start()
                 }
@@ -1338,15 +1267,12 @@ class FloatingChatHeadService : Service() {
             IslandMode.EXPANDED -> {
                 introPending = false
                 logoIntro.stop()
-                handler.removeCallbacks(diagTicker)
-                handler.post(diagTicker)
                 dotView.visibility = View.GONE
                 capsule.visibility = View.VISIBLE
                 capsule.setPadding(dp(16), dp(EXPANDED_TOP_PAD_DP), dp(16), dp(12))
                 capsule.gravity = Gravity.BOTTOM
                 capsule.background = capsuleBackground(if (animated) liveRadiusDp else EXPANDED_RADIUS_DP)
                 compactRow.visibility = View.GONE
-                expandedHeader.visibility = View.GONE
                 companion.animate().cancel()
                 companion.alpha = 1f
                 companion.visibility = View.VISIBLE
@@ -1364,7 +1290,7 @@ class FloatingChatHeadService : Service() {
                 auraRim.startAura()
                 auraOrb.animate().alpha(1f).setDuration(520).start()
                 if (animated) {
-                    // Cinematic entrance: the core blooms in, then title, state, wave and text cascade.
+                    // Cinematic entrance: the companion reveals, then transcript and approval row cascade.
                     companion.playEntrance()
                     reveal(companion, 0, durationMs = 360)
                     reveal(detailScroll, 260, fromTranslateY = dp(8).toFloat())
@@ -1405,87 +1331,6 @@ class FloatingChatHeadService : Service() {
             runCatching { windowManager.updateViewLayout(rootView, windowParams) }
         }
         if (islandMode == IslandMode.CAPSULE) scheduleIdleCheck() else cancelIdleCheck()
-    }
-
-    private fun diagChip(): TextView = TextView(this).apply {
-        textSize = 9f
-        typeface = font(R.font.ibm_plex_mono_medium)
-        letterSpacing = 0.04f
-        includeFontPadding = false
-        setPadding(dp(8), dp(4), dp(8), dp(4))
-        setTextColor(Color.argb(220, 236, 236, 240))
-        background = GradientDrawable().apply {
-            cornerRadius = dp(10).toFloat()
-            setColor(Color.argb(34, 255, 255, 255))
-            setStroke(1, Color.argb(40, 255, 255, 255))
-        }
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-    }
-
-    private enum class Diag(val color: Int) {
-        OK(Color.rgb(3, 236, 93)), WARN(Color.rgb(251, 191, 36)), BAD(Color.rgb(248, 113, 113)), OFF(Color.rgb(140, 140, 150))
-    }
-
-    private fun setDiag(chip: TextView, level: Diag, label: String, value: String) {
-        val text = "● $label $value"
-        val span = android.text.SpannableString(text)
-        span.setSpan(android.text.style.ForegroundColorSpan(level.color), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        span.setSpan(android.text.style.ForegroundColorSpan(Color.argb(140, 236, 236, 240)), 2, 2 + label.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        chip.text = span
-        chip.contentDescription = "$label: $value"
-    }
-
-    private fun recognizerErrorName(code: Int): String = when (code) {
-        1, 2 -> "network"
-        3 -> "audio"
-        4, 11 -> "server"
-        5 -> "client"
-        8 -> "busy"
-        9 -> "no-perm"
-        12, 13 -> "language"
-        else -> "err $code"
-    }
-
-    private fun refreshDiagnosticsSafe() {
-        try { refreshDiagnostics() } catch (_: Exception) {}
-    }
-
-    /** Live status of each link in the listening chain, so it's clear where hearing stops. */
-    private fun refreshDiagnostics() {
-        if (!::diagWake.isInitialized || !::themeConfig.isInitialized) return
-        // 1 · Microphone permission.
-        when {
-            !hasMicPermission() -> setDiag(diagMic, Diag.BAD, "MIC", "denied")
-            isMuted() -> setDiag(diagMic, Diag.WARN, "MIC", "muted")
-            else -> setDiag(diagMic, Diag.OK, "MIC", "ok")
-        }
-        // 2 · Foreground service type (Android 10+ needs "microphone" to hear in background).
-        when {
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> setDiag(diagService, Diag.OK, "FGS", "on")
-            micForeground -> setDiag(diagService, Diag.OK, "FGS", "mic")
-            else -> setDiag(diagService, Diag.WARN, "FGS", "no-mic")
-        }
-        // 3 · Wake-word listener.
-        val recentError = lastRecognizerError != 0 && lastRecognizerError != 6 && lastRecognizerError != 7 &&
-            SystemClock.uptimeMillis() - lastRecognizerErrorMs < 15_000
-        when {
-            !themeConfig.islandWakeListening -> setDiag(diagWake, Diag.OFF, "WAKE", "off")
-            isMuted() -> setDiag(diagWake, Diag.OFF, "WAKE", "paused")
-            !hasMicPermission() -> setDiag(diagWake, Diag.BAD, "WAKE", "no-mic")
-            listenMode == ListenMode.WAKE && wakeRecognizerReady -> setDiag(diagWake, Diag.OK, "WAKE", "listening")
-            listenMode == ListenMode.WAKE -> setDiag(diagWake, Diag.WARN, "WAKE", "starting")
-            listenMode == ListenMode.ONE_SHOT || MarcusVoiceEngine.isSpeaking() -> setDiag(diagWake, Diag.OK, "WAKE", "busy")
-            recentError -> setDiag(diagWake, Diag.BAD, "WAKE", recognizerErrorName(lastRecognizerError))
-            wakeSessionActive -> setDiag(diagWake, Diag.WARN, "WAKE", "restarting")
-            else -> setDiag(diagWake, Diag.BAD, "WAKE", "stopped")
-        }
-    }
-
-    private val diagTicker = object : Runnable {
-        override fun run() {
-            refreshDiagnosticsSafe()
-            if (islandMode == IslandMode.EXPANDED) handler.postDelayed(this, 1000)
-        }
     }
 
     /** Animates a view in from a hidden starting pose (presentation only). */
@@ -1541,7 +1386,7 @@ class FloatingChatHeadService : Service() {
     }
 
     private fun syncMoods() {
-        if (!::heroOrb.isInitialized || !::auraRim.isInitialized) return
+        if (!::dotView.isInitialized || !::auraRim.isInitialized) return
         try {
             applyMoods()
         } catch (e: Exception) {
@@ -1553,34 +1398,19 @@ class FloatingChatHeadService : Service() {
         val mood = currentMood()
         dotView.mood = mood
         pillArt.mood = mood
-        heroOrb.mood = mood
         companion.mood = mood
-        heroWave.mood = mood
         compactWave.mood = mood
         auraOrb.mood = mood
         auraRim.mood = mood
-        heroState.text = when (mood) {
-            IslandMood.LISTENING -> "●  LISTENING"
-            IslandMood.THINKING -> "●  THINKING"
-            IslandMood.SPEAKING -> "●  SPEAKING"
-            IslandMood.MUTED -> "●  MUTED"
-            IslandMood.ERROR -> "●  ATTENTION"
-            IslandMood.IDLE -> "●  READY"
-        }
-        heroState.setTextColor(mood.primary)
-        heroTitle.setShadowLayer(dp(12).toFloat(), 0f, 0f, IslandPalette.withAlpha(mood.primary, 130))
         val showWave = mood == IslandMood.LISTENING || mood == IslandMood.SPEAKING
-        refreshDiagnostics()
         compactWave.visibility = if (showWave) View.VISIBLE else View.GONE
         capsuleLabel.visibility = if (showWave) View.INVISIBLE else View.VISIBLE
     }
 
     /** Forwards mic energy to every voice-reactive layer. */
     private fun pushVoiceLevel(rmsdB: Float) {
-        if (!::heroOrb.isInitialized) return
-        heroOrb.pushVoiceLevel(rmsdB)
+        if (!::dotView.isInitialized) return
         companion.pushVoiceLevel(rmsdB)
-        heroWave.pushVoiceLevel(rmsdB)
         pillArt.pushVoiceLevel(rmsdB)
         compactWave.pushVoiceLevel(rmsdB)
         dotView.pushVoiceLevel(rmsdB)
@@ -1711,7 +1541,6 @@ class FloatingChatHeadService : Service() {
         }
         updateCapsuleChrome()
         runCatching { syncMoods() }
-        refreshDiagnosticsSafe()
     }
 
     // -------------------------------------------------------------------- state
@@ -1866,10 +1695,7 @@ class FloatingChatHeadService : Service() {
         }.also { sherpaWake = it }
         if (!engine.isAvailable()) return null
         if (!engine.start()) return null
-        wakeRecognizerReady = true
-        lastRecognizerError = 0
         MarcusLogStore.append("Island: wake engine sherpa (silent)")
-        refreshDiagnosticsSafe()
         return true
     }
 
@@ -1907,10 +1733,7 @@ class FloatingChatHeadService : Service() {
                         // Start cue ab tak mute window ke andar baj chuka hoga.
                         WakeCueMute.unmuteSoon()
                         wakeFailureCount = 0
-                        if (listenMode == ListenMode.WAKE) wakeRecognizerReady = true
-                        lastRecognizerError = 0
-                        refreshDiagnosticsSafe()
-                    }
+                                            }
 
                     override fun onBeginningOfSpeech() {
                         wakeTurnOpen = false
@@ -1961,10 +1784,7 @@ class FloatingChatHeadService : Service() {
                             wakeFailureCount = 0
                             MarcusLogStore.append("Island: on-device wake engine failed ($error) — switching to cloud engine")
                         }
-                        lastRecognizerError = error
-                        lastRecognizerErrorMs = SystemClock.uptimeMillis()
-                        refreshDiagnosticsSafe()
-                        if (wasOneShot && wakeTurnOpen && !onDot) {
+                                if (wasOneShot && wakeTurnOpen && !onDot) {
                             // Wake word, then silence: greet instead of vanishing.
                             greetSilentWake()
                         } else if (wasOneShot && !onDot) {
@@ -2133,8 +1953,6 @@ class FloatingChatHeadService : Service() {
         runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
         listenMode = ListenMode.NONE
-        wakeRecognizerReady = false
-        refreshDiagnosticsSafe()
     }
 
     private fun hasMicPermission(): Boolean =
@@ -2653,333 +2471,4 @@ class FloatingChatHeadService : Service() {
         super.onDestroy()
     }
 
-    /**
-     * Compact control on the right edge of the nudge: a mic that toggles the
-     * global microphone mute, which swaps to a rounded stop square while Marcus
-     * is speaking (tap = silence). Drawn as a domed glass button with a key-light
-     * gloss; while active a soft halo breathes around it.
-     */
-    private class ControlIconView(context: Context) : View(context) {
-
-        enum class Icon { MIC, MIC_MUTED, STOP }
-
-        var icon = Icon.MIC
-            set(value) {
-                if (field != value) {
-                    field = value
-                    invalidate()
-                }
-            }
-
-        /** True while actively listening/speaking → accent colour + halo. */
-        var active = false
-            set(value) {
-                if (field != value) {
-                    field = value
-                    invalidate()
-                }
-            }
-
-        private val density = resources.displayMetrics.density
-        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val green = IslandPalette.EMERALD
-        private val cyan = IslandPalette.CYAN
-        private val red = IslandPalette.RED
-        private var domeShader: RadialGradient? = null
-        private var domeKey = 0
-        private var shown = false
-
-        override fun onVisibilityAggregated(isVisible: Boolean) {
-            super.onVisibilityAggregated(isVisible)
-            shown = isVisible
-            if (isVisible) invalidate()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-            val cx = w / 2f
-            val cy = h / 2f
-            val outer = minOf(w, h) / 2f
-            val r = outer * 0.84f
-            val t = SystemClock.uptimeMillis() / 1000f
-
-            val tint = when {
-                icon == Icon.STOP -> Color.rgb(250, 250, 252)
-                icon == Icon.MIC_MUTED -> red
-                active -> cyan
-                else -> Color.WHITE
-            }
-            // Breathing halo while live.
-            if (active || icon == Icon.STOP) {
-                val breathe = 0.5f + 0.5f * sin(t * 4.2f)
-                stroke.shader = null
-                stroke.strokeWidth = 1.4f * density
-                stroke.color = IslandPalette.withAlpha(if (icon == Icon.STOP) green else cyan, (70 + 110 * breathe).roundToInt())
-                canvas.drawCircle(cx, cy, r + (outer - r) * (0.4f + 0.5f * breathe), stroke)
-            }
-
-            // Domed glass chip.
-            val key = tint xor (w.toInt() shl 8)
-            if (domeShader == null || domeKey != key) {
-                domeKey = key
-                domeShader = RadialGradient(
-                    cx - r * 0.3f, cy - r * 0.45f, r * 1.6f,
-                    intArrayOf(
-                        IslandPalette.withAlpha(tint, if (icon == Icon.MIC && !active) 46 else 70),
-                        IslandPalette.withAlpha(tint, 16),
-                        Color.argb(40, 0, 0, 0)
-                    ),
-                    floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP
-                )
-            }
-            fill.shader = domeShader
-            canvas.drawCircle(cx, cy, r, fill)
-            fill.shader = null
-            stroke.strokeWidth = 0.8f * density
-            stroke.color = Color.argb(60, 255, 255, 255)
-            canvas.drawArc(cx - r, cy - r, cx + r, cy + r, 200f, 140f, false, stroke)
-
-            when (icon) {
-                Icon.STOP -> {
-                    val side = r * 0.62f
-                    fill.color = Color.rgb(250, 250, 252)
-                    canvas.drawRoundRect(
-                        cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f,
-                        side * 0.28f, side * 0.28f, fill
-                    )
-                }
-                Icon.MIC, Icon.MIC_MUTED -> {
-                    val color = when (icon) {
-                        Icon.MIC_MUTED -> Color.rgb(170, 170, 180)
-                        else -> if (active) Color.rgb(220, 252, 255) else Color.rgb(240, 240, 244)
-                    }
-                    val bodyW = r * 0.4f
-                    val bodyTop = cy - r * 0.56f
-                    val bodyBottom = cy + r * 0.04f
-                    fill.color = color
-                    canvas.drawRoundRect(
-                        cx - bodyW / 2f, bodyTop, cx + bodyW / 2f, bodyBottom,
-                        bodyW / 2f, bodyW / 2f, fill
-                    )
-                    stroke.color = color
-                    stroke.strokeWidth = 1.6f * density
-                    canvas.drawArc(
-                        cx - r * 0.42f, cy - r * 0.22f, cx + r * 0.42f, cy + r * 0.44f,
-                        0f, 180f, false, stroke
-                    )
-                    canvas.drawLine(cx, cy + r * 0.44f, cx, cy + r * 0.62f, stroke)
-                    if (icon == Icon.MIC_MUTED) {
-                        stroke.color = red
-                        stroke.strokeWidth = 1.9f * density
-                        canvas.drawLine(cx - r * 0.5f, cy - r * 0.5f, cx + r * 0.5f, cy + r * 0.5f, stroke)
-                    }
-                }
-            }
-            if (shown && (active || icon == Icon.STOP)) postInvalidateOnAnimation()
-        }
-    }
-
-    /**
-     * Aura layers of the island, drawn in two instances:
-     *
-     *  - **back** (`front = false`, behind the translucent glass, expanded only):
-     *    two slowly drifting nebula clouds in the mood colours plus a soft top
-     *    key-light — the cinematic "space" the Marcus core floats in.
-     *  - **front** (`front = true`, above the glass, compact + expanded): a
-     *    rotating light-sweep rim (conic gradient) with a wide soft glow pass,
-     *    and the one-shot burst ring when the panel opens.
-     *
-     * Canvas-only, cached shaders moved with local matrices; pauses itself when
-     * hidden or detached — it never animates in the background.
-     */
-    private class AuraOrbView(context: Context, private val front: Boolean) : View(context) {
-
-        /** Current corner radius (dp), follows the morph so the rim hugs the glass. */
-        var cornerDp: Float = EXPANDED_RADIUS_DP
-            set(value) {
-                field = value
-                invalidate()
-            }
-
-        /** Subtler rim for the compact nudge. */
-        var compact: Boolean = false
-
-        /** 1f right after expanding; decays to 0 and drives the burst ring. */
-        var burst: Float = 0f
-
-        var mood: IslandMood = IslandMood.IDLE
-            set(value) {
-                if (field == value) return
-                field = value
-                fromPrimary = primary
-                fromSecondary = secondary
-                blendStartMs = SystemClock.uptimeMillis()
-                invalidate()
-            }
-
-        private var running = false
-        private val density = resources.displayMetrics.density
-        private var primary = IslandMood.IDLE.primary
-        private var secondary = IslandMood.IDLE.secondary
-        private var fromPrimary = primary
-        private var fromSecondary = secondary
-        private var blendStartMs = 0L
-
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        private val rect = RectF()
-        private val clip = Path()
-        private val matrix = Matrix()
-        private var nebulaA: RadialGradient? = null
-        private var nebulaB: RadialGradient? = null
-        private var rimShader: SweepGradient? = null
-        private var keyLight: LinearGradient? = null
-        private var keyLightH = 0
-        private var cachedP = 0
-        private var cachedS = 0
-
-        fun startAura() {
-            running = true
-            invalidate()
-        }
-
-        fun stopAura() {
-            running = false
-        }
-
-        override fun onDetachedFromWindow() {
-            running = false
-            super.onDetachedFromWindow()
-        }
-
-        private fun updateColors() {
-            val p = ((SystemClock.uptimeMillis() - blendStartMs) / 420f).coerceIn(0f, 1f)
-            val e = p * p * (3f - 2f * p)
-            primary = IslandPalette.lerp(fromPrimary, mood.primary, e)
-            secondary = IslandPalette.lerp(fromSecondary, mood.secondary, e)
-            if (primary == cachedP && secondary == cachedS && rimShader != null) return
-            cachedP = primary
-            cachedS = secondary
-            val a = IslandPalette::withAlpha
-            nebulaA = RadialGradient(0f, 0f, 1f, intArrayOf(a(primary, 120), a(primary, 36), a(primary, 0)),
-                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-            nebulaB = RadialGradient(0f, 0f, 1f, intArrayOf(a(secondary, 110), a(secondary, 30), a(secondary, 0)),
-                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-            rimShader = SweepGradient(
-                0f, 0f,
-                intArrayOf(
-                    a(primary, 0), a(primary, 40), a(IslandPalette.lerp(primary, Color.WHITE, 0.55f), 255),
-                    a(primary, 60), a(secondary, 0), a(secondary, 150), a(primary, 0)
-                ),
-                floatArrayOf(0f, 0.12f, 0.2f, 0.3f, 0.5f, 0.72f, 1f)
-            )
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-            updateColors()
-            val t = SystemClock.uptimeMillis() / 1000f
-            val radius = (cornerDp * density).coerceAtMost(minOf(w, h) / 2f)
-            val energy = when (mood) {
-                IslandMood.LISTENING -> 0.85f + 0.15f * sin(t * 5f)
-                IslandMood.SPEAKING -> 0.9f + 0.1f * sin(t * 6f)
-                IslandMood.THINKING -> 0.8f
-                IslandMood.ERROR -> 0.75f
-                IslandMood.MUTED -> 0.35f
-                IslandMood.IDLE -> 0.55f + 0.1f * sin(t * 1.8f)
-            }
-
-            if (!front) {
-                rect.set(0f, 0f, w, h)
-                clip.reset()
-                clip.addRoundRect(rect, radius, radius, Path.Direction.CW)
-                canvas.save()
-                canvas.clipPath(clip)
-                // Nebula A drifts around the upper-left, B around the lower-right.
-                val ra = w * 0.62f
-                val ax = w * (0.3f + 0.14f * sin(t * 0.23f))
-                val ay = h * (0.22f + 0.1f * cos(t * 0.31f))
-                matrix.reset()
-                matrix.setScale(ra, ra * 0.8f)
-                matrix.postTranslate(ax, ay)
-                nebulaA?.setLocalMatrix(matrix)
-                fillPaint.shader = nebulaA
-                fillPaint.alpha = (255 * energy).roundToInt().coerceIn(0, 255)
-                canvas.drawRect(rect, fillPaint)
-                val rb = w * 0.56f
-                val bx = w * (0.74f + 0.12f * cos(t * 0.19f))
-                val by = h * (0.62f + 0.14f * sin(t * 0.27f))
-                matrix.reset()
-                matrix.setScale(rb, rb * 0.9f)
-                matrix.postTranslate(bx, by)
-                nebulaB?.setLocalMatrix(matrix)
-                fillPaint.shader = nebulaB
-                fillPaint.alpha = (220 * energy).roundToInt().coerceIn(0, 255)
-                canvas.drawRect(rect, fillPaint)
-                // Top key-light (studio spotlight).
-                if (keyLight == null || keyLightH != h.toInt()) {
-                    keyLightH = h.toInt()
-                    keyLight = LinearGradient(0f, 0f, 0f, h * 0.45f,
-                        Color.argb(26, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
-                }
-                fillPaint.shader = keyLight
-                fillPaint.alpha = 255
-                canvas.drawRect(rect, fillPaint)
-                fillPaint.shader = null
-                canvas.restore()
-            } else {
-                val speed = when (mood) {
-                    IslandMood.THINKING -> 210f
-                    IslandMood.LISTENING, IslandMood.SPEAKING -> 150f
-                    IslandMood.MUTED -> 30f
-                    else -> 70f
-                }
-                matrix.reset()
-                matrix.setRotate((t * speed) % 360f)
-                matrix.postTranslate(w / 2f, h / 2f)
-                rimShader?.setLocalMatrix(matrix)
-                strokePaint.shader = rimShader
-                val rimEnergy = if (compact) energy * 0.75f else energy
-                // Wide soft glow pass, then the crisp rim.
-                val glowW = (if (compact) 3f else 5f) * density
-                strokePaint.strokeWidth = glowW
-                strokePaint.alpha = (90 * rimEnergy).roundToInt().coerceIn(0, 255)
-                rect.set(glowW / 2f, glowW / 2f, w - glowW / 2f, h - glowW / 2f)
-                canvas.drawRoundRect(rect, radius - glowW / 2f, radius - glowW / 2f, strokePaint)
-                val rimW = (if (compact) 1.1f else 1.4f) * density
-                strokePaint.strokeWidth = rimW
-                strokePaint.alpha = (255 * rimEnergy).roundToInt().coerceIn(0, 255)
-                rect.set(rimW / 2f, rimW / 2f, w - rimW / 2f, h - rimW / 2f)
-                canvas.drawRoundRect(rect, radius - rimW / 2f, radius - rimW / 2f, strokePaint)
-                strokePaint.shader = null
-                strokePaint.alpha = 255
-
-                // One-shot burst ring right after the panel opens.
-                if (burst > 0.01f) {
-                    burst = (burst - 0.02f).coerceAtLeast(0f)
-                    val grow = (1f - burst) * 6f * density
-                    val inset = (1f * density + grow)
-                    rect.set(inset, inset, w - inset, h - inset)
-                    strokePaint.strokeWidth = (2.6f * burst + 0.4f) * density
-                    strokePaint.color = IslandPalette.withAlpha(IslandPalette.lerp(primary, Color.WHITE, 0.4f), (200 * burst).roundToInt())
-                    canvas.drawRoundRect(rect, (radius - grow).coerceAtLeast(0f), (radius - grow).coerceAtLeast(0f), strokePaint)
-                }
-            }
-            if (running && visibility == View.VISIBLE) postInvalidateOnAnimation()
-        }
-    }
 }
