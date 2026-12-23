@@ -256,13 +256,17 @@ class FloatingChatHeadService : Service() {
     /** Wake listening stays quiet until this uptime, so it never hears its own TTS tail. */
     private var wakeResumeAtMs = 0L
 
-    /** Exponential backoff so a recognizer that keeps failing cannot busy-loop the battery. */
+    /** Exponential backoff only after a real recognizer failure, never on healthy wake cycles. */
     private fun wakeBackoffMs(): Long =
         minOf(500L * (1L shl wakeFailureCount.coerceAtMost(6)), 30_000L)
 
+    /** True when either wake engine already owns the microphone. */
+    private fun wakeAlreadyListening(): Boolean =
+        listenMode == ListenMode.WAKE || sherpaWake?.isRunning() == true
+
     private val wakeRestartRunnable: Runnable = object : Runnable {
         override fun run() {
-            if (!wakeSessionActive || listenMode != ListenMode.NONE || isMuted()) return
+            if (!wakeSessionActive || isMuted() || wakeAlreadyListening()) return
             // Never open the mic while Marcus is speaking: the recognizer would
             // transcribe our own voice and re-trigger the wake path in a loop.
             if (MarcusVoiceEngine.isSpeaking()) return
@@ -271,18 +275,14 @@ class FloatingChatHeadService : Service() {
                 handler.postDelayed(this, cooldown)
                 return
             }
-            handler.postDelayed(
-                {
-                    if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted() &&
-                        !MarcusVoiceEngine.isSpeaking()
-                    ) {
-                        startWakeRecognizer()
-                    }
-                },
-                wakeBackoffMs()
-            )
-            wakeFailureCount++
+            startWakeRecognizer()
         }
+    }
+
+    private fun scheduleWakeRestart(delayMs: Long = WAKE_RESTART_MS) {
+        if (!wakeSessionActive || isMuted()) return
+        handler.removeCallbacks(wakeRestartRunnable)
+        handler.postDelayed(wakeRestartRunnable, if (wakeFailureCount == 0) delayMs else wakeBackoffMs())
     }
 
     companion object {
@@ -486,7 +486,7 @@ class FloatingChatHeadService : Service() {
                     startWakeRecognizer()
                 } else {
                     wakeSessionActive = false
-                    if (listenMode == ListenMode.WAKE) stopListeningInternal()
+                    if (wakeAlreadyListening()) stopListeningInternal()
                     updateCapsuleChrome()
                 }
             }
@@ -1507,7 +1507,7 @@ class FloatingChatHeadService : Service() {
         if (islandMode == IslandMode.DOT) {
             applyModeChrome(animated = false)
             if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                scheduleWakeRestart()
             }
             return
         }
@@ -1518,7 +1518,7 @@ class FloatingChatHeadService : Service() {
         approvalRow.visibility = View.GONE
         applyModeChrome(animated = true)
         if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-            handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+            scheduleWakeRestart()
         }
     }
 
@@ -1635,6 +1635,9 @@ class FloatingChatHeadService : Service() {
             return
         }
         stopListeningInternal()
+        // The wake phrase may have come from the silent spotter, where nothing
+        // muted the platform recognizer's start beep yet.
+        WakeCueMute.mute(this)
         listenMode = ListenMode.ONE_SHOT
         setUiState(DynamicIslandState.LISTENING)
         scheduleSilenceDot()
@@ -1661,10 +1664,17 @@ class FloatingChatHeadService : Service() {
     private var sessionPeakRms = 0f
 
     private fun startWakeRecognizer() {
-        if (!wakeSessionActive || isMuted()) return
+        if (!wakeSessionActive || isMuted() || wakeAlreadyListening()) return
         // Silent path first: detect the name locally instead of opening a
         // recognizer session (which is what beeps).
-        if (startSherpaWake() == true) return
+        when (startSherpaWake()) {
+            true -> {
+                wakeFailureCount = 0
+                return
+            }
+            null -> MarcusLogStore.append("Island: offline wake model missing — using SpeechRecognizer fallback")
+            false -> MarcusLogStore.append("Island: offline wake engine unavailable — using SpeechRecognizer fallback")
+        }
         ensureMicForeground()
         if (!hasMicPermission() || !SpeechRecognizer.isRecognitionAvailable(this)) {
             MarcusLogStore.append("Island: wake listening stopped — microphone permission or recognizer unavailable")
@@ -1673,7 +1683,7 @@ class FloatingChatHeadService : Service() {
             updateCapsuleChrome()
             return
         }
-        stopListeningInternal()
+        stopSpeechRecognizer()
         listenMode = ListenMode.WAKE
         setUiState(DynamicIslandState.LISTENING)
         createRecognizer(wakeMode = true)
@@ -1681,20 +1691,32 @@ class FloatingChatHeadService : Service() {
 
     /**
      * Tries the offline keyword spotter. Returns true when it owns the
-     * microphone, null when the model is missing so the caller falls back.
+     * microphone, null when the model is missing and false when it could not
+     * open the mic — both non-true results fall back to SpeechRecognizer.
      */
     private fun startSherpaWake(): Boolean? {
         if (commandSessionActive()) return true
-        val engine = sherpaWake ?: SherpaWakeEngine(this) { keyword ->
-            if (!wakeSessionActive || isMuted() || busy) return@SherpaWakeEngine
-            if (commandSessionActive()) return@SherpaWakeEngine
-            MarcusLogStore.append("Island: wake engine sherpa hit - $keyword")
-            // Release the microphone so the command session can take it over.
-            stopSherpaWake()
-            handleWakeTranscript("Hey Marcus")
-        }.also { sherpaWake = it }
+        val engine = sherpaWake ?: SherpaWakeEngine(
+            context = this,
+            onWake = { keyword ->
+                if (!wakeSessionActive || isMuted() || busy) return@SherpaWakeEngine
+                if (commandSessionActive()) return@SherpaWakeEngine
+                MarcusLogStore.append("Island: wake engine sherpa hit - $keyword")
+                // Release the microphone so the command session can take it over.
+                stopSherpaWake()
+                handleWakeTranscript("Hey Marcus")
+            },
+            onFailure = { reason ->
+                MarcusLogStore.append("Island: offline wake engine stopped ($reason) — falling back")
+                stopSherpaWake()
+                scheduleWakeRestart()
+            }
+        ).also { sherpaWake = it }
         if (!engine.isAvailable()) return null
-        if (!engine.start()) return null
+        if (!engine.start()) {
+            stopSherpaWake()
+            return false
+        }
         MarcusLogStore.append("Island: wake engine sherpa (silent)")
         return true
     }
@@ -1781,8 +1803,13 @@ class FloatingChatHeadService : Service() {
                             error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && error != SpeechRecognizer.ERROR_RECOGNIZER_BUSY
                         ) {
                             onDeviceWakeBroken = true
-                            wakeFailureCount = 0
                             MarcusLogStore.append("Island: on-device wake engine failed ($error) — switching to cloud engine")
+                        }
+                        if (wasWake && error != SpeechRecognizer.ERROR_NO_MATCH &&
+                            error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT &&
+                            error != SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                        ) {
+                            wakeFailureCount = (wakeFailureCount + 1).coerceAtMost(6)
                         }
                                 if (wasOneShot && wakeTurnOpen && !onDot) {
                             // Wake word, then silence: greet instead of vanishing.
@@ -1791,10 +1818,10 @@ class FloatingChatHeadService : Service() {
                             // Nothing usable was said → fold back to the dot.
                             goDot()
                         } else if (wasOneShot) {
-                            if (wakeSessionActive && !isMuted()) handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                            if (wakeSessionActive && !isMuted()) scheduleWakeRestart()
                         }
                         if (wasWake && wakeSessionActive && !isMuted() && islandMode == IslandMode.DOT) {
-                            handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                            scheduleWakeRestart()
                         }
                     }
 
@@ -1826,7 +1853,7 @@ class FloatingChatHeadService : Service() {
                                 return
                             }
                             if (mode == ListenMode.WAKE && wakeSessionActive) {
-                                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                                scheduleWakeRestart()
                             } else if (islandMode != IslandMode.DOT) {
                                 goDot()
                             }
@@ -1836,7 +1863,7 @@ class FloatingChatHeadService : Service() {
                             if (IntentRouter.containsWakePhrase(spoken)) {
                                 handleWakeTranscript(spoken)
                             } else if (wakeSessionActive) {
-                                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                                scheduleWakeRestart()
                             }
                         } else {
                             submitCommand(spoken, "Voice")
@@ -1947,12 +1974,18 @@ class FloatingChatHeadService : Service() {
         submitCommand(after, "Wake")
     }
 
-    private fun stopListeningInternal() {
-        stopSherpaWake()
+    /** Stops only the platform SpeechRecognizer; leaves the silent spotter running. */
+    private fun stopSpeechRecognizer() {
         runCatching { speechRecognizer?.cancel() }
         runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
         listenMode = ListenMode.NONE
+    }
+
+    /** Full microphone shutdown: both the platform recognizer and the spotter. */
+    private fun stopListeningInternal() {
+        stopSherpaWake()
+        stopSpeechRecognizer()
     }
 
     private fun hasMicPermission(): Boolean =
@@ -1973,7 +2006,7 @@ class FloatingChatHeadService : Service() {
             cancelSilenceDot()
             cancelSilenceFollowUp()
             // Wake listening pauses while TTS talks; it never hears itself.
-            if (listenMode == ListenMode.WAKE) stopListeningInternal()
+            if (wakeAlreadyListening()) stopListeningInternal()
             setUiState(DynamicIslandState.SPEAKING)
             // Safety net if a TTS engine skips its completion callback.
             handler.postDelayed(speakingFallbackRunnable, 25_000)
@@ -1990,7 +2023,7 @@ class FloatingChatHeadService : Service() {
         if (islandMode == IslandMode.DOT) {
             updateCapsuleChrome()
             if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                scheduleWakeRestart()
             }
             return
         }
@@ -2005,7 +2038,7 @@ class FloatingChatHeadService : Service() {
                 } else {
                     if (wakeSessionActive) {
                         wakeResumeAtMs = maxOf(wakeResumeAtMs, SystemClock.uptimeMillis() + WAKE_RESUME_AFTER_SPEECH_MS)
-                        handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                        scheduleWakeRestart()
                     }
                     scheduleIdleCheck()
                 }
