@@ -1918,11 +1918,17 @@ class FloatingChatHeadService : Service() {
             // Phrase only: stay on the resting dot, make no sound, open nothing.
             // Wake listening resumes after a short pause so a duplicate
             // detection of the same utterance cannot chain.
-            MarcusLogStore.append("Island: wake phrase heard (no command) — staying silent")
+            MarcusLogStore.append("Island: wake word heard — nudge + listening")
             if (islandMode == IslandMode.DOT) {
-                wakeResumeAtMs = now + WAKE_RESUME_AFTER_SPEECH_MS
-                if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-                    handler.postDelayed(wakeRestartRunnable, 250)
+                // Point-and-listen: the dot opens into the nudge and the mic
+                // starts listening for the command straight away.
+                stopSherpaWake()
+                setCapsule()
+                if (!isMuted()) {
+                    voiceSessionActive = true
+                    userInitiatedSession = false
+                    sessionUnresolved = true
+                    startOneShotRecognizer()
                 }
                 return
             }

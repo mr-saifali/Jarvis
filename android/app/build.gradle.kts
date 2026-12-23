@@ -11,6 +11,10 @@ android {
     defaultConfig {
         applicationId = "com.saifali.jarvis"
         minSdk = 24
+        ndk {
+            // One ABI keeps the APK (model + native spotter) around 25 MB.
+            abiFilters += listOf("arm64-v8a")
+        }
         targetSdk = 34
         versionCode = 37
         versionName = "3.11.2"
