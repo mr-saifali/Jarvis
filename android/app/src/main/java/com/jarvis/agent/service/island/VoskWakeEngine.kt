@@ -31,8 +31,6 @@ class VoskWakeEngine(
         const val MODEL_ASSET = "vosk-model-small-en-us"
         private const val TAG = "VoskWake"
         private const val SAMPLE_RATE = 16_000
-        /** Restrict decoding to the wake phrases so background speech is ignored. */
-        private const val GRAMMAR = """["marcus", "hey marcus", "markus", "[unk]"]"""
     }
 
     private val running = AtomicBoolean(false)
@@ -56,7 +54,7 @@ class VoskWakeEngine(
             stopInternal()
             val loaded = Model(context.assets, MODEL_ASSET)
             model = loaded
-            recognizer = Recognizer(loaded, SAMPLE_RATE.toFloat(), GRAMMAR)
+            recognizer = Recognizer(loaded, SAMPLE_RATE.toFloat())
             running.set(true)
             worker = Thread({ loop() }, "vosk-wake").apply { isDaemon = true; start() }
             Log.i(TAG, "wake engine started")
