@@ -1,5 +1,6 @@
 import {compoundRequest,workflowInstruction,workflowSchema,validateWorkflow} from './flash-workflow.mjs';
 import { guardedFetch } from './llm/spending-guard.mjs';
+import { llmJSON, llmConfig as readLlmConfig, SpendingLimitError } from './llm/index.mjs';
 import { geminiGenerationConfig, parseGeminiResponse } from './llm/providers/gemini-compat.mjs';
 /**
  * MARCUS Natural Language Planner & Optional LLM Reasoning
@@ -248,6 +249,11 @@ function extractActionsDeterministic(text) {
   }
 
   // Open app (skip generic phrases like "open quick settings" / "open notifications" / URLs)
+  const KNOWN_APPS = [
+    "whatsapp", "whatsapp business", "spotify", "youtube", "chrome", "gmail",
+    "maps", "google maps", "instagram", "telegram", "clock", "settings",
+    "notion", "camera", "phone", "messages"
+  ];
   const openMatch = text.match(/\bopen\s+([A-Za-z0-9_+.-]+)/i);
   let openedApp = null;
   if (
@@ -261,6 +267,22 @@ function extractActionsDeterministic(text) {
       label: `Open ${openedApp}`,
       requiresUnlock: true
     });
+  } else if (/^(?:phone\s+ki\s+|phone\s+)?settings\s+(?:kholo|khol\s+do|open\s+karo|dikhao)[.!?]?$/i.test(text.trim())) {
+    actions.push({ type: "open_app", app: "Settings", label: "Open Settings", requiresUnlock: true });
+  } else {
+    // Hinglish: "Spotify kholo", "WhatsApp khol do", "Clock open karo".
+    // Allowlist prevents arbitrary nouns from turning into broken app launches.
+    const hindiOpen = text.trim().match(/^([A-Za-z0-9_+.\- ]{2,30}?)\s+(?:kholo|khol\s+do|open\s+karo|chalu\s+karo)[.!]?$/i);
+    const candidate = hindiOpen?.[1]?.trim().toLowerCase();
+    if (candidate && KNOWN_APPS.includes(candidate)) {
+      openedApp = candidate.replace(/\b\w/g, (c) => c.toUpperCase());
+      actions.push({
+        type: "open_app",
+        app: openedApp,
+        label: `Open ${openedApp}`,
+        requiresUnlock: true
+      });
+    }
   }
 
   // WhatsApp / app message: "message Mom that I will be home in 15 minutes"
@@ -293,11 +315,57 @@ function extractActionsDeterministic(text) {
     });
   }
 
+  // Hinglish messaging — zero model calls, approval-gated because sending is sensitive.
+  // "Mom ko WhatsApp pe message bhejo ki main aa raha hoon"
+  // "WhatsApp pe Mom ko aa gaya bhejo"
+  // "Mom ko SMS bhejo dawa aa gayi"
+  const questionForm = /\?|\bkaise\b|\bkya\s+(?:tum|aap)\b/i.test(text);
+  const hinglishMsgDirect = !msgMatch && !questionForm
+    ? text.match(/^\s*(?:please\s+)?([A-Za-z0-9_ ]{1,30}?)\s+ko\s+(whatsapp|sms|message|msg)(?:\s+(?:pe|par))?\s+(?:message\s+|msg\s+)?(?:bhejo|bhej\s+do|kar\s+do)(?:\s+(?:ki|ke|:)\s*|\s+)(.+)$/i)
+    : null;
+  const hinglishMsgWhatsApp = !msgMatch && !hinglishMsgDirect && !questionForm
+    ? text.match(/^\s*(?:please\s+)?whatsapp\s+(?:pe|par)\s+([A-Za-z0-9_ ]{1,30}?)\s+ko\s+(?:(?:message|msg)\s+)?(.+?)\s+(?:bhejo|bhej\s+do)[.!]?$/i)
+    : null;
+  const hinglishMsg = hinglishMsgDirect
+    ? { recipient: hinglishMsgDirect[1], via: hinglishMsgDirect[2], message: hinglishMsgDirect[3] }
+    : hinglishMsgWhatsApp
+      ? { recipient: hinglishMsgWhatsApp[1], via: "whatsapp", message: hinglishMsgWhatsApp[2] }
+      : null;
+  if (hinglishMsg) {
+    const recipient = hinglishMsg.recipient.trim();
+    const via = hinglishMsg.via.toLowerCase();
+    const message = hinglishMsg.message.trim().replace(/^["']|["']$/g, "");
+    if (recipient && message) {
+      if (via === "sms") {
+        actions.push({
+          type: "send_sms",
+          recipient,
+          message,
+          label: `Send SMS to ${recipient}: "${message}"`,
+          requiresUnlock: false
+        });
+      } else {
+        const targetApp = via === "whatsapp" ? "WhatsApp" : "Messages";
+        if (via === "whatsapp" && !openedApp) {
+          actions.push({ type: "open_app", app: "WhatsApp", label: "Open WhatsApp", requiresUnlock: true });
+        }
+        actions.push({
+          type: "send_message",
+          app: targetApp,
+          recipient,
+          message,
+          label: `Send ${targetApp} message to ${recipient}: "${message}"`,
+          requiresUnlock: true
+        });
+      }
+    }
+  }
+
   // SMS: "send sms to Mom saying ..." or "text Mom ..."
   const smsMatch = text.match(
     /\b(?:send\s+sms\s+to|sms|text)\s+([A-Za-z0-9_+ ]+?)\s+(?:that|saying|:)\s+(.+)/i
   );
-  if (smsMatch && !msgMatch) {
+  if (smsMatch && !msgMatch && !hinglishMsg) {
     const recipient = smsMatch[1].trim();
     const message = smsMatch[2].trim().replace(/^["']|["']$/g, "");
     actions.push({
@@ -321,6 +389,19 @@ function extractActionsDeterministic(text) {
       label: `Call ${recipient}`,
       requiresUnlock: false
     });
+  } else if (!questionForm && !lower.includes("auto-reply")) {
+    // Hinglish: "Mom ko call karo", "Rahul ko phone lagao", "call Dad karo".
+    const hindiCall = text.match(/^\s*(?:please\s+)?([A-Za-z0-9_ ]{1,30}?)\s+ko\s+(?:call|phone)\s+(?:karo|lagao|kar\s+do|bajao)[.!]?$/i)
+      || text.match(/^\s*(?:please\s+)?call\s+([A-Za-z0-9_ ]{1,30}?)\s+(?:karo|lagao|kar\s+do)[.!]?$/i);
+    const recipient = hindiCall?.[1]?.trim();
+    if (recipient && !NOT_A_RECIPIENT.test(recipient)) {
+      actions.push({
+        type: "make_call",
+        recipient,
+        label: `Call ${recipient}`,
+        requiresUnlock: false
+      });
+    }
   }
 
   // Do Not Disturb
@@ -682,7 +763,46 @@ export function planDeterministic(prompt, now = new Date()) {
 export async function planCommand(prompt, llmConfig = null, now = new Date(), forceWorkflow = false) {
   const deterministic = planDeterministic(prompt, now);
   const geminiApiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (forceWorkflow && !geminiApiKey) throw Object.assign(new Error("Workflow planner is not configured. Nothing was queued."),{status:400});
+  const unified = readLlmConfig();
+  const hasExplicitRoute = unified.enabled && Object.keys(unified.models || {}).length > 0;
+  if (forceWorkflow && !geminiApiKey && !hasExplicitRoute) {
+    throw Object.assign(new Error("Workflow planner is not configured. Nothing was queued."), { status: 400 });
+  }
+
+  // Unified, provider-agnostic action planner. Every device action and compound
+  // workflow uses the same configured JARVIS_LLM_MODEL route as chat, with the
+  // same spending guard, timeout and retry. Swapping the test Gemini key for a
+  // final agent key changes one env var, not the planner code.
+  if (hasExplicitRoute) {
+    if (!forceWorkflow && deterministic.kind !== "command") return deterministic;
+    const multi = forceWorkflow || compoundRequest(prompt);
+    const fallbackIntent = deterministic.actions.some((a) => a.label?.startsWith("Execute intent:"));
+    if (!multi && !fallbackIntent) return deterministic;
+    try {
+      const { data } = await llmJSON({
+        task: "plan",
+        route: "planner",
+        schema: workflowSchema,
+        schemaName: "plan",
+        messages: [
+          { role: "system", content: multi ? workflowInstruction : workflowInstruction.replace("Use 2–8 steps.", "Use 1–8 steps. Do not add steps to a single-action request.") },
+          { role: "user", content: prompt }
+        ],
+        maxTokens: 900,
+        temperature: 0.1,
+        retryAttempts: 1
+      });
+      const plan = validateWorkflow(data, multi ? 2 : 1);
+      return { ...plan, summary: `Model plan · ${plan.summary}`, planSource: "model" };
+    } catch (err) {
+      if (err instanceof SpendingLimitError || err?.name === "SpendingLimitError") throw err;
+      const detail = String(err?.message || "model unavailable").slice(0, 120);
+      throw Object.assign(
+        new Error(`Action planner unavailable (${detail}). Nothing was queued; try again or use a built-in command.`),
+        { status: 400, code: "PLANNER_UNAVAILABLE" }
+      );
+    }
+  }
 
   // Only send unresolved immediate commands to the managed Flash endpoint. Known
   // routines, schedules and deterministic actions need no round trip or quota.
@@ -701,7 +821,7 @@ export async function planCommand(prompt, llmConfig = null, now = new Date(), fo
       }
       if (!/^gemini-[a-z0-9.-]*flash[a-z0-9.-]*$/.test(model)) return unavailable();
       const res = await guardedFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(30_000),
         headers: {"Content-Type":"application/json", "x-goog-api-key":geminiApiKey},
         body: JSON.stringify({
           systemInstruction: {parts:[{text:multi ? workflowInstruction : workflowInstruction.replace("Use 2–8 steps.", "Use 1–8 steps. Do not add steps to a single-action request.")}]},

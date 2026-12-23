@@ -54,6 +54,7 @@ import {
   sandboxProviderStatus
 } from "../src/sandbox/terminal.mjs";
 import { createCodeIntelligence } from "../src/code-intelligence.mjs";
+import { failureHint } from "../src/llm/failure-hints.mjs";
 
 // Deploy verification ke liye — /api/health (public) ye version dikhata hai.
 const BRAIN_VERSION = "1.2.0";
@@ -1061,9 +1062,11 @@ export function createApiHandler(
             code: error?.code || null,
             error: String(error?.message || error).slice(0, 200)
           });
+          const hint = failureHint(error);
           return sendJson(res, 503, {
             ok: false,
-            code: error?.code || "CHAT_FAILED",
+            code: error?.code || hint?.code || "CHAT_FAILED",
+            ...(hint ? { reason: hint.reason, fix: hint.fix } : {}),
             error: "Brain could not finish this message. Nothing is assumed to have run.",
             ms
           });

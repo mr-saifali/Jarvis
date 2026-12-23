@@ -12,6 +12,7 @@ import { dispatchCommand, resolveTargetDevice } from "../engine.mjs";
 import { chat } from "./session.mjs";
 import { handleDirectMarcusRequest, stripWakeWord, resolveOperatorProfile } from "../marcus-request.mjs";
 import { createDeviceAutomation } from "../device-automation.mjs";
+import { failureHint } from "../llm/failure-hints.mjs";
 
 // Action keywords — ye words dikhe toh command hai, question nahi
 const ACTION_KEYWORDS = {
@@ -237,8 +238,11 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
         actionResult = result;
         actionSummary = result.summary || result.kind || "Command submitted";
       }).catch(err => {
-        actionResult = { error: err.message };
-        actionSummary = `Command not accepted: ${err.message}`;
+        const hint = failureHint(err);
+        actionResult = { error: err.message, ...(hint || {}) };
+        actionSummary = hint
+          ? `${hint.reason}. ${hint.fix} Nothing was queued.`
+          : `Command not accepted: ${err.message}`;
       })
     );
   }
@@ -287,6 +291,21 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
     }
   }
 
+  // Make agent participation visible instead of silently falling back.
+  const agentStatus = actionResult?.agentStatus || null;
+  const agentReason = actionResult?.agentReason || "";
+  if (agentStatus && !actionResult?.error && !reply.includes("Agent:")) {
+    const line = agentStatus === "model"
+      ? "Agent: model plan."
+      : agentStatus === "deterministic"
+        ? "Agent: known command, deterministic path."
+        : `Agent: deterministic fallback (${agentReason || "model plan unavailable"}).`;
+    reply = `${reply}\n${line}`.trim();
+  }
+  const hint = actionResult?.code || actionResult?.reason
+    ? { code: actionResult.code, reason: actionResult.reason, fix: actionResult.fix }
+    : null;
+
   const commandStatus = actionResult?.command?.status;
   return {
     reply,
@@ -296,6 +315,8 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
     executed: commandStatus === "completed",
     dispatchStatus: commandStatus || (actionResult?.kind || null),
     modelUsed,
+    ...(agentStatus ? { agentStatus, agentReason } : {}),
+    ...(hint ? hint : {}),
     ...(modelError ? { modelError } : {}),
     ...(modelErrorCode ? { modelErrorCode } : {})
   };

@@ -299,12 +299,32 @@ class MarcusCommandProcessor(context: Context) {
         val summary = actionSummary.ifBlank { responseSummary }
         val resultMessage = command?.optString("result_message", "").orEmpty()
         val actionError = actionResult?.optString("error", "").orEmpty()
+        val failureReason = response.optString("reason", "").ifBlank {
+            actionResult?.optString("reason", "").orEmpty()
+        }.trim()
+        val failureFix = response.optString("fix", "").ifBlank {
+            actionResult?.optString("fix", "").orEmpty()
+        }.trim()
+        val agentStatus = response.optString("agentStatus", "").ifBlank {
+            actionResult?.optString("agentStatus", "").orEmpty()
+        }.trim()
+        val agentReason = response.optString("agentReason", "").ifBlank {
+            actionResult?.optString("agentReason", "").orEmpty()
+        }.trim()
         val answer = reply.ifBlank {
             listOf(summary, resultMessage).filter { it.isNotBlank() }.distinct().joinToString(" · ")
         }
+        val isFailure = !response.optBoolean("ok", true) || actionError.isNotBlank() || status == "failed"
+        val explainedAnswer = if (failureReason.isNotBlank() && isFailure) {
+            listOf(failureReason, failureFix).filter { it.isNotBlank() }.joinToString(". ").let {
+                if (answer.isNotBlank() && !answer.contains(failureReason)) "$it\n$answer" else it
+            }
+        } else {
+            answer
+        }
         val outcome = when {
-            !response.optBoolean("ok", true) || actionError.isNotBlank() || status == "failed" -> CommandOutcome(
-                answer.ifBlank { actionError.ifBlank { "Ye nahi ho paya, my lord." } },
+            isFailure -> CommandOutcome(
+                explainedAnswer.ifBlank { actionError.ifBlank { "Ye nahi ho paya, my lord." } },
                 CommandState.FAILED,
                 profile
             )
@@ -349,13 +369,22 @@ class MarcusCommandProcessor(context: Context) {
                 reviewDetail = if (outcome.state == CommandState.APPROVAL) action.toString(2) else ""
             )
         }
-        val receiptCheckedOutcome = if (outcome.state == CommandState.COMPLETED && !successfulActionReceipts(receipts)) {
-            outcome.copy(
+        val withAgentLine = if (agentStatus.isNotBlank() && !isFailure && !outcome.message.contains("Agent:")) {
+            val line = when (agentStatus) {
+                "model" -> "Agent: model plan."
+                "deterministic" -> "Agent: known command, deterministic path."
+                "fallback" -> "Agent: deterministic fallback (${agentReason.ifBlank { "model plan unavailable" }})."
+                else -> ""
+            }
+            if (line.isBlank()) outcome else outcome.copy(message = "${outcome.message}\n$line".trim())
+        } else outcome
+        val receiptCheckedOutcome = if (withAgentLine.state == CommandState.COMPLETED && !successfulActionReceipts(receipts)) {
+            withAgentLine.copy(
                 message = "Ho gaya lagta hai, par receipt nahi mili. Pakka nahi.",
                 state = CommandState.FAILED
             )
         } else {
-            outcome
+            withAgentLine
         }
         return receiptCheckedOutcome.copy(
             commandId = command?.optString("id", "").orEmpty(),

@@ -124,11 +124,18 @@ class MarcusApiClient(private val config: MarcusConfig) {
                 throw PairingRequired()
             }
             if (code !in 200..299) {
-                val reason = runCatching {
-                    conn.errorStream?.bufferedReader()?.use { JSONObject(it.readText()).optString("error") }
+                val body = runCatching {
+                    conn.errorStream?.bufferedReader()?.use { JSONObject(it.readText()) }
                 }.getOrNull()
+                val reason = body?.optString("reason", "")?.takeIf { it.isNotBlank() }
+                val fix = body?.optString("fix", "")?.takeIf { it.isNotBlank() }
                 val fallback = if (path == "/api/command") "Command not accepted" else "HTTP $code"
-                throw IllegalArgumentException(reason?.take(240)?.takeIf { it.isNotBlank() } ?: fallback)
+                val detail = when {
+                    reason != null && fix != null -> "$reason. $fix"
+                    reason != null -> reason
+                    else -> body?.optString("error")?.take(240)?.takeIf { it.isNotBlank() } ?: fallback
+                }
+                throw IllegalArgumentException(detail.take(400))
             }
             val text = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
             val response = if (text.isBlank()) JSONObject() else JSONObject(text)
