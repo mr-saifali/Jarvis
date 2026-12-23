@@ -29,10 +29,11 @@ class MarcusAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val pkg = event?.packageName?.toString()
-        if (!pkg.isNullOrBlank()) {
-            lastForegroundPackage = pkg
-        }
+        // Only window-state transitions change the foreground app; content and
+        // click events fire constantly and must not churn this volatile field.
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString()
+        if (!pkg.isNullOrBlank()) lastForegroundPackage = pkg
     }
 
     override fun onInterrupt() {

@@ -13,6 +13,7 @@ import com.jarvis.agent.service.island.NotificationContextEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
@@ -29,11 +30,40 @@ class MarcusNotificationService : NotificationListenerService() {
 
         // Keep in step with NOISE_PACKAGES in brain/src/notification-filter.mjs.
         private val UNFORWARDED_PACKAGES = setOf("android", "com.android.systemui", "com.spotify.music", "com.spotify.lite")
+        private const val MAX_CACHED_REPLY_ACTIONS = 64
 
         private val replyActions = ConcurrentHashMap<String, Notification.Action>()
-
         private val replyActionsByKey = ConcurrentHashMap<String, Notification.Action>()
 
+        private fun cacheReplyAction(key: String, legacyKey: String, action: Notification.Action) {
+            if (replyActions.size >= MAX_CACHED_REPLY_ACTIONS || replyActionsByKey.size >= MAX_CACHED_REPLY_ACTIONS) {
+                replyActions.clear()
+                replyActionsByKey.clear()
+            }
+            replyActions[legacyKey] = action
+            replyActionsByKey[key] = action
+        }
+
+        /** Android accepted the PendingIntent send; app/carrier delivery is not confirmed. */
+        private fun sendRemoteInput(
+            svc: MarcusNotificationService,
+            action: Notification.Action,
+            replyText: String,
+            label: String
+        ): Boolean {
+            val remoteInput = action.remoteInputs?.firstOrNull() ?: return false
+            val intent = Intent()
+            val bundle = Bundle().apply { putCharSequence(remoteInput.resultKey, replyText) }
+            RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
+            return try {
+                action.actionIntent.send(svc, 0, intent)
+                MarcusLogStore.append("Notification reply intent sent to $label; delivery was not confirmed")
+                true
+            } catch (e: Exception) {
+                MarcusLogStore.append("Notification reply failed: ${e.message}")
+                false
+            }
+        }
 
         /**
          * Reply through the target notification's own RemoteInput action.
@@ -48,19 +78,10 @@ class MarcusNotificationService : NotificationListenerService() {
             val action = replyActionsByKey[record.key]
                 ?: replyActions["${record.appLabel.lowercase()}::${record.title.lowercase()}"]
                 ?: return NotificationReplyResult.NoAction
-            val remoteInput = action.remoteInputs?.firstOrNull()
-                ?: return NotificationReplyResult.NoAction
-            val intent = Intent()
-            val bundle = Bundle().apply {
-                putCharSequence(remoteInput.resultKey, replyText)
-            }
-            RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
-            return try {
-                action.actionIntent.send(svc, 0, intent)
-                MarcusLogStore.append("Notification reply sent accepted for ${record.appLabel} (${record.title}); delivery was not confirmed")
+            val label = "${record.appLabel} (${record.title})"
+            return if (sendRemoteInput(svc, action, replyText, label)) {
                 NotificationReplyResult.Sent
-            } catch (e: Exception) {
-                MarcusLogStore.append("Notification reply failed: ${e.message}")
+            } else {
                 NotificationReplyResult.Failed
             }
         }
@@ -69,25 +90,11 @@ class MarcusNotificationService : NotificationListenerService() {
 
         fun sendQuickReply(app: String, sender: String, replyText: String): Boolean {
             val svc = instance ?: return false
-            val key = "${app.lowercase()}::${sender.lowercase()}"
-            val action = replyActions[key]
-                ?: replyActions.entries.firstOrNull { it.key.startsWith("${app.lowercase()}::") }?.value
+            val prefix = "${app.lowercase()}::"
+            val action = replyActions["$prefix${sender.lowercase()}"]
+                ?: replyActions.entries.firstOrNull { it.key.startsWith(prefix) }?.value
                 ?: return false
-
-            val remoteInput = action.remoteInputs?.firstOrNull() ?: return false
-            val intent = Intent()
-            val bundle = Bundle().apply {
-                putCharSequence(remoteInput.resultKey, replyText)
-            }
-            RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
-            return try {
-                action.actionIntent.send(svc, 0, intent)
-                MarcusLogStore.append("RemoteInput reply intent sent to $app ($sender); delivery was not confirmed")
-                true
-            } catch (e: Exception) {
-                MarcusLogStore.append("RemoteInput reply failed: ${e.message}")
-                false
-            }
+            return sendRemoteInput(svc, action, replyText, "$app ($sender)")
         }
     }
 
@@ -113,13 +120,7 @@ class MarcusNotificationService : NotificationListenerService() {
         val config = MarcusConfig(applicationContext)
         val sensitive = NotificationContextEngine.isSensitiveText(title) ||
             NotificationContextEngine.isSensitiveText(text)
-
-        // Cache RemoteInput quick-reply action if present (by SBN key + legacy app/title key)
         val replyAction = sbn.notification?.actions?.firstOrNull { it.remoteInputs?.isNotEmpty() == true }
-        if (replyAction != null) {
-            replyActions["${appLabel.lowercase()}::${title.lowercase()}"] = replyAction
-            replyActionsByKey[sbn.key] = replyAction
-        }
 
         // Short-lived on-device context for "What was that?" / read / reply.
         // Sensitive notifications are redacted inside the engine and are
@@ -141,6 +142,12 @@ class MarcusNotificationService : NotificationListenerService() {
             return
         }
 
+        // Cache RemoteInput quick-reply action if present (by SBN key + legacy app/title key).
+        // Sensitive notification titles never reach this cache.
+        if (replyAction != null) {
+            cacheReplyAction(sbn.key, "${appLabel.lowercase()}::${title.lowercase()}", replyAction)
+        }
+
         // System and Spotify status noise stays on the phone.
         if (config.pairingPaused || sbn.packageName in UNFORWARDED_PACKAGES) return
         val client = MarcusApiClient(config)
@@ -154,6 +161,14 @@ class MarcusNotificationService : NotificationListenerService() {
                 MarcusLogStore.append("Notification forward error: ${e.message}")
             }
         }
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        if (instance === this) instance = null
+        replyActions.clear()
+        replyActionsByKey.clear()
+        super.onDestroy()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
