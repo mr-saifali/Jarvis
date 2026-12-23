@@ -4,6 +4,7 @@ import { analyzeSentiment } from "./ai-skills.mjs";
 import { analyzeText } from "./web-skills.mjs";
 import { createEmailDraft, planStudy, planWorkout, findRecipe } from "./productivity-skills.mjs";
 import { remember, recall } from "../memory/index.mjs";
+import { runGithubSkill } from "./github-skills.mjs";
 
 const clip = (value, max = 1800) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const clean = (value, max = 500) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
@@ -106,6 +107,10 @@ function studyCommand(text) {
 export async function executeNaturalSkill(store, input, { deviceId = null } = {}) {
   const text = clean(input, 4000).replace(/\s+/g, " ").trim();
   if (!text) return null;
+
+  // GitHub first: repo/PR/CI/APK questions and approval-gated writes.
+  const github = await runGithubSkill(text);
+  if (github) return github;
 
   const remembered = await memoryCommand(store, text, { deviceId });
   if (remembered) return remembered;

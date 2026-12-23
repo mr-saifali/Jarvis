@@ -16,16 +16,26 @@ import { createDeviceAutomation } from "../device-automation.mjs";
 // Action keywords — ye words dikhe toh command hai, question nahi
 const ACTION_KEYWORDS = {
   // Phone control
-  torch: ["torch on", "flashlight on", "flashlight chalu", "torch chalu", "light on"],
-  torch_off: ["torch off", "flashlight off", "flashlight band", "torch band"],
+  torch: ["torch on", "flashlight on", "flashlight chalu", "torch chalu", "light on", "torch jalao", "light jalao", "torch on karo"],
+  torch_off: ["torch off", "flashlight off", "flashlight band", "torch band", "torch bujhao", "light band karo"],
   dnd_on: ["dnd on", "do not disturb on", "dnd chalu", "silent mode on"],
   dnd_off: ["dnd off", "do not disturb off", "dnd band"],
   brightness: ["brightness", "screen light", "brightness set", "brightness badhao", "brightness kam"],
   volume: ["volume", "awaz", "sound set", "volume up", "volume down", "volume badhao"],
+  mute: ["mute karo", "phone mute", "silent karo", "awaz band", "sound off"],
+  unmute: ["unmute", "awaz chalu", "normal mode", "sound on"],
+  vibrate_mode: ["vibrate mode", "sirf vibrate", "vibration mode"],
   screenshot: ["screenshot", "screen shot", "screenshot le", "screen capture"],
+  take_photo: [
+    "photo lo", "photo le", "photo kheench", "photo kheech", "photo khincho", "photo khicho",
+    "photo click", "click a photo", "click photo", "click a picture", "click picture",
+    "take a photo", "take photo", "take a picture", "take selfie",
+    "selfie lo", "selfie le", "selfie kheench", "selfie kheech", "selfie khincho", "selfie khicho",
+    "picture lo", "picture le", "capture a photo", "snap a photo"
+  ],
   lock: ["lock the screen", "screen lock", "phone lock", "lock karo"],
   unlock: ["unlock", "screen unlock"],
-  ring: ["ring my phone", "phone ring", "ring karo", "find my phone", "phone dhundo"],
+  ring: ["ring my phone", "phone ring", "ring karo", "find my phone", "phone dhundo", "phone bajao", "phone dhundho"],
   alarm: ["alarm set", "alarm lagao", "set alarm", "alarm banao", "wake me up"],
   timer: ["timer set", "timer lagao", "set timer", "countdown"],
   
@@ -39,10 +49,10 @@ const ACTION_KEYWORDS = {
   make_call: ["call karo", "phone karo", "call mom", "call dad", "phone lagao", "call "],
   
   // Media
-  play_music: ["play music", "music chalu", "gaana chalao", "play song", "music play"],
-  pause_music: ["pause music", "music band", "rok do", "pause karo"],
-  next_song: ["next song", "agla gaana", "next track"],
-  prev_song: ["previous song", "pichla gaana", "previous track"],
+  play_music: ["play music", "music chalu", "gaana chalao", "play song", "music play", "music bajao", "song chalao"],
+  pause_music: ["pause music", "music band", "rok do", "pause karo", "gaana roko", "music roko"],
+  next_song: ["next song", "agla gaana", "next track", "agla song"],
+  prev_song: ["previous song", "pichla gaana", "previous track", "pichla song"],
   
   // Navigation
   navigate: ["navigate", "direction", "rasta batao", "map pe", "take me to", "go to"],
@@ -52,6 +62,12 @@ const ACTION_KEYWORDS = {
   schedule: ["schedule", "remind me", "yaad dilana", "remind", "set reminder", "yaad rakhna"],
   briefing: ["aaj ki briefing", "daily briefing"],
   
+  // Panels, navigation and clipboard
+  quick_settings: ["quick settings", "settings panel", "notification panel", "notifications kholo", "notification dikhao"],
+  navigation: ["home jao", "back jao", "go back", "ghar jao"],
+  clipboard: ["clipboard me", "clipboard mein", "clipboard pe copy"],
+  settings_panel: ["wifi settings", "wifi ki setting", "bluetooth settings", "bluetooth ki setting", "awaz ki setting", "battery settings", "sound settings", "power settings"],
+
   // Smart home (future)
   smart_home: ["lights on", "lights off", "ac on", "ac off", "fan on"],
 };

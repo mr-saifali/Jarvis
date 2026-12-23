@@ -31,21 +31,21 @@ class ModelDiagnosticTest {
     @Test
     fun rateLimitedModelFailureUsesCalmCopyWithoutChangingFallbackLabel() {
         val detail = "[RATE_LIMITED] Google 429: quota exceeded"
-        assertEquals("Model is briefly rate limited", modelErrorTitle(detail))
-        assertTrue(modelErrorFriendlyDetail(detail).contains("temporary rate or quota limit"))
+        assertEquals("Thodi der rukna padega", modelErrorTitle(detail))
+        assertTrue(modelErrorFriendlyDetail(detail).contains("rate limit"))
         assertTrue(modelErrorIsRateLimited(detail))
-        assertEquals("Model timed out", modelErrorTitle("[PROVIDER_TIMEOUT] Google request failed: timeout"))
-        assertEquals("Model was unavailable", modelErrorTitle("[AUTH] Google 401: bad key"))
+        assertEquals("Model slow raha", modelErrorTitle("[PROVIDER_TIMEOUT] Google request failed: timeout"))
+        assertEquals("Model se baat nahi hui", modelErrorTitle("[AUTH] Google 401: bad key"))
         assertFalse(modelErrorIsRateLimited(""))
     }
 
     @Test
     fun exhaustedLimitsAreNotDescribedAsBriefRateLimits() {
         val expectedTitles = mapOf(
-            "[REQUEST_DAY_LIMIT] The daily request hard budget would be exceeded" to "MARCUS daily limit reached",
-            "[TOKEN_MONTH_LIMIT] The monthly token hard budget would be exceeded" to "MARCUS monthly limit reached",
-            "[INPUT_TOKEN_LIMIT] Estimated input exceeds the request cap" to "Request is over MARCUS's limit",
-            "[QUOTA_EXCEEDED] Google 429: requests per day limit exceeded" to "Provider daily quota used up"
+            "[REQUEST_DAY_LIMIT] The daily request hard budget would be exceeded" to "Aaj ki limit khatam",
+            "[TOKEN_MONTH_LIMIT] The monthly token hard budget would be exceeded" to "Mahine ki limit khatam",
+            "[INPUT_TOKEN_LIMIT] Estimated input exceeds the request cap" to "Request limit se badi hai",
+            "[QUOTA_EXCEEDED] Google 429: requests per day limit exceeded" to "Aaj ka quota khatam"
         )
         expectedTitles.forEach { (detail, title) ->
             assertEquals(title, modelErrorTitle(detail))
