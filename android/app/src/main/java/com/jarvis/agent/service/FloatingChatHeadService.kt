@@ -509,7 +509,6 @@ class FloatingChatHeadService : Service() {
                     startWakeRecognizer()
                 } else {
                     wakeSessionActive = false
-                    stopSherpaWake()
                     if (listenMode == ListenMode.WAKE) stopListeningInternal()
                     updateCapsuleChrome()
                 }

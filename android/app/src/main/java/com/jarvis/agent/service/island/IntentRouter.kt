@@ -147,13 +147,9 @@ object IntentRouter {
         return Routed(Route.PASSTHROUGH, cleanText = clean)
     }
 
-    /** True when [text] holds a wake phrase anywhere (used for partial results). */
-    fun containsWakePhrase(text: String): Boolean =
-        Regex("(?i)\\b(?:hey\\s+)?marcus\\b").containsMatchIn(text)
+    /** True when [text] starts with a wake phrase (used for partial results). */
+    fun containsWakePhrase(text: String): Boolean = WakePhrase.contains(text)
 
-    /** Text after the first wake phrase in [text], trimmed; "" for phrase-only. */
-    fun afterWakePhrase(text: String): String {
-        val match = Regex("(?i)(?:hey\\s+)?marcus\\b").find(text) ?: return text.trim()
-        return text.substring(match.range.last + 1).trim().trimStart(':', ',', '-', ' ')
-    }
+    /** Text after a leading wake phrase, trimmed; "" for phrase-only. */
+    fun afterWakePhrase(text: String): String = WakePhrase.after(text)
 }
