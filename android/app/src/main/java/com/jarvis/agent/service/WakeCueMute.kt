@@ -29,11 +29,14 @@ internal object WakeCueMute {
 
     // Google's recognition cue has been observed on media (modern Google),
     // system, notification and assistant streams across OEM builds.
+    // STREAM_ASSISTANT = 15 is @hide in the public Android SDK but stable in AOSP.
+    private const val STREAM_ASSISTANT = 15
+
     private val CUE_STREAMS = buildList {
         add(AudioManager.STREAM_MUSIC)
         add(AudioManager.STREAM_SYSTEM)
         add(AudioManager.STREAM_NOTIFICATION)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) add(AudioManager.STREAM_ASSISTANT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) add(STREAM_ASSISTANT)
     }.toIntArray()
 
     private const val PREFS = "marcus_wake_cue"
