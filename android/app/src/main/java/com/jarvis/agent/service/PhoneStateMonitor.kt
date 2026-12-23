@@ -58,8 +58,26 @@ data class StarkPhoneState(
 )
 
 object PhoneStateMonitor {
+    private const val CACHED_TTL_MS = 10_000L
+    @Volatile private var cachedAt = 0L
+    @Volatile private var cachedState: StarkPhoneState? = null
+
     private fun granted(context: Context, permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Cached snapshot for the background heartbeat: telemetry and capabilities
+     * share one hardware/package scan instead of two every few seconds.
+     * Interactive UI and command paths still call [collect] for fresh state.
+     */
+    fun collectCached(context: Context): StarkPhoneState {
+        val now = System.currentTimeMillis()
+        cachedState?.let { if (now - cachedAt < CACHED_TTL_MS) return it }
+        return collect(context).also {
+            cachedState = it
+            cachedAt = System.currentTimeMillis()
+        }
+    }
 
     fun collect(context: Context): StarkPhoneState {
         val appContext = context.applicationContext

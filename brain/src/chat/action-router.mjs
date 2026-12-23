@@ -132,7 +132,7 @@ export function detectIntent(message) {
  */
 export async function routeAndExecute(store, { message, sessionId, deviceId = "auto", device = null, operator = null, source = "user" }) {
   const rawText = String(message || "").trim();
-  if (!rawText) return { reply: "Message required.", intent: null, actionResult: null };
+  if (!rawText) return { reply: "Pehle kuch likho ya bolo.", intent: null, actionResult: null };
   const text = stripWakeWord(rawText);
   const settings = await store.getSettings();
   let session = sessionId ? await store.getSession(sessionId) : null;
@@ -184,7 +184,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
       direct: true
     };
   }
-  if (!text) return { reply: "Say a command after “Marcus”, for example: Marcus, status report.", intent: null, actionResult: null, sessionId };
+  if (!text) return { reply: "‘Marcus’ ke baad command bolo, jaise: Marcus, status report.", intent: null, actionResult: null, sessionId };
 
   // Step 1: Detect intent
   let intent = detectIntent(text);
@@ -207,8 +207,11 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
       reply = chatResult.reply;
       modelError = chatResult.modelError || null;
       modelErrorCode = chatResult.modelErrorCode || null;
-    } catch {
-      reply = "Sorry, I couldn't process that.";
+    } catch (err) {
+      const hint = failureHint(err);
+      reply = hint
+        ? `${hint.reason}. ${hint.fix}`
+        : "Model se jawab nahi aaya; koi action nahi chala. Dobara koshish karein ya built-in command use karein.";
     }
   };
 
@@ -287,7 +290,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
           : `Automation rule created: ${actionResult.rule?.name || "Rule"}. ${actionResult.summary}`;
       }
     } else {
-      reply = `❌ ${actionSummary}`;
+      reply = `Nahi ho paya: ${actionSummary}`;
     }
   }
 

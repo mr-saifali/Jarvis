@@ -324,17 +324,17 @@ class MarcusCommandProcessor(context: Context) {
         }
         val outcome = when {
             isFailure -> CommandOutcome(
-                explainedAnswer.ifBlank { actionError.ifBlank { "Ye nahi ho paya, my lord." } },
+                explainedAnswer.ifBlank { actionError.ifBlank { "Ye nahi ho paya; koi action confirm nahi hua." } },
                 CommandState.FAILED,
                 profile
             )
             status == "awaiting_approval" -> CommandOutcome(
-                answer.ifBlank { "Aapki permission chahiye, ${profile.name}." },
+                answer.ifBlank { "Iske liye aapki approval chahiye, ${profile.name}." },
                 CommandState.APPROVAL,
                 profile
             )
             status == "queued" -> CommandOutcome(
-                answer.ifBlank { "Bhej diya, ${profile.name}. Phone ka jawab aate hi batata hoon." },
+                answer.ifBlank { "Command bhej diya, ${profile.name}. Phone ka jawab aate hi batata hoon." },
                 CommandState.QUEUED,
                 profile
             )
@@ -350,7 +350,7 @@ class MarcusCommandProcessor(context: Context) {
             )
             answer.isNotBlank() -> CommandOutcome(answer, CommandState.BRAIN_ANSWER, profile)
             else -> CommandOutcome(
-                "Jawab khaali aaya. Kuch hua nahi.",
+                "Brain se khaali jawab aaya. Kuch nahi hua.",
                 CommandState.ERROR,
                 profile
             )
@@ -380,7 +380,7 @@ class MarcusCommandProcessor(context: Context) {
         } else outcome
         val receiptCheckedOutcome = if (withAgentLine.state == CommandState.COMPLETED && !successfulActionReceipts(receipts)) {
             withAgentLine.copy(
-                message = "Ho gaya lagta hai, par receipt nahi mili. Pakka nahi.",
+                message = "Ho gaya lagta hai, par phone se receipt nahi mili — pakka nahi.",
                 state = CommandState.FAILED
             )
         } else {

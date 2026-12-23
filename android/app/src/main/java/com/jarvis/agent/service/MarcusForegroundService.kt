@@ -9,14 +9,8 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.media.AudioManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
-import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.jarvis.agent.ExecutionStore
 import com.jarvis.agent.MainActivity
@@ -33,7 +27,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 class MarcusForegroundService : Service() {
 
@@ -139,11 +132,14 @@ class MarcusForegroundService : Service() {
         pollJob = scope.launch {
             MarcusLogStore.append("Foreground bridge online -> ${config.brainUrl}")
             while (isActive) {
-                if (config.pairingPaused) { delay(3_000L); continue }
-                var sleepMs = 3_000L
+                if (config.pairingPaused) { delay(15_000L); continue }
+                var sleepMs = 15_000L
                 try {
-                    val telemetry = collectTelemetry()
-                    val caps = collectCapabilities()
+                    // One cached hardware scan feeds both telemetry and capabilities.
+                    // 15s still keeps telemetry well inside the Brain's 60s freshness window.
+                    val state = PhoneStateMonitor.collectCached(applicationContext)
+                    val telemetry = PhoneStateMonitor.telemetryJson(state)
+                    val caps = PhoneStateMonitor.capabilitiesJson(state)
                     val commands = client.sendHeartbeat(telemetry, caps, OperatorProfileStore(applicationContext).profile)
                     for (cmd in commands) {
                         MarcusLogStore.append("Executing: ${cmd.prompt}")
@@ -162,12 +158,6 @@ class MarcusForegroundService : Service() {
             }
         }
     }
-
-    private fun collectTelemetry(): JSONObject =
-        PhoneStateMonitor.telemetryJson(applicationContext)
-
-    private fun collectCapabilities(): JSONObject =
-        PhoneStateMonitor.capabilitiesJson(applicationContext)
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
