@@ -33,12 +33,19 @@ export function isGithubCommand(text) {
     /\bprs?\b/.test(value) ||
     /\bpr\s*#?\d/.test(value) ||
     /\bmerge\s+(?:pr|pull)\b/.test(value) ||
-    /\b(?:apk|release)\b/.test(value)
+    /\b(?:apk|release)\b/.test(value) ||
+    /\bbranch(?:es)?\b/.test(value) ||
+    /\bissues?\b/.test(value) ||
+    /\bcommits?\b/.test(value) ||
+    /\bclose\s+(?:pr|pull)\b/.test(value)
   );
 }
 
 function pickRepo(text, config) {
-  const match = String(text || "").match(/\b([\w.-]+)\/([\w.-]+)\b/);
+  const raw = String(text || "");
+  // "docs/test.md" is a file path, not an owner/repo pair.
+  const looksLikeFilePath = /(?:=>|::|\bfile\b|\bupdate\b|\bpath\b)/i.test(raw);
+  const match = looksLikeFilePath ? null : raw.match(/\b([\w.-]+)\/([\w.-]+)\b/);
   if (match) {
     const candidate = `${match[1]}/${match[2]}`.toLowerCase();
     const allowed = config.repos.find((repo) => repo.toLowerCase() === candidate);
@@ -141,6 +148,36 @@ async function readFile(config, repo, filePath, fetchImpl) {
   return `${repo}/${filePath}\n${trimmed}`;
 }
 
+async function listBranches(config, repo, fetchImpl) {
+  const branches = await api(config, `/repos/${repo}/branches?per_page=10`, { fetchImpl });
+  if (!Array.isArray(branches) || !branches.length) return "Koi branch nahi mili.";
+  return `Branches (${repo}):\n${branches.map((b) => `${b.name} · ${b.commit.sha.slice(0, 7)}`).join("\n")}`;
+}
+
+async function listIssues(config, repo, fetchImpl) {
+  const issues = await api(config, `/repos/${repo}/issues?state=open&per_page=10`, { fetchImpl });
+  const real = (Array.isArray(issues) ? issues : []).filter((item) => !item.pull_request);
+  if (!real.length) return "Koi open issue nahi hai.";
+  return `Open issues (${repo}):\n${real.map((i) => `#${i.number} ${short(i.title, 80)}`).join("\n")}`;
+}
+
+async function listCommits(config, repo, fetchImpl) {
+  const commits = await api(config, `/repos/${repo}/commits?sha=main&per_page=5`, { fetchImpl });
+  if (!Array.isArray(commits) || !commits.length) return "Koi commit nahi mila.";
+  return `Last commits (main):\n${commits
+    .map((c) => `${c.sha.slice(0, 7)} ${short(c.commit.message.split("\n")[0], 70)}`)
+    .join("\n")}`;
+}
+
+async function runInfo(config, repo, runId, fetchImpl) {
+  const [run, jobs] = await Promise.all([
+    api(config, `/repos/${repo}/actions/runs/${runId}`, { fetchImpl }),
+    api(config, `/repos/${repo}/actions/runs/${runId}/jobs`, { fetchImpl }).catch(() => null)
+  ]);
+  const list = (jobs?.jobs || []).map((job) => `${job.name}=${job.conclusion || job.status}`).join(", ");
+  return `Run ${runId}: ${run.name || run.workflow_id} · ${run.head_branch} · ${run.conclusion || run.status}${list ? `\n${list}` : ""}`;
+}
+
 // --------------------------------------------------------------- write intents
 
 async function mergePr(config, repo, number, fetchImpl) {
@@ -170,6 +207,63 @@ async function openPr(config, repo, { head, base = "main", title, body = "" }, f
     fetchImpl
   });
   return `PR #${pr.number} khul gaya: ${pr.html_url}`;
+}
+
+async function closePr(config, repo, number, fetchImpl) {
+  const pr = await api(config, `/repos/${repo}/pulls/${number}`, {
+    method: "PATCH",
+    body: { state: "closed" },
+    fetchImpl
+  });
+  return `PR #${pr.number} close kar diya (${pr.state}).`;
+}
+
+async function cancelRun(config, repo, runId, fetchImpl) {
+  await api(config, `/repos/${repo}/actions/runs/${runId}/cancel`, { method: "POST", fetchImpl });
+  return `Run ${runId} cancel kar diya.`;
+}
+
+async function createIssue(config, repo, title, body, fetchImpl) {
+  const issue = await api(config, `/repos/${repo}/issues`, {
+    method: "POST",
+    body: { title, body },
+    fetchImpl
+  });
+  return `Issue #${issue.number} ban gaya: ${issue.html_url}`;
+}
+
+/** Commits new file content on a fresh branch and opens a PR for review. */
+async function updateFile(config, repo, { path, content, message }, fetchImpl) {
+  const base = await api(config, `/repos/${repo}/git/ref/heads/main`, { fetchImpl });
+  const branch = `marcus/${Date.now().toString(36)}`;
+  await api(config, `/repos/${repo}/git/refs`, {
+    method: "POST",
+    body: { ref: `refs/heads/${branch}`, sha: base.object.sha },
+    fetchImpl
+  });
+  let sha = null;
+  try {
+    const existing = await api(config, `/repos/${repo}/contents/${encodeURI(path)}?ref=${branch}`, { fetchImpl });
+    if (!Array.isArray(existing)) sha = existing.sha;
+  } catch {
+    sha = null;
+  }
+  await api(config, `/repos/${repo}/contents/${encodeURI(path)}`, {
+    method: "PUT",
+    body: {
+      message: message || `marcus: update ${path}`,
+      content: Buffer.from(content, "utf8").toString("base64"),
+      branch,
+      ...(sha ? { sha } : {})
+    },
+    fetchImpl
+  });
+  const pr = await api(config, `/repos/${repo}/pulls`, {
+    method: "POST",
+    body: { head: branch, base: "main", title: message || `Update ${path}`, body: `Marcus ne ${path} update kiya.` },
+    fetchImpl
+  });
+  return `Branch ${branch} pe commit + PR #${pr.number}: ${pr.html_url}`;
 }
 
 // ------------------------------------------------------------ intent handling
@@ -233,6 +327,66 @@ export async function runGithubSkill(text, { env = process.env, fetchImpl = fetc
 
   try {
     // ---- writes (need a token + a confirmation) ----
+    const runId = message.match(/\brun\s*#?\s*(\d{3,})\b/i)?.[1];
+    if (/\bcancel\b/i.test(lower) && runId) {
+      const missing = writeNeedsToken(config);
+      if (missing) return { kind: "skill", skill: "github", summary: missing, status: "failed", ok: false };
+      return {
+        kind: "skill",
+        skill: "github",
+        summary: await askToConfirm(`cancel run ${runId}`, `Run ${runId} cancel kar dunga.`, () =>
+          cancelRun(config, repo, runId, fetchImpl)
+        ),
+        status: "answered",
+        ok: true
+      };
+    }
+    if (/\bclose\b/i.test(lower) && prNumber) {
+      const missing = writeNeedsToken(config);
+      if (missing) return { kind: "skill", skill: "github", summary: missing, status: "failed", ok: false };
+      return {
+        kind: "skill",
+        skill: "github",
+        summary: await askToConfirm(`close pr ${prNumber}`, `PR #${prNumber} close kar dunga (merge nahi).`, () =>
+          closePr(config, repo, Number(prNumber), fetchImpl)
+        ),
+        status: "answered",
+        ok: true
+      };
+    }
+    const issueMatch = message.match(/\b(?:create|open|banao|naya)\s+issue\s*[:,-]?\s*(.{3,120})$/i);
+    if (issueMatch) {
+      const missing = writeNeedsToken(config);
+      if (missing) return { kind: "skill", skill: "github", summary: missing, status: "failed", ok: false };
+      const title = issueMatch[1].trim();
+      return {
+        kind: "skill",
+        skill: "github",
+        summary: await askToConfirm(`issue ${title}`, `Issue banaunga: "${short(title, 80)}".`, () =>
+          createIssue(config, repo, title, "Reported from Marcus on the phone.", fetchImpl)
+        ),
+        status: "answered",
+        ok: true
+      };
+    }
+    const updateMatch = message.match(/\b(?:update|change|badlo|edit)\s+(?:file\s+)?([\w./-]+\.[a-z]{1,5})\s*(?:=>|::|to)\s*([\s\S]{2,4000})$/i);
+    if (updateMatch) {
+      const missing = writeNeedsToken(config);
+      if (missing) return { kind: "skill", skill: "github", summary: missing, status: "failed", ok: false };
+      const path = updateMatch[1];
+      const content = updateMatch[2].trim();
+      return {
+        kind: "skill",
+        skill: "github",
+        summary: await askToConfirm(
+          `update ${path}`,
+          `${path} ko naye content se commit karke PR kholunga (${content.length} chars).`,
+          () => updateFile(config, repo, { path, content }, fetchImpl)
+        ),
+        status: "answered",
+        ok: true
+      };
+    }
     if (/\bmerge\b/i.test(lower) && prNumber) {
       const missing = writeNeedsToken(config);
       if (missing) return { kind: "skill", skill: "github", summary: missing, status: "failed", ok: false };
@@ -291,6 +445,18 @@ export async function runGithubSkill(text, { env = process.env, fetchImpl = fetc
     const fileMatch = message.match(/\b(?:file|code|read)\s+([\w./-]+\.[a-z]{1,5})\b/i);
     if (fileMatch) {
       return { kind: "skill", skill: "github", summary: await readFile(config, repo, fileMatch[1], fetchImpl), status: "answered", ok: true };
+    }
+    if (runId) {
+      return { kind: "skill", skill: "github", summary: await runInfo(config, repo, runId, fetchImpl), status: "answered", ok: true };
+    }
+    if (/\bbranch(?:es)?\b/i.test(lower)) {
+      return { kind: "skill", skill: "github", summary: await listBranches(config, repo, fetchImpl), status: "answered", ok: true };
+    }
+    if (/\bissues?\b/i.test(lower)) {
+      return { kind: "skill", skill: "github", summary: await listIssues(config, repo, fetchImpl), status: "answered", ok: true };
+    }
+    if (/\bcommits?\b/i.test(lower)) {
+      return { kind: "skill", skill: "github", summary: await listCommits(config, repo, fetchImpl), status: "answered", ok: true };
     }
     if (/\b(?:prs|pull requests?)\b/i.test(lower)) {
       return { kind: "skill", skill: "github", summary: await listPrs(config, repo, fetchImpl), status: "answered", ok: true };

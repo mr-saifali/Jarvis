@@ -109,3 +109,61 @@ test("config defaults to the Jarvis repo", () => {
   assert.deepEqual(config.repos, ["mr-saifali/Jarvis"]);
   assert.equal(config.token, "");
 });
+
+test("branches, issues and commits are read", async () => {
+  const fetchImpl = fakeFetch([
+    [{ method: "GET", path: /\/branches/ }, () => json(200, [{ name: "main", commit: { sha: "abcdef1234" } }])],
+    [{ method: "GET", path: /\/issues\?state=open/ }, () => json(200, [{ number: 4, title: "Wake beep" }])],
+    [{ method: "GET", path: /\/commits/ }, () => json(200, [{ sha: "0123456789", commit: { message: "fix: silence\n\nbody" } }])]
+  ]);
+  assert.match((await runGithubSkill("github branches", { env, fetchImpl })).summary, /main · abcdef1/);
+  assert.match((await runGithubSkill("github issues", { env, fetchImpl })).summary, /#4 Wake beep/);
+  const commits = await runGithubSkill("github commits", { env, fetchImpl });
+  assert.match(commits.summary, /0123456 fix: silence/);
+  assert.doesNotMatch(commits.summary, /body/);
+});
+
+test("cancel run and close PR ask before acting", async () => {
+  clearPendingGithubWrite();
+  const fetchImpl = fakeFetch([
+    [{ method: "POST", path: /\/actions\/runs\/12345\/cancel/ }, () => json(202, {})],
+    [{ method: "PATCH", path: /\/pulls\/78$/ }, () => json(200, { number: 78, state: "closed" })]
+  ]);
+  const asked = await runGithubSkill("github run 12345 cancel karo", { env, fetchImpl });
+  assert.match(asked.summary, /Run 12345 cancel kar dunga/);
+  assert.equal(fetchImpl.calls.length, 0);
+  const done = await runGithubSkill("haan", { env, fetchImpl });
+  assert.match(done.summary, /cancel kar diya/);
+
+  clearPendingGithubWrite();
+  const closeAsk = await runGithubSkill("close pr 78", { env, fetchImpl });
+  assert.match(closeAsk.summary, /close kar dunga/);
+  assert.match((await runGithubSkill("haan", { env, fetchImpl })).summary, /close kar diya/);
+});
+
+test("a file update is confirmed before a branch is created", async () => {
+  clearPendingGithubWrite();
+  const fetchImpl = fakeFetch([[
+    { method: "GET", path: /\/git\/ref\/heads\/main/ },
+    () => json(200, { object: { sha: "basesha" } })
+  ], [
+    { method: "POST", path: /\/git\/refs/ },
+    () => json(201, { ref: "refs/heads/marcus/x" })
+  ], [
+    { method: "GET", path: /\/contents\// },
+    () => json(404, { message: "Not Found" })
+  ], [
+    { method: "PUT", path: /\/contents\// },
+    () => json(200, { commit: { sha: "newsha" } })
+  ], [
+    { method: "POST", path: /\/pulls$/ },
+    () => json(201, { number: 90, html_url: "https://github.com/mr-saifali/Jarvis/pull/90" })
+  ]]);
+  const asked = await runGithubSkill("github update file docs/test.md => hello world", { env, fetchImpl });
+  assert.match(asked.summary, /docs\/test\.md ko naye content se commit/);
+  assert.equal(fetchImpl.calls.length, 0, "nothing is committed before the confirmation");
+  const done = await runGithubSkill("haan", { env, fetchImpl });
+  assert.match(done.summary, /PR #90/);
+  const put = fetchImpl.calls.find((call) => call.method === "PUT");
+  assert.equal(Buffer.from(put.body.content, "base64").toString("utf8"), "hello world");
+});
