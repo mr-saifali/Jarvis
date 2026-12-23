@@ -135,18 +135,12 @@ jobs:
             echo "wake engine already prepared"; exit 0
           fi
           mkdir -p android/app/libs android/app/src/main/assets
-          base=https://repo1.maven.org/maven2
           found=""
-          for group in com/k2-fsa/sherpa/onnx/sherpa-onnx com/k2fsa/sherpa/onnx/sherpa-onnx com/k2-fsa/sherpa_onnx; do
-            meta=$(curl -fsSL "$base/$group/maven-metadata.xml" 2>/dev/null || true)
-            [ -z "$meta" ] && continue
-            ver=$(printf '%s' "$meta" | grep -o '<latest>[^<]*' | sed 's/<latest>//' | head -1)
-            [ -z "$ver" ] && ver=$(printf '%s' "$meta" | grep -o '<version>[^<]*' | sed 's/<version>//' | tail -1)
-            [ -z "$ver" ] && continue
-            url="$base/$group/$ver/sherpa-onnx-$ver.aar"
+          for ver in 2.0.4 2.0.3; do
+            url="https://github.com/k2-fsa/sherpa-onnx/releases/download/v$ver/sherpa-onnx-$ver.aar"
             if curl -fsSL -o android/app/libs/sherpa-onnx.aar "$url"; then found="$url"; break; fi
           done
-          if [ -z "$found" ]; then echo "::error::sherpa-onnx AAR not found on Maven Central"; exit 1; fi
+          if [ -z "$found" ]; then echo "::error::sherpa-onnx AAR download failed"; exit 1; fi
           echo "AAR: $found"
           curl -fsSL -o /tmp/kws.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01-mobile.tar.bz2
           rm -rf /tmp/kws && mkdir -p /tmp/kws
