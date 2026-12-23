@@ -16,8 +16,8 @@ android {
             abiFilters += listOf("arm64-v8a")
         }
         targetSdk = 34
-        versionCode = 37
-        versionName = "3.11.2"
+        versionCode = 45
+        versionName = "3.15.0"
     }
 
     signingConfigs {
