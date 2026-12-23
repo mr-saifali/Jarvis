@@ -71,6 +71,7 @@ import com.jarvis.agent.service.island.IslandWaveView
 import com.jarvis.agent.service.island.LogoIntroView
 import com.jarvis.agent.service.island.CompanionVideoView
 import com.jarvis.agent.service.island.IntentRouter
+import com.jarvis.agent.service.island.SherpaWakeEngine
 import com.jarvis.agent.service.island.JarvisOrchestrator
 import com.jarvis.agent.service.island.ProactiveVoicePolicy
 import kotlinx.coroutines.CancellationException
@@ -183,6 +184,9 @@ class FloatingChatHeadService : Service() {
 
     private var listenMode = ListenMode.NONE
     private var wakeSessionActive = false
+
+    /** Offline keyword spotter: no recognizer session, so no system beep. */
+    private var sherpaWake: SherpaWakeEngine? = null
     private var voiceSessionActive = false
     private var lastIslandActivityMs = 0L
     private var followUpSpokenThisSession = false
@@ -462,6 +466,7 @@ class FloatingChatHeadService : Service() {
                     startWakeRecognizer()
                 } else {
                     wakeSessionActive = false
+                    stopSherpaWake()
                     if (listenMode == ListenMode.WAKE) stopListeningInternal()
                     updateCapsuleChrome()
                 }
@@ -1717,6 +1722,9 @@ class FloatingChatHeadService : Service() {
 
     private fun startWakeRecognizer() {
         if (!wakeSessionActive || isMuted()) return
+        // Silent path first: detect the name locally instead of opening a
+        // recognizer session (which is what beeps).
+        if (startSherpaWake() == true) return
         ensureMicForeground()
         if (!hasMicPermission() || !SpeechRecognizer.isRecognitionAvailable(this)) {
             MarcusLogStore.append("Island: wake listening stopped — microphone permission or recognizer unavailable")
@@ -1729,6 +1737,35 @@ class FloatingChatHeadService : Service() {
         listenMode = ListenMode.WAKE
         setUiState(DynamicIslandState.LISTENING)
         createRecognizer(wakeMode = true)
+    }
+
+    /**
+     * Tries the offline keyword spotter. Returns true when it owns the
+     * microphone, null when the model is missing so the caller falls back.
+     */
+    private fun startSherpaWake(): Boolean? {
+        if (commandSessionActive()) return true
+        val engine = sherpaWake ?: SherpaWakeEngine(this) { keyword ->
+            if (!wakeSessionActive || isMuted() || busy) return@SherpaWakeEngine
+            if (commandSessionActive()) return@SherpaWakeEngine
+            MarcusLogStore.append("Island: wake engine sherpa (silent) - $keyword")
+            handleWakeTranscript("Hey Marcus")
+        }.also { sherpaWake = it }
+        if (!engine.isAvailable()) return null
+        if (!engine.start()) return null
+        wakeRecognizerReady = true
+        lastRecognizerError = 0
+        MarcusLogStore.append("Island: wake engine sherpa (silent)")
+        refreshDiagnosticsSafe()
+        return true
+    }
+
+    private fun commandSessionActive(): Boolean =
+        listenMode == ListenMode.ONE_SHOT || listenMode == ListenMode.WAKE
+
+    private fun stopSherpaWake() {
+        sherpaWake?.stop()
+        sherpaWake = null
     }
 
     private fun createRecognizer(wakeMode: Boolean) {
@@ -1912,6 +1949,7 @@ class FloatingChatHeadService : Service() {
     }
 
     private fun stopListeningInternal() {
+        stopSherpaWake()
         runCatching { speechRecognizer?.cancel() }
         runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
