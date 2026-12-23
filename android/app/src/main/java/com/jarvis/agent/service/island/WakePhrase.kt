@@ -18,8 +18,9 @@ object WakePhrase {
     /** Words that mean "Marcus" once the recogniser is done mangling it. */
     private val tokens = setOf(
         "marcus", "markus", "marcos", "markas", "markes", "marcuss", "markous",
+        "marques", "marquez", "markis", "marcas", "mercus", "maarkus", "marcous",
         // The same name in Devanagari, as Hindi recognition returns it.
-        "मार्कस", "मार्कुस", "मार्कोस", "मार्किस"
+        "मार्कस", "मार्कुस", "मार्कोस", "मार्किस", "मारकस", "मर्कस", "मार्क्स"
     )
 
     /** Filler people put in front of the name. */
