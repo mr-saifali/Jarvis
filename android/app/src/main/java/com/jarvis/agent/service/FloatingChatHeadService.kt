@@ -39,6 +39,7 @@ import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -1313,6 +1314,9 @@ class FloatingChatHeadService : Service() {
                         MarcusLogStore.append("Island intro skipped: ${it.message}")
                     }
                     val land = LogoIntroView.LANDING_MS
+                    // Two soft taps: ignition, then the emblem landing in the core.
+                    islandHaptic(strong = false)
+                    handler.postDelayed({ islandHaptic(strong = true) }, land)
                     reveal(pillArt, land - 160, fromScale = 0.2f, durationMs = 520, overshoot = 2.2f)
                     reveal(capsuleLabel, land - 60, fromTranslateX = -dp(10).toFloat(), durationMs = 420)
                     reveal(compactWave, land - 60, fromScale = 0.4f, durationMs = 420)
@@ -1481,6 +1485,15 @@ class FloatingChatHeadService : Service() {
     }
 
     /** Animates a view in from a hidden starting pose (presentation only). */
+    private fun islandHaptic(strong: Boolean) {
+        runCatching {
+            val c = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (strong) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK
+            } else if (strong) HapticFeedbackConstants.VIRTUAL_KEY else HapticFeedbackConstants.CLOCK_TICK
+            rootView.performHapticFeedback(c)
+        }
+    }
+
     private fun reveal(
         view: View,
         delayMs: Long,
