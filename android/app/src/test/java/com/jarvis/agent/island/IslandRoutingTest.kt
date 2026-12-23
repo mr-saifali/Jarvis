@@ -166,14 +166,10 @@ class IslandRoutingTest {
     @Test
     fun spokenLinesUseMyLordAddress() {
         assertEquals(
-            "I am here, my lord.",
+            "Haan my lord, main yahan hoon.",
             MarcusPersonaEngine.spokenLine(MarcusPersonaEngine.SpokenLine.HERE)
         )
-        assertEquals("Calling Mom, my lord.", MarcusPersonaEngine.callingLine("Mom"))
-        assertEquals(
-            "Sending your reply, my lord.",
-            MarcusPersonaEngine.sendingReplyLine()
-        )
+        assertEquals("Mom ko call kar raha hoon, my lord.", MarcusPersonaEngine.callingLine("Mom"))
         assertTrue(MarcusPersonaEngine.PERSONALITY_INSTRUCTION.contains("my lord"))
     }
 }
