@@ -2,38 +2,44 @@ package com.jarvis.agent.service
 
 import android.content.Context
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.jarvis.agent.data.MarcusLogStore
 
 /**
- * The platform speech recogniser plays an audible cue ("beep") whenever a
- * listening session opens or closes. That cue is played by the speech service
- * itself — no public API can disable it — so the only way to keep 24/7 wake
- * listening silent is to mute the streams the cue rides on for the short
- * window in which it fires.
+ * The platform speech recogniser plays an audible start/stop cue ("beep")
+ * whenever a session opens or closes. That cue is played by the Google app,
+ * not by Marcus — no public API can turn it off — so the only way to keep
+ * command capture silent is to mute the streams the cue rides on for the
+ * duration of the recogniser session.
+ *
+ * Wake detection itself never opens a SpeechRecognizer: SherpaWakeEngine
+ * owns the microphone offline, so "Hey Marcus" produces zero beep by design.
  *
  * Safety rules:
- * - Only streams whose volume is above 0 are muted, so streams the user
- *   already silenced are never touched or unmuted by us.
- * - Every mute arms a hard unmute backstop, and a persisted flag lets the
- *   next service start restore streams if the process died mid-mute.
- * - Only output is muted (microphone input is unaffected), and each window
- *   is well under a second per session.
+ * - Only output streams that currently carry sound are muted; a stream the
+ *   user already silenced is never touched or restored by us.
+ * - Every mute arms a hard unmute backstop, and the exact muted stream IDs
+ *   are persisted so the next service start restores them if the process dies.
+ * - Media, calls, alarms and ringtones are never touched; we only mute the
+ *   sonification streams (assistant, system, notification, media).
  */
 internal object WakeCueMute {
 
-    // The cue has been reported on media (modern Google), system and
-    // notification streams across OEM builds; mute all three for the window.
-    private val CUE_STREAMS = intArrayOf(
-        AudioManager.STREAM_MUSIC,
-        AudioManager.STREAM_SYSTEM,
-        AudioManager.STREAM_NOTIFICATION
-    )
+    // Google's recognition cue has been observed on media (modern Google),
+    // system, notification and assistant streams across OEM builds.
+    private val CUE_STREAMS = buildList {
+        add(AudioManager.STREAM_MUSIC)
+        add(AudioManager.STREAM_SYSTEM)
+        add(AudioManager.STREAM_NOTIFICATION)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) add(AudioManager.STREAM_ASSISTANT)
+    }.toIntArray()
+
     private const val PREFS = "marcus_wake_cue"
-    private const val KEY_MUTED = "cue_mute_active"
-    private const val UNMUTE_DELAY_MS = 350L
-    private const val BACKSTOP_MS = 6_000L
+    private const val KEY_MUTED_STREAMS = "cue_muted_streams"
+    private const val UNMUTE_DELAY_MS = 600L
+    private const val BACKSTOP_MS = 10_000L
 
     private val lock = Any()
     private val handler = Handler(Looper.getMainLooper())
@@ -42,45 +48,49 @@ internal object WakeCueMute {
 
     private val unmuteRunnable = Runnable { unmuteNow() }
 
-    /** Restore streams if a previous run died while a cue mute was active. */
+    /** Restore only the streams we ourselves muted if a previous run died mid-mute. */
     fun recover(context: Context) {
         appContext = context.applicationContext
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(KEY_MUTED, false)) return
+        val saved = prefs.getString(KEY_MUTED_STREAMS, "").orEmpty()
+            .split(',')
+            .mapNotNull { it.trim().toIntOrNull() }
+        if (saved.isEmpty()) return
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        for (stream in CUE_STREAMS) {
+        for (stream in saved) {
             runCatching { am.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
         }
-        prefs.edit().putBoolean(KEY_MUTED, false).apply()
+        prefs.edit().remove(KEY_MUTED_STREAMS).apply()
         MarcusLogStore.append("Island: restored audio streams after an interrupted cue mute")
     }
 
-    /** Mute the cue streams now — call right before startListening and on end of speech. */
+    /** Mute cue streams now — call before startListening and again on ready/end of speech. */
     fun mute(context: Context) {
         appContext = context.applicationContext
         handler.removeCallbacks(unmuteRunnable)
         synchronized(lock) {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            var mutedAny = false
             for (stream in CUE_STREAMS) {
+                if (stream in weMuted) continue
+                val audible = runCatching {
+                    am.getStreamVolume(stream) > 0 && !am.isStreamMute(stream)
+                }.getOrDefault(false)
+                if (!audible) continue
                 runCatching {
-                    if (am.getStreamVolume(stream) > 0) {
-                        am.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
-                        weMuted.add(stream)
-                        mutedAny = true
-                    }
+                    am.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
+                    weMuted.add(stream)
                 }
             }
-            if (mutedAny) {
+            if (weMuted.isNotEmpty()) {
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    .edit().putBoolean(KEY_MUTED, true).apply()
+                    .edit().putString(KEY_MUTED_STREAMS, weMuted.joinToString(",")).apply()
             }
             // Hard backstop: no code path may leave the phone without sound.
             handler.postDelayed(unmuteRunnable, BACKSTOP_MS)
         }
     }
 
-    /** Restore after the cue has finished playing (short delayed unmute). */
+    /** Restore after final results or an error, once the cue has finished playing. */
     fun unmuteSoon(delayMs: Long = UNMUTE_DELAY_MS) {
         handler.removeCallbacks(unmuteRunnable)
         handler.postDelayed(unmuteRunnable, delayMs)
@@ -95,14 +105,14 @@ internal object WakeCueMute {
     private fun unmuteNow() {
         val context = appContext ?: return
         synchronized(lock) {
-            if (weMuted.isEmpty()) return
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            for (stream in weMuted) {
-                runCatching { am.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
-            }
+            val streams = weMuted.toList()
             weMuted.clear()
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putBoolean(KEY_MUTED, false).apply()
+                .edit().remove(KEY_MUTED_STREAMS).apply()
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            for (stream in streams) {
+                runCatching { am.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
+            }
         }
     }
 }
