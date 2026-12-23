@@ -45,7 +45,7 @@ class MarcusPersonaEngineTest {
         assertTrue(instruction.contains("my lord"))
         assertTrue(instruction.contains("Never claim an action succeeded without a real receipt."))
         assertTrue(instruction.contains("Hindi, Hinglish or English"))
-        assertTrue(instruction.contains("never roleplaying as a human"))
+        assertTrue(instruction.contains("Never roleplay as a human"))
         assertTrue(instruction.contains("never answering to any name other than Marcus"))
         assertFalse(instruction.contains("Stark"))
     }
@@ -85,6 +85,6 @@ class MarcusPersonaEngineTest {
             MarcusPersonaEngine.respond("what is my name", PersonaContext(operatorName = "Saif"))
         )
         val unnamed = MarcusPersonaEngine.respond("who am i", context).orEmpty()
-        assertTrue(unnamed.contains("default name"))
+        assertTrue(unnamed.contains("Settings me apna naam set"))
     }
 }
