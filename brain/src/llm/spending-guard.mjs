@@ -143,8 +143,14 @@ export function isLoopbackModelUrl(value) {
 export function taskTier(task = "general", hasImage = false) {
   const value = String(task || "general").toLowerCase();
   if (hasImage || ["vision", "screen_understanding", "screen"].includes(value)) return "vision";
-  if (["plan_hard", "research", "complex_planning", "reasoning", "multi_step_automation", "workflow_planning"].includes(value)) {
+  if (["plan_hard", "research", "complex_planning", "reasoning"].includes(value)) {
     return "frontier";
+  }
+  // Compound phone workflows and multi-step Flash plans run on the normal
+  // smart route: a single configured model can serve chat, action planning and
+  // compound workflows without requiring a separate frontier key.
+  if (["multi_step_automation", "workflow_planning"].includes(value)) {
+    return "smart";
   }
   if (["route", "classify", "classification", "extract", "extraction", "quick_command", "speed"].includes(value)) {
     return "fast";

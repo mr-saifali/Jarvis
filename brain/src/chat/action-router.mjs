@@ -12,6 +12,7 @@ import { dispatchCommand, resolveTargetDevice } from "../engine.mjs";
 import { chat } from "./session.mjs";
 import { handleDirectMarcusRequest, stripWakeWord, resolveOperatorProfile } from "../marcus-request.mjs";
 import { createDeviceAutomation } from "../device-automation.mjs";
+import { failureHint } from "../llm/failure-hints.mjs";
 
 // Action keywords — ye words dikhe toh command hai, question nahi
 const ACTION_KEYWORDS = {
@@ -131,7 +132,7 @@ export function detectIntent(message) {
  */
 export async function routeAndExecute(store, { message, sessionId, deviceId = "auto", device = null, operator = null, source = "user" }) {
   const rawText = String(message || "").trim();
-  if (!rawText) return { reply: "Message required.", intent: null, actionResult: null };
+  if (!rawText) return { reply: "Pehle kuch likho ya bolo.", intent: null, actionResult: null };
   const text = stripWakeWord(rawText);
   const settings = await store.getSettings();
   let session = sessionId ? await store.getSession(sessionId) : null;
@@ -183,7 +184,7 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
       direct: true
     };
   }
-  if (!text) return { reply: "Say a command after “Marcus”, for example: Marcus, status report.", intent: null, actionResult: null, sessionId };
+  if (!text) return { reply: "‘Marcus’ ke baad command bolo, jaise: Marcus, status report.", intent: null, actionResult: null, sessionId };
 
   // Step 1: Detect intent
   let intent = detectIntent(text);
@@ -206,8 +207,11 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
       reply = chatResult.reply;
       modelError = chatResult.modelError || null;
       modelErrorCode = chatResult.modelErrorCode || null;
-    } catch {
-      reply = "Sorry, I couldn't process that.";
+    } catch (err) {
+      const hint = failureHint(err);
+      reply = hint
+        ? `${hint.reason}. ${hint.fix}`
+        : "Model se jawab nahi aaya; koi action nahi chala. Dobara koshish karein ya built-in command use karein.";
     }
   };
 
@@ -237,8 +241,11 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
         actionResult = result;
         actionSummary = result.summary || result.kind || "Command submitted";
       }).catch(err => {
-        actionResult = { error: err.message };
-        actionSummary = `Command not accepted: ${err.message}`;
+        const hint = failureHint(err);
+        actionResult = { error: err.message, ...(hint || {}) };
+        actionSummary = hint
+          ? `${hint.reason}. ${hint.fix} Nothing was queued.`
+          : `Command not accepted: ${err.message}`;
       })
     );
   }
@@ -283,9 +290,24 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
           : `Automation rule created: ${actionResult.rule?.name || "Rule"}. ${actionResult.summary}`;
       }
     } else {
-      reply = `❌ ${actionSummary}`;
+      reply = `Nahi ho paya: ${actionSummary}`;
     }
   }
+
+  // Make agent participation visible instead of silently falling back.
+  const agentStatus = actionResult?.agentStatus || null;
+  const agentReason = actionResult?.agentReason || "";
+  if (agentStatus && !actionResult?.error && !reply.includes("Agent:")) {
+    const line = agentStatus === "model"
+      ? "Agent: model plan."
+      : agentStatus === "deterministic"
+        ? "Agent: known command, deterministic path."
+        : `Agent: deterministic fallback (${agentReason || "model plan unavailable"}).`;
+    reply = `${reply}\n${line}`.trim();
+  }
+  const hint = actionResult?.code || actionResult?.reason
+    ? { code: actionResult.code, reason: actionResult.reason, fix: actionResult.fix }
+    : null;
 
   const commandStatus = actionResult?.command?.status;
   return {
@@ -296,6 +318,8 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
     executed: commandStatus === "completed",
     dispatchStatus: commandStatus || (actionResult?.kind || null),
     modelUsed,
+    ...(agentStatus ? { agentStatus, agentReason } : {}),
+    ...(hint ? hint : {}),
     ...(modelError ? { modelError } : {}),
     ...(modelErrorCode ? { modelErrorCode } : {})
   };

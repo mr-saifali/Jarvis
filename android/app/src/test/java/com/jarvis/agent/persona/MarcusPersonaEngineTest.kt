@@ -45,8 +45,8 @@ class MarcusPersonaEngineTest {
         assertTrue(instruction.contains("my lord"))
         assertTrue(instruction.contains("Never claim an action succeeded without a real receipt."))
         assertTrue(instruction.contains("Hindi, Hinglish or English"))
-        assertTrue(instruction.contains("never roleplaying as a human"))
-        assertTrue(instruction.contains("never answering to any name other than Marcus"))
+        assertTrue(instruction.contains("Never roleplay as a human"))
+        assertTrue(instruction.contains("never answer to any name other than Marcus"))
         assertFalse(instruction.contains("Stark"))
     }
 
@@ -77,14 +77,14 @@ class MarcusPersonaEngineTest {
     @Test
     fun personaConversationLinesStayBriefAndAddressed() {
         val context = PersonaContext()
-        assertEquals("I am here, my lord. Listening.", MarcusPersonaEngine.respond("are you there", context))
-        assertEquals("Welcome back, my lord. Marcus is ready.", MarcusPersonaEngine.respond("I am back", context))
-        assertEquals("Always a pleasure, my lord.", MarcusPersonaEngine.respond("thanks", context))
+        assertEquals("Haan my lord, sun raha hoon.", MarcusPersonaEngine.respond("are you there", context))
+        assertEquals("Wapas swagat hai, my lord. Marcus ready hai.", MarcusPersonaEngine.respond("I am back", context))
+        assertEquals("Koi baat nahi, my lord.", MarcusPersonaEngine.respond("thanks", context))
         assertEquals(
-            "You are Saif, my lord.",
+            "Aapka naam Saif hai, my lord.",
             MarcusPersonaEngine.respond("what is my name", PersonaContext(operatorName = "Saif"))
         )
         val unnamed = MarcusPersonaEngine.respond("who am i", context).orEmpty()
-        assertTrue(unnamed.contains("default name"))
+        assertTrue(unnamed.contains("Settings me apna naam set"))
     }
 }

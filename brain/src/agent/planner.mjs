@@ -4,7 +4,6 @@
  * Model ka plan validator se guzarta hai — model kabhi bhi seedha execute nahi karta.
  */
 import { llmJSON, llmConfig, ModelUnavailable, SpendingLimitError } from "../llm/index.mjs";
-import { planTask } from "../llm/router.mjs";
 import { buildContext } from "../memory/index.mjs";
 import { toolForModel, validateActions } from "./tools.mjs";
 
@@ -78,7 +77,9 @@ export function validatePlan(data, prompt) {
 }
 
 export async function planWithModel(store, { prompt, device = null, task = null, sessionId = null }) {
-  const resolvedTask = task || planTask(prompt);
+  // A single configured model route should be able to plan compound agent work;
+  // `frontier` stays reserved for explicitly requested research/complex tasks.
+  const resolvedTask = task || "plan";
   const memoryCtx = await buildContext(store, prompt, { deviceId: device?.id || null });
   const messages = [
     { role: "system", content: SYSTEM },

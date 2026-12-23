@@ -12,7 +12,10 @@ function normalize(text) {
   return text.replace(/[०-९]/g, c => String(c.charCodeAt(0)-2406)).split(/\s+/).map(w => aliases.get(w) || w).join(' ');
 }
 function translated(text) {
-  return normalize(text).replace(/^(.+?)\s+kholo$/i,'Open $1')
+  return normalize(text)
+    .replace(/^(?:phone\s+ki\s+|phone\s+)?settings\s+(?:kholo|khol\s+do|open\s+karo|dikhao)$/i, 'Open Settings')
+    .replace(/^(wi-?fi|bluetooth|sound|awaz|battery|power|dnd)\s+(?:ki\s+|ka\s+)?settings?\s+(?:kholo|khol\s+do|open\s+karo|dikhao)$/i, 'Open $1 settings')
+    .replace(/^(.+?)\s+kholo$/i,'Open $1')
     .replace(/^(dnd|flashlight)\s+(chalu|band)(?: karo)?$/i, (_, what, how) => `Turn ${how.toLowerCase()==='band'?'off':'on'} ${what}`)
     .replace(/^brightness\s+(\d{1,3})%?\s+karo$/i,'Set brightness to $1%');
 }

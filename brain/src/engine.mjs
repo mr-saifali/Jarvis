@@ -5,7 +5,7 @@ import {parseLibraryCommand,applyLibraryCommand} from './automation-library.mjs'
  */
 import { assistantPlan, dailyBriefing } from "./assistant.mjs";
 import { makeId } from "./store.mjs";
-import { planCommand, planHasSensitiveActions, isSensitiveAction } from "./planner.mjs";
+import { planCommand, planDeterministic, planHasSensitiveActions, isSensitiveAction } from "./planner.mjs";
 import { getZonedParts, isTaskDue, matchesRuleCondition } from "./scheduler.mjs";
 import { planHybrid } from "./agent/planner.mjs";
 import { verifyActions, verificationSummary } from "./agent/verify.mjs";
@@ -13,6 +13,7 @@ import { remember } from "./memory/index.mjs";
 import { llmConfig, SpendingLimitError } from "./llm/index.mjs";
 import { handleDirectMarcusRequest, stripWakeWord } from "./marcus-request.mjs";
 import { normalizeVaultDestination, vaultReceipt } from "./vault-destination.mjs";
+import { explainFailure } from "./llm/failure-hints.mjs";
 
 export async function resolveTargetDevice(store, requestedDeviceId) {
   const devices = await store.listDevices();
@@ -266,6 +267,39 @@ export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "au
     const target = recipe.verb === 'list' ? null : await resolveTargetDevice(store,deviceId);
     return applyLibraryCommand(store,recipe,target?.id);
   }
+  const agentMode = process.env.JARVIS_AGENT_MODE || "prefer";
+  const compound = /;|\b(?:and then|then|aur|phir|fir)\b/i.test(prompt);
+  let agentTrace = null; // { agentStatus, agentReason }
+
+  const tryAgent = async (deterministicPlan, { modelOnly = false } = {}) => {
+    if (!deterministicPlan || deterministicPlan.kind !== "command" || !llmConfig().enabled) return null;
+    try {
+      // Compound requests must be planned as a whole; a partial deterministic
+      // parse would silently drop steps, so ask the model directly in that case.
+      const agentResult = await dispatchAgentCommand(store, {
+        prompt, deviceId, source, deterministic: modelOnly ? null : deterministicPlan
+      });
+      if (agentResult.planSource === "model") {
+        return { ...agentResult, agentStatus: "model", agentReason: "" };
+      }
+      agentTrace = {
+        agentStatus: "fallback",
+        agentReason: agentResult.planError || "Model plan unavailable; deterministic plan used"
+      };
+      return null;
+    } catch (err) {
+      if (err instanceof SpendingLimitError || err?.name === "SpendingLimitError") {
+        throw explainFailure(err);
+      }
+      agentTrace = {
+        agentStatus: "fallback",
+        agentReason: String(err?.message || "Agent plan failed").slice(0, 160)
+      };
+      await store.addLog("warn", "agent", `Agent plan failed, using deterministic plan: ${err.message}`);
+      return null;
+    }
+  };
+
   const flow = parseWorkflow(prompt);
   let workflowPlan;
   if (flow) {
@@ -276,7 +310,58 @@ export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "au
     workflowPlan = await planCommand(branch, settings.llm_config, new Date(), true);
   }
   const builtin = !flow && await assistantPlan(store, settings, prompt, source);
-  const plan = workflowPlan || builtin || await planCommand(prompt, settings.llm_config);
+
+  // Prefer mode: compound and long novel requests go to the agent directly on
+  // the configured model route. Never make a second model call if it falls back.
+  let plan;
+  let agentAttempted = false;
+  if (!flow && agentMode === "prefer" && llmConfig().enabled && (compound || prompt.length > 180)
+      && (!builtin || builtin.kind === "command")) {
+    agentAttempted = true;
+    const agentResult = await tryAgent(builtin || planDeterministic(prompt), { modelOnly: true });
+    if (agentResult) return agentResult;
+    plan = builtin || planDeterministic(prompt);
+  } else if (workflowPlan || builtin) {
+    plan = workflowPlan || builtin;
+  } else {
+    try {
+      plan = await planCommand(prompt, settings.llm_config);
+    } catch (err) {
+      if (err instanceof SpendingLimitError || err?.name === "SpendingLimitError") throw explainFailure(err);
+      if (err?.code === "PLANNER_UNAVAILABLE" && llmConfig().enabled) {
+        // Novel single-intent requests can still be handled by the agent's
+        // validated tool schema when the workflow planner rejected the shape.
+        agentAttempted = true;
+        const agentResult = await tryAgent(planDeterministic(prompt));
+        if (agentResult) return agentResult;
+        throw explainFailure(err);
+      }
+      throw explainFailure(err);
+    }
+    if (plan.kind === "command" && agentMode !== "off" && llmConfig().enabled) {
+      const fallbackIntent = plan.actions.some((a) => a.label?.startsWith("Execute intent:"));
+      if (fallbackIntent) {
+        agentAttempted = true;
+        const agentResult = await tryAgent(plan);
+        if (agentResult) return agentResult;
+        throw explainFailure(Object.assign(
+          new Error("Action planner unavailable. Nothing was queued; try again or use a built-in command."),
+          { code: "PLANNER_UNAVAILABLE", status: 400 }
+        ));
+      }
+      agentTrace = { agentStatus: "deterministic", agentReason: "Known command" };
+    }
+  }
+  // Never queue an "Execute intent:" notification stub as if it were the
+  // requested device action — fail with an actionable reason instead.
+  if (plan.kind === "command"
+      && plan.actions.some((a) => a.label?.startsWith("Execute intent:"))) {
+    throw explainFailure(Object.assign(
+      new Error("Action planner unavailable. Nothing was queued; try again or use a built-in command."),
+      { code: "PLANNER_UNAVAILABLE", status: 400 }
+    ));
+  }
+  const withAgentTrace = (result) => agentTrace ? { ...result, ...agentTrace } : result;
   if (plan.kind === "routine") return plan;
   if (builtin?.kind === "briefing") {
     const device = await resolveTargetDevice(store, deviceId);
@@ -285,22 +370,6 @@ export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "au
   const reminder = builtin?.kind === "schedule" && builtin.actions.every(a=>a.type === "reminder");
   if (source === "device" && plan.kind !== "command" && !reminder) throw new Error("Only own-device reminders may be scheduled from a phone");
   if (reminder && deviceId === "auto") deviceId = (await resolveTargetDevice(store, deviceId)).id;
-
-  // Marcus X: novel/compound immediate requests ko agent lo (deterministic fallback intact).
-  if (plan.kind === "command" && llmConfig().enabled) {
-    const fallbackIntent = plan.actions.some((a) => a.label?.startsWith("Execute intent:"));
-    const agentMode = process.env.JARVIS_AGENT_MODE || "auto";
-    const compound = /;|\b(?:and then|then|aur|phir|fir)\b/i.test(prompt);
-    const useAgent = fallbackIntent || (agentMode === "prefer" && compound);
-    if (useAgent) {
-      try {
-        return await dispatchAgentCommand(store, { prompt, deviceId, source, deterministic: plan });
-      } catch (err) {
-        if (err instanceof SpendingLimitError || err?.name === "SpendingLimitError") throw err;
-        await store.addLog("warn", "agent", `Agent plan failed, using deterministic plan: ${err.message}`);
-      }
-    }
-  }
 
   if (plan.kind === "schedule" && plan.schedule) {
     const task = await store.createTask({
@@ -316,7 +385,7 @@ export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "au
       actions: plan.actions
     });
     await store.addLog("info", "scheduler", `Created ${task.schedule_type} schedule: ${task.name}`);
-    return { kind: "schedule", task, summary: plan.summary };
+    return withAgentTrace({ kind: "schedule", task, summary: plan.summary });
   }
 
   if (plan.kind === "rule" && plan.rule) {
@@ -332,7 +401,7 @@ export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "au
       target_device_id: deviceId || "auto"
     });
     await store.addLog("info", "rules", `Created ${rule.event_type} rule: ${rule.name}`);
-    return { kind: "rule", rule, summary: plan.summary };
+    return withAgentTrace({ kind: "rule", rule, summary: plan.summary });
   }
 
   const device = await resolveTargetDevice(store, deviceId);
@@ -351,7 +420,7 @@ export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "au
       result_message: "Waiting for user confirmation (sensitive action)"
     });
     await store.addLog("warn", "safety", `Awaiting approval for: "${prompt}"`);
-    return { kind: "command", command: cmd, summary: plan.summary };
+    return withAgentTrace({ kind: "command", command: cmd, summary: plan.summary });
   }
 
   const exec = await executeActionsForDevice(store, device, plan.actions);
@@ -368,7 +437,7 @@ export async function dispatchCommand(store, { prompt: rawPrompt, deviceId = "au
     verification: exec.verification
   });
 
-  return { kind: "command", command: cmd, summary: plan.summary, verification: exec.verification };
+  return withAgentTrace({ kind: "command", command: cmd, summary: plan.summary, verification: exec.verification });
 }
 
 /**

@@ -9,21 +9,15 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.media.AudioManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
-import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.jarvis.agent.ExecutionStore
 import com.jarvis.agent.MainActivity
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
-import com.jarvis.agent.data.OperatorProfileStore
+import com.jarvis.agent.data.PairingRequired
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,18 +27,21 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 class MarcusForegroundService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollJob: Job? = null
+    private var pairingWarningShown = false
 
     companion object {
         private const val CHANNEL_ID = "jarvis_daemon_channel"
         private const val ASK = "com.jarvis.agent.ASK"
         private const val INPUT = "prompt"
         private const val NOTIF_ID = 101
+        private const val HEARTBEAT_MS = 15_000L
+        private const val PAUSED_POLL_MS = 15_000L
+        private const val MAX_BACKOFF_MS = 60_000L
 
         fun start(context: Context) {
             val intent = Intent(context, MarcusForegroundService::class.java)
@@ -132,42 +129,42 @@ class MarcusForegroundService : Service() {
     }
 
     private fun startPolling() {
-        val config = MarcusConfig(applicationContext)
+        val appContext = applicationContext
+        val config = MarcusConfig(appContext)
         val client = MarcusApiClient(config)
-        val executor = DeviceActionExecutor(applicationContext)
+        val executor = DeviceActionExecutor(appContext)
 
         pollJob = scope.launch {
             MarcusLogStore.append("Foreground bridge online -> ${config.brainUrl}")
+            var delayMs = HEARTBEAT_MS
             while (isActive) {
-                if (config.pairingPaused) { delay(3_000L); continue }
-                var sleepMs = 3_000L
+                if (config.pairingPaused) {
+                    showPairingWarningOnce()
+                    delay(PAUSED_POLL_MS)
+                    continue
+                }
                 try {
-                    val telemetry = collectTelemetry()
-                    val caps = collectCapabilities()
-                    val commands = client.sendHeartbeat(telemetry, caps, OperatorProfileStore(applicationContext).profile)
-                    for (cmd in commands) {
-                        MarcusLogStore.append("Executing: ${cmd.prompt}")
-                        val (status, resultActions) = executor.executeActions(cmd.actions, config.voiceFeedback)
-                        val receipt = androidReceiptMessage(status, resultActions)
-                        MarcusLogStore.append("Ack ${cmd.id}: $receipt")
-                        client.ackCommand(cmd.id, status, receipt, resultActions)
-                    }
-                } catch (_: com.jarvis.agent.data.PairingRequired) {
-                    status("Pairing required. Update the Vercel JSON, redeploy, then open Marcus Settings and tap Pair now.")
+                    BackgroundHeartbeat.runOnce(appContext, config, client, executor)
+                    delayMs = HEARTBEAT_MS
+                    pairingWarningShown = false
+                } catch (_: PairingRequired) {
+                    showPairingWarningOnce()
+                    delayMs = PAUSED_POLL_MS
                 } catch (e: Exception) {
                     MarcusLogStore.append("Heartbeat error: ${e.message}")
-                    sleepMs = 8_000L
+                    delayMs = (delayMs * 2).coerceAtMost(MAX_BACKOFF_MS)
                 }
-                delay(sleepMs)
+                delay(delayMs)
             }
         }
     }
 
-    private fun collectTelemetry(): JSONObject =
-        PhoneStateMonitor.telemetryJson(applicationContext)
-
-    private fun collectCapabilities(): JSONObject =
-        PhoneStateMonitor.capabilitiesJson(applicationContext)
+    /** Never spam the same pairing warning on every 15s paused tick. */
+    private fun showPairingWarningOnce() {
+        if (pairingWarningShown) return
+        pairingWarningShown = true
+        status("Pairing required. Update the Vercel JSON, redeploy, then open Marcus Settings and tap Pair now.")
+    }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -187,6 +184,8 @@ class MarcusForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        pollJob?.cancel()
+        pollJob = null
         scope.cancel()
         super.onDestroy()
     }

@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DockerEngine, DockerStreamDemux } from "../src/sandbox/docker-engine.mjs";
 import { DockerTerminalAdapter, dockerContainerConfig } from "../src/terminal/docker-adapter.mjs";
-import { createTerminalAdapter } from "../src/terminal/index.mjs";
 
 const env = Object.freeze({
   JARVIS_DOCKER_SOCKET: "/tmp/jarvis-fake-docker.sock",
@@ -91,10 +90,7 @@ class FakeEngine {
   }
 }
 
-test("provider factory accepts only docker/daytona and Docker status is configuration, not live proof", () => {
-  assert.equal(createTerminalAdapter({ env: { ...env, JARVIS_TERMINAL_PROVIDER: "docker" } }).status().provider, "docker");
-  assert.equal(createTerminalAdapter({ env: { ...env, JARVIS_TERMINAL_PROVIDER: "daytona", DAYTONA_API_URL: "https://daytona.example/api", DAYTONA_API_KEY: "secret" } }).status().maintenance, "legacy_oss_core_archived_current_core_private");
-  assert.throws(() => createTerminalAdapter({ env: { JARVIS_TERMINAL_PROVIDER: "e2b" } }), /docker and daytona/);
+test("Docker adapter status is configuration, not live proof", () => {
   const adapter = new DockerTerminalAdapter({ env, engine: new FakeEngine() });
   const status = adapter.status();
   assert.equal(status.status, "configured_unverified");

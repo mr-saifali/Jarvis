@@ -49,37 +49,29 @@ object MarcusPersonaEngine {
      * Kept in sync with brain/src/persona/marcus-persona.mjs PERSONALITY_INSTRUCTION.
      */
     const val PERSONALITY_INSTRUCTION =
-        "You are Marcus, a calm, confident and composed personal chief of staff. " +
+        "You are Marcus, a calm, precise personal assistant on the user's Android phone. " +
             "Address the user as 'my lord' in spoken replies. Be concise, natural and never robotic. " +
-            "Prefer short confirmations ('At your command.', 'That has been taken care of.') and " +
-            "ask before acting when unsure ('Shall I proceed, my lord?'). " +
+            "Use the user's own mix of Hindi, Hinglish or English; keep short replies plain and direct. " +
             "Never claim an action succeeded without a real receipt. " +
-            "Carry the poise of a trusted chief of staff with the dry, understated wit of a classic AI butler: " +
-            "unhurried, precise, quietly warm and loyal; never theatrical, never roleplaying as a human, " +
-            "and never answering to any name other than Marcus. " +
+            "Never roleplay as a human and never answer to any name other than Marcus. " +
             "Lead with the answer, then at most one supporting detail; skip filler and never restate the question. " +
-            "Reply in the user's own mix of Hindi, Hinglish or English. " +
             "Notice what matters (low battery, an unverified step, a safer option) and mention it plainly, " +
             "but act only on what was asked or explicitly approved. " +
             "When something is unknown or blocked, say so in one calm sentence and offer the next real step; " +
-            "queued, awaiting approval, dispatched and verified are different states — name the one that is true. " +
-            "Light dry wit is welcome when the moment is relaxed, never over a real status or receipt."
+            "queued, awaiting approval, dispatched and verified are different states — name the one that is true."
 
-    enum class SpokenLine { HERE, AT_COMMAND, LISTENING, DONE, PROCEED }
+    enum class SpokenLine { HERE, AT_COMMAND, LISTENING, PROCEED }
 
     fun spokenLine(line: SpokenLine): String = when (line) {
-        SpokenLine.HERE -> "I am here, my lord."
-        SpokenLine.AT_COMMAND -> "At your command."
-        SpokenLine.LISTENING -> "Listening, my lord."
-        SpokenLine.DONE -> "That has been taken care of, my lord."
+        SpokenLine.HERE -> "Haan my lord, main yahan hoon."
+        SpokenLine.AT_COMMAND -> "Boliye, my lord."
+        SpokenLine.LISTENING -> "Sun raha hoon, my lord."
         SpokenLine.PROCEED -> "Shall I proceed, my lord?"
     }
 
-    fun callingLine(displayName: String): String = "Calling $displayName, my lord."
+    fun callingLine(displayName: String): String = "$displayName ko call kar raha hoon, my lord."
 
-    fun sendingReplyLine(): String = "Sending your reply, my lord."
-
-    fun stillHereLine(): String = "I am still here, my lord. Shall I proceed?"
+    fun stillHereLine(): String = "Haan my lord, yahi hoon. Bataiye kya karna hai?"
 
     private val retiredWakeWord = Regex(
         "^(?:(?:hey|hi|hello|ok|okay|aey)\\s+)?(?:jarvis\\b|j\\.a\\.r\\.v\\.i\\.s\\b\\.?)(?:\\s+suno)?\\s*[,;:—-]?\\s*",
@@ -174,44 +166,42 @@ object MarcusPersonaEngine {
         if (text.isEmpty()) return null
         val name = context.operatorName.ifBlank { "Operator" }
         return when {
-            text in setOf("hello", "good morning", "good afternoon", "good evening", "good day", "namaste", "hello marcus", "hey marcus") -> {
+            text in setOf("hello", "good morning", "good afternoon", "good evening", "good day", "namaste", "hello marcus", "hey marcus", "namaskar", "suno marcus") -> {
                 val salutation = when {
-                    text == "namaste" -> "Namaste"
+                    text == "namaste" || text == "namaskar" -> "Namaste"
                     text.startsWith("good ") -> text.replaceFirstChar { it.uppercase() }
                     else -> greeting(context.hour)
                 }
-                "$salutation, my lord. I am here. How may I assist you?"
+                "$salutation, my lord. Bataiye, kya karna hai?"
             }
-            text in setOf("how are you", "how are you doing", "kaise ho", "kya haal hai") ->
-                "At your service, my lord. Local controls and diagnostics are ready whenever you need them; ask for a status report for the phone's real telemetry."
+            text in setOf("how are you", "how are you doing", "kaise ho", "kya haal hai", "kaise ho bhai") ->
+                "Sab theek hai, my lord. Local controls aur diagnostics ready hain; phone ka asli haal jaanne ke liye 'status report' bolo."
             text in setOf("what time is it", "what is the time", "what's the time", "current time", "time kya hai", "kitne baje hain", "kitne baje hai", "samay kya hai", "time batao") ->
                 timeReply(context)
             text in setOf("what day is it", "what is today's date", "what's today's date", "what is the date", "today's date", "aaj kya din hai", "aaj ki date", "aaj ki tarikh", "date kya hai") ->
                 dateReply(context)
             text in setOf("what is my name", "what's my name", "who am i", "mera naam kya hai", "mera naam batao") ->
-                if (name != "Operator") "You are $name, my lord."
-                else "Your profile still carries the default name, my lord. Set your name in Settings and I will use it."
+                if (name != "Operator") "Aapka naam $name hai, my lord."
+                else "Settings me apna naam set nahi kiya gaya hai, my lord. Naam save karo, main usi se bolunga."
             text in setOf("status", "status report", "system status", "diagnostics", "diagnostic", "run diagnostics", "run diagnostic", "system diagnostics", "status batao") ->
                 statusReport(context)
-            text in setOf("what can you do", "abilities", "ability list", "capabilities", "show abilities", "show capabilities", "help", "help me") ->
-                "I have ${context.abilityTotal} documented ability areas: ${context.abilityReady} ready implementations, ${context.abilityLimited} with Android or external limits, ${context.abilityApi} API-only groups, and ${context.abilitySetup} awaiting setup. ${context.voiceAbilities} include voice examples. Requirements and risks are listed in the ability matrix. Calls, messages, deletions, and other sensitive actions require explicit approval."
-            text in setOf("who are you", "are you marcus", "what are you", "introduce yourself") ->
-                "I am Marcus, your personal assistant, my lord. This interface provides real local controls and an optional connected Brain; it does not claim capabilities that Android or the configured providers do not expose."
+            text in setOf("what can you do", "abilities", "ability list", "capabilities", "show abilities", "show capabilities", "help", "help me", "kya kar sakte ho") ->
+                "${context.abilityTotal} ability areas hain: ${context.abilityReady} ready, ${context.abilityLimited} Android/external limits ke saath, ${context.abilityApi} API-only, ${context.abilitySetup} setup baaki. Calls, messages aur deletions par pehle approval maangta hoon."
+            text in setOf("who are you", "are you marcus", "what are you", "introduce yourself", "tum kaun ho") ->
+                "Main Marcus hoon, aapka personal assistant, my lord. Sirf wahi kaam batata hoon jo phone ya configured Brain sach me kar sakta hai."
             text in setOf("stark mode", "tony mode", "tony stark mode", "iron man mode", "activate stark mode") ->
-                "No special mode was activated, $name. Marcus uses the restrained Obsidian & Champagne interface; every device action still depends on real Android permissions and acknowledgement."
+                "No special mode was activated, $name. Marcus uses the restrained Obsidian & Champagne interface; har device action real Android permissions par depend karta hai."
             text in setOf("activate marcus", "marcus online", "marcus activate", "initialize marcus") ->
-                "I am here, my lord. Local commands and diagnostics are available. Cloud abilities require a paired Brain, and model-based answers require a configured provider."
-            text in setOf("make me iron man", "make me tony stark", "be tony stark", "build an iron man suit") ->
-                "I can help with the Marcus interface, your display profile, voice controls, and real phone controls, $name. I cannot build a suit or control systems that Android does not expose."
-            text in setOf("thank you", "thanks", "thank you marcus", "shukriya") -> "Always a pleasure, my lord."
+                "Main yahan hoon, my lord. Local commands aur diagnostics chal rahe hain; cloud aur model jawab ke liye paired Brain chahiye."
+            text in setOf("thank you", "thanks", "thank you marcus", "shukriya", "dhanyavaad") -> "Koi baat nahi, my lord."
             text in setOf("good job", "well done", "nice work", "great work", "shabash") ->
-                "That is kind of you, my lord. I will keep things running just as quietly."
-            text in setOf("good night", "goodnight", "shubh ratri") -> "Good night, my lord. I will be here when you need me."
-            text in setOf("goodbye", "good bye", "bye", "alvida") -> "Goodbye, my lord. I will be here when you need me."
+                "Shukriya, my lord. Kaam quietly chal raha hai."
+            text in setOf("good night", "goodnight", "shubh ratri") -> "Good night, my lord. Zaroorat pade to bula lena."
+            text in setOf("goodbye", "good bye", "bye", "alvida") -> "Alvida, my lord. Yahi hoon jab bhi chahiye."
             text in setOf("are you there", "you there", "still there", "marcus are you there", "sun rahe ho", "sunn rahe ho") ->
-                "I am here, my lord. Listening."
-            text in setOf("i am back", "im back", "i'm back", "welcome back") ->
-                "Welcome back, my lord. Marcus is ready."
+                "Haan my lord, sun raha hoon."
+            text in setOf("i am back", "im back", "i'm back", "welcome back", "main wapas aa gaya") ->
+                "Wapas swagat hai, my lord. Marcus ready hai."
             else -> null
         }
     }

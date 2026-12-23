@@ -170,7 +170,7 @@ export async function chat(store, { sessionId = null, message, device = null, op
 
   if (!llmConfig().enabled) {
     const reply =
-      `Abhi koi model configured nahi hai, ${profile.name}. My local persona, diagnostics, deterministic skills, memory, and validated phone commands still work. Add a server-side provider for general conversation.`;
+      `Abhi koi model configured nahi hai, ${profile.name}. Deterministic phone commands, memory aur local diagnostics chal rahe hain; general baat-cheet ke liye Brain par JARVIS_LLM_MODEL set karo.`;
     await append(store, session, text, reply, device?.id || null);
     return { reply, sessionId: session.id, modelUsed: false };
   }

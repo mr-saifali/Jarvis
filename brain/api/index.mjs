@@ -20,10 +20,6 @@ import { planCommand, planHasSensitiveActions } from "../src/planner.mjs";
 import { getRouter } from "../src/llm/provider-router.mjs";
 import { MemoryEngine, MEMORY_TYPES } from "../src/memory/memory-engine.mjs";
 import { ContextBuilder } from "../src/context/context-builder.mjs";
-import { getAgent, getToolRegistry, getSafetyGuard, SAFETY_LEVELS } from "../src/agent/index.mjs";
-import { executeWithToolCalling, listAgentTools } from "../src/agent/tool-agent.mjs";
-import { inspectPage, getLinks, getImages, getPageText, getElementInfo, getForms, getPageMeta, getPageStructure, comparePages, monitorPage, runInspectTool, INSPECT_TOOLS } from "../src/agent/inspect.mjs";
-import { resolveUrl, openInBrowser, searchAndOpen, findOnPage, scrollPage, browserNavigate, manageTabs, getHistory, getBookmarks, addBookmark, removeBookmark, searchHistory, runBrowserTool, BROWSER_TOOLS } from "../src/agent/browser-control.mjs";
 // Marcus X base: memory API, chat sessions, proactive, perception, skills, LLM facade
 import { remember, forget, memorySummary } from "../src/memory/index.mjs";
 import { chat } from "../src/chat/index.mjs";
@@ -32,11 +28,6 @@ import { DUPLICATE_WINDOW_MS, isNoiseNotification, purgeExpiredNotifications } f
 import { createGoal, tickProactive, dailyBriefing2 } from "../src/proactive/index.mjs";
 import { describeScreen, summarizeScreen } from "../src/perception/index.mjs";
 import { listSkillManifests, registerSkill, executeSkill } from "../src/skills/registry.mjs";
-import { utilitySkills, getWeather, getNews, translate, convertUnit, defineWord, solveMath, findSynonyms, getIPInfo, getJoke, getFact, convertCurrency, getStockPrice, getWikipediaSummary, readRssFeed, getYoutubeTranscript } from "../src/skills/utility-skills.mjs";
-import { phoneSkills, screenOCR, createSmartReminder, analyzeAppUsage, getBatteryTips, getFocusModeConfig, organizeFiles } from "../src/skills/phone-skills.mjs";
-import { webSkills, webSearch, readWebPage, summarizeText, shortenUrl, lookupIP, checkPasswordStrength, analyzeText, generatePalette } from "../src/skills/web-skills.mjs";
-import { aiSkills, analyzeSentiment, getTTSConfig, generateName, romanNumeral, calculateAge, findEmoji, generateLorem, calculateHours } from "../src/skills/ai-skills.mjs";
-import { productivitySkills, createEmailDraft, planDay, trackHealth, planWorkout, planStudy, findRecipe, generateInvoice, planTrip } from "../src/skills/productivity-skills.mjs";
 import { maskedConfig, budgetStatus, llmConfig, sanitizedBaseUrl } from "../src/llm/index.mjs";
 import { getSpendingGuard, SpendingLimitError } from "../src/llm/spending-guard.mjs";
 import { listAbilities, abilitySummary, getAbility, validateAbilityCatalog } from "../src/abilities/catalog.mjs";
@@ -53,7 +44,16 @@ import {
   runEphemeralTerminal,
   sandboxProviderStatus
 } from "../src/sandbox/terminal.mjs";
-import { createCodeIntelligence } from "../src/code-intelligence.mjs";
+import { failureHint } from "../src/llm/failure-hints.mjs";
+
+// Optional subsystems load only when their routes are hit. The phone uses a
+// small core of endpoints, so Vercel cold starts avoid ~3k lines of browser,
+// inspect, skill-catalog and code-intelligence modules on every invocation.
+const lazyModules = new Map();
+function load(specifier) {
+  if (!lazyModules.has(specifier)) lazyModules.set(specifier, import(specifier));
+  return lazyModules.get(specifier);
+}
 
 // Deploy verification ke liye — /api/health (public) ye version dikhata hai.
 const BRAIN_VERSION = "1.2.0";
@@ -343,11 +343,13 @@ export function createApiHandler(
   // Lazy construction keeps existing deployments default-deny and lets tests
   // inject an isolated repository without changing process-wide environment.
   let codeIntelligence = null;
-  const getCodeIntelligence = () => {
+  let codeIntelligenceModule = null;
+  const getCodeIntelligence = async () => {
     if (!codeIntelligence) {
+      if (!codeIntelligenceFactory) codeIntelligenceModule ||= await load("../src/code-intelligence.mjs");
       codeIntelligence = codeIntelligenceFactory
         ? codeIntelligenceFactory(codeEnv)
-        : createCodeIntelligence({ env: codeEnv });
+        : codeIntelligenceModule.createCodeIntelligence({ env: codeEnv });
     }
     return codeIntelligence;
   };
@@ -600,7 +602,7 @@ export function createApiHandler(
       if (["/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies"].includes(pathname)) {
         if (!identity && !authUserId) return denied();
         try {
-          const code = getCodeIntelligence();
+          const code = await getCodeIntelligence();
           if (method === "GET" && pathname === "/api/code/status") {
             return sendJson(res, 200, await code.status());
           }
@@ -1061,9 +1063,11 @@ export function createApiHandler(
             code: error?.code || null,
             error: String(error?.message || error).slice(0, 200)
           });
+          const hint = failureHint(error);
           return sendJson(res, 503, {
             ok: false,
-            code: error?.code || "CHAT_FAILED",
+            code: error?.code || hint?.code || "CHAT_FAILED",
+            ...(hint ? { reason: hint.reason, fix: hint.fix } : {}),
             error: "Brain could not finish this message. Nothing is assumed to have run.",
             ms
           });
@@ -1298,7 +1302,14 @@ export function createApiHandler(
         }
       }
 
+      if (pathname.startsWith("/api/utility/")) {
       // ---------------- All Skills (Utility, Phone, Web, AI, Productivity) ----------------
+      const { utilitySkills, getWeather, getNews, translate, convertUnit, defineWord, solveMath, findSynonyms, getIPInfo, getJoke, getFact, convertCurrency, getStockPrice, getWikipediaSummary, readRssFeed, getYoutubeTranscript } = await load("../src/skills/utility-skills.mjs");
+      const { phoneSkills, screenOCR, createSmartReminder, analyzeAppUsage, getBatteryTips, getFocusModeConfig, organizeFiles } = await load("../src/skills/phone-skills.mjs");
+      const { webSkills, webSearch, readWebPage, summarizeText, shortenUrl, lookupIP, checkPasswordStrength, analyzeText, generatePalette } = await load("../src/skills/web-skills.mjs");
+      const { aiSkills, analyzeSentiment, getTTSConfig, generateName, romanNumeral, calculateAge, findEmoji, generateLorem, calculateHours } = await load("../src/skills/ai-skills.mjs");
+      const { productivitySkills, createEmailDraft, planDay, trackHealth, planWorkout, planStudy, findRecipe, generateInvoice, planTrip } = await load("../src/skills/productivity-skills.mjs");
+
       if (method === "GET" && pathname === "/api/utility/skills") {
         const allSkills = [
           ...utilitySkills.map(s => ({ ...s, type: "utility" })),
@@ -1428,6 +1439,8 @@ export function createApiHandler(
         const type = urlObj.searchParams.get("type") || "joke";
         const result = type === "fact" ? await getFact() : await getJoke();
         return sendJson(res, 200, skillPayload(result));
+      }
+
       }
 
       // === PHASE 1+2 (merged PR #13): LLM, Memory, Agent Routes ===
@@ -1605,6 +1618,10 @@ export function createApiHandler(
         }
       }
 
+      if (pathname.startsWith("/api/agent/")) {
+      const { getAgent, getToolRegistry, getSafetyGuard, SAFETY_LEVELS } = await load("../src/agent/index.mjs");
+      const { executeWithToolCalling, listAgentTools } = await load("../src/agent/tool-agent.mjs");
+
       // Agent execution (autonomous multi-step)
       if (method === "POST" && pathname === "/api/agent/execute") {
         const body = await readBody(req);
@@ -1663,7 +1680,12 @@ export function createApiHandler(
         });
       }
 
+      }
+
+      if (pathname.startsWith("/api/agent/inspect")) {
       // ============ LIVE PAGE INSPECTION ============
+      const { inspectPage, getLinks, getImages, getPageText, getElementInfo, getForms, getPageMeta, getPageStructure, comparePages, monitorPage, runInspectTool, INSPECT_TOOLS } = await load("../src/agent/inspect.mjs");
+
 
       // Inspect any web page
       if (method === "POST" && pathname === "/api/agent/inspect") {
@@ -1790,7 +1812,11 @@ export function createApiHandler(
         return sendJson(res, 200, { ok: true, tools: INSPECT_TOOLS });
       }
 
-      // ============ BROWSER CONTROL ============
+      }
+
+      if (pathname.startsWith("/api/agent/browser")) {
+      const { resolveUrl, openInBrowser, searchAndOpen, findOnPage, scrollPage, browserNavigate, manageTabs, getHistory, getBookmarks, addBookmark, removeBookmark, searchHistory, runBrowserTool, BROWSER_TOOLS } = await load("../src/agent/browser-control.mjs");
+
 
       // Resolve natural language to URL
       if (method === "POST" && pathname === "/api/agent/browser/resolve") {
@@ -1948,6 +1974,8 @@ export function createApiHandler(
       // List browser tools
       if (method === "GET" && pathname === "/api/agent/browser/tools") {
         return sendJson(res, 200, { ok: true, tools: BROWSER_TOOLS });
+      }
+
       }
 
       // Memory: store a fact/preference

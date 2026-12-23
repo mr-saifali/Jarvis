@@ -58,8 +58,33 @@ data class StarkPhoneState(
 )
 
 object PhoneStateMonitor {
+    /** 15s heartbeat + 60s TTL = one camera/package scan every ~60s instead of every 15s. */
+    private const val CACHED_TTL_MS = 60_000L
+    private val cacheLock = Any()
+    @Volatile private var cachedAt = 0L
+    @Volatile private var cachedState: StarkPhoneState? = null
+
     private fun granted(context: Context, permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Cached snapshot for every background heartbeat path (foreground bridge,
+     * periodic worker): telemetry and capabilities share one hardware/package
+     * scan, and concurrent callers never double-scan. Snapshot age stays within
+     * 60s. Interactive UI and command paths still call [collect] for fresh state.
+     */
+    fun collectCached(context: Context): StarkPhoneState {
+        cachedState?.let { if (System.currentTimeMillis() - cachedAt < CACHED_TTL_MS) return it }
+        return synchronized(cacheLock) {
+            cachedState?.let {
+                if (System.currentTimeMillis() - cachedAt < CACHED_TTL_MS) return@synchronized it
+            }
+            collect(context).also {
+                cachedState = it
+                cachedAt = System.currentTimeMillis()
+            }
+        }
+    }
 
     fun collect(context: Context): StarkPhoneState {
         val appContext = context.applicationContext
@@ -162,8 +187,6 @@ object PhoneStateMonitor {
         )
     }
 
-    fun telemetryJson(context: Context): JSONObject = telemetryJson(collect(context))
-
     fun telemetryJson(state: StarkPhoneState): JSONObject = JSONObject().apply {
         if (state.batteryPercent >= 0) put("battery", state.batteryPercent)
         put("charging", state.charging)
@@ -180,8 +203,6 @@ object PhoneStateMonitor {
         put("deviceModel", state.deviceModel)
         put("androidVersion", state.androidVersion)
     }
-
-    fun capabilitiesJson(context: Context): JSONObject = capabilitiesJson(collect(context))
 
     fun capabilitiesJson(state: StarkPhoneState): JSONObject = JSONObject().apply {
         put("accessibility", state.accessibility)

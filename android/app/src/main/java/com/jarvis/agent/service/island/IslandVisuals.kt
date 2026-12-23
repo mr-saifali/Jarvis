@@ -37,6 +37,9 @@ enum class IslandMood(val primary: Int, val secondary: Int) {
     MUTED(IslandPalette.GREY, IslandPalette.SLATE)
 }
 
+/** Corner radius (dp) shared by the expanded island glass and its aura rim. */
+const val EXPANDED_RADIUS_DP = 32f
+
 object IslandPalette {
     val EMERALD = Color.rgb(3, 236, 93)
     val CYAN = Color.rgb(34, 211, 238)

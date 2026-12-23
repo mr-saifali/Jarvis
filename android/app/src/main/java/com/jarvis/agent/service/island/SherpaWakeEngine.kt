@@ -33,7 +33,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class SherpaWakeEngine(
     private val context: Context,
-    private val onWake: (String) -> Unit
+    private val onWake: (String) -> Unit,
+    private val onFailure: (String) -> Unit = {}
 ) {
     companion object {
         private const val TAG = "SherpaWake"
@@ -46,6 +47,7 @@ class SherpaWakeEngine(
     private val running = AtomicBoolean(false)
     private var worker: Thread? = null
     private var spotter: KeywordSpotter? = null
+    private var record: AudioRecord? = null
     private var lastWakeAt = 0L
 
     /** Cheap asset check so the service can decide who owns the microphone. */
@@ -53,6 +55,9 @@ class SherpaWakeEngine(
         context.assets.list(ASSET_DIR)?.contains("encoder.onnx") == true
     }.getOrDefault(false)
 
+    fun isRunning(): Boolean = running.get()
+
+    /** Opens the microphone up front: failure returns false so cloud wake can take over. */
     fun start(): Boolean {
         if (running.get()) return true
         if (!isAvailable()) {
@@ -62,6 +67,7 @@ class SherpaWakeEngine(
         return runCatching {
             stopInternal()
             val dir = ensureModelDir()
+            val rec = openRecord()
             val config = KeywordSpotterConfig(
                 featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
                 modelConfig = OnlineModelConfig(
@@ -82,9 +88,11 @@ class SherpaWakeEngine(
                 maxActivePaths = 4,
                 numTrailingBlanks = 2
             )
-            spotter = KeywordSpotter(config = config)
+            val local = KeywordSpotter(config = config)
+            spotter = local
+            record = rec
             running.set(true)
-            worker = Thread({ loop(dir) }, "sherpa-wake").apply {
+            worker = Thread({ loop(rec, local) }, "sherpa-wake").apply {
                 isDaemon = true
                 start()
             }
@@ -98,15 +106,21 @@ class SherpaWakeEngine(
     }
 
     fun stop() {
+        val w = worker
         running.set(false)
-        worker?.join(600)
+        w?.join(600)
         worker = null
+        // Release the native spotter and AudioRecord only after the worker exits,
+        // otherwise every wake hit leaks a full ONNX model in native memory.
+        stopInternal()
     }
 
     private fun stopInternal() {
         running.set(false)
         runCatching { spotter?.release() }
         spotter = null
+        runCatching { record?.release() }
+        record = null
     }
 
     /** Copies the kws assets into app storage once per model version. */
@@ -114,7 +128,7 @@ class SherpaWakeEngine(
         val dir = File(context.filesDir, "sherpa-kws")
         val stamp = File(dir, "version.txt")
         val fresh = stamp.exists() && stamp.readText().trim() == MODEL_VERSION &&
-            File(dir, "encoder.onnx").exists()
+            listOf("encoder.onnx", "keywords.txt").all { File(dir, it).exists() }
         if (fresh) return dir
 
         dir.mkdirs()
@@ -127,44 +141,39 @@ class SherpaWakeEngine(
         return dir
     }
 
-    private fun keywordsInline(dir: File): String = runCatching {
-        File(dir, "keywords-inline.txt").readText().trim()
-    }.getOrDefault("")
-
-    private fun loop(dir: File) {
+    private fun openRecord(): AudioRecord {
         val minBuffer = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
-        val record = runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minBuffer * 2, SAMPLE_RATE)
-            )
-        }.getOrNull()
-        if (record == null || record.state != AudioRecord.STATE_INITIALIZED) {
-            Log.w(TAG, "microphone unavailable")
-            runCatching { record?.release() }
-            return
-        }
+        require(minBuffer > 0) { "invalid AudioRecord buffer size $minBuffer" }
+        val rec = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(minBuffer * 2, SAMPLE_RATE)
+        )
+        require(rec.state == AudioRecord.STATE_INITIALIZED) { "microphone unavailable" }
+        return rec
+    }
 
-        val local = spotter
-        if (local == null) {
-            runCatching { record.release() }
-            return
-        }
-
+    private fun loop(rec: AudioRecord, local: KeywordSpotter) {
         val buffer = ShortArray(CHUNK_SAMPLES)
+        var failure: String? = null
         runCatching {
-            record.startRecording()
-            val stream = local.createStream(keywordsInline(dir))
+            rec.startRecording()
+            // keywordsFile in KeywordSpotterConfig already holds our phrases;
+            // passing inline keywords here would decode every phrase twice.
+            val stream = local.createStream()
             while (running.get()) {
-                val read = record.read(buffer, 0, buffer.size)
-                if (read <= 0) continue
+                val read = rec.read(buffer, 0, buffer.size)
+                if (read < 0) {
+                    failure = "AudioRecord read error $read"
+                    break
+                }
+                if (read == 0) continue
                 val samples = FloatArray(read)
                 for (i in 0 until read) samples[i] = buffer[i] / 32768.0f
                 stream.acceptWaveform(samples, SAMPLE_RATE)
@@ -175,10 +184,14 @@ class SherpaWakeEngine(
                     fire(keyword)
                 }
             }
-            stream.release()
-        }.onFailure { Log.w(TAG, "loop stopped: ${it.message}") }
-        runCatching { record.stop() }
-        runCatching { record.release() }
+            runCatching { stream.release() }
+        }.onFailure { failure = it.message ?: it.javaClass.simpleName }
+        runCatching { rec.stop() }
+        // Only report an unexpected death: on normal stop(), running is already false.
+        if (failure != null && running.get()) {
+            running.set(false)
+            Handler(context.mainLooper).post { onFailure(failure.orEmpty()) }
+        }
     }
 
     private fun fire(keyword: String) {
