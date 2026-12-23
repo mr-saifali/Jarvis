@@ -1,0 +1,32 @@
+name: Marcus Sandbox Run
+# Free, internet-enabled sandbox for Marcus: one ephemeral Ubuntu runner per
+# command. Triggered by the Brain with a GITHUB_TOKEN (Actions: write) or by hand
+# from the Actions tab. Nothing is persisted between runs.
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "Command to run (bash)"
+        required: true
+        default: "node -v && npm -v"
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run command
+        env:
+          MARCUS_CMD: ${{ inputs.command }}
+        run: |
+          echo "::group::command"
+          echo "$MARCUS_CMD"
+          echo "::endgroup::"
+          bash -lc "$MARCUS_CMD" 2>&1 | tail -n 200
