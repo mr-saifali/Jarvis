@@ -154,19 +154,6 @@ const TOOLS = [
     sensitive: true
   },
   {
-    name: 'take_photo',
-    category: TOOL_CATEGORIES.PHONE,
-    description: 'Take a photo with the phone camera (front selfie by default, or back camera) and save it to the gallery',
-    parameters: {
-      type: 'object',
-      properties: {
-        camera: { type: 'string', enum: ['front', 'back'], description: 'Which camera to use (default front)' }
-      }
-    },
-    requiresUnlock: true,
-    sensitive: true
-  },
-  {
     name: 'notify',
     category: TOOL_CATEGORIES.PHONE,
     description: 'Show a notification on the phone',

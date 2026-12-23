@@ -88,13 +88,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Marcus ki apni camera photo screen: system Camera app nahi khulta,
-             ek photo le kar gallery me save karke turant band ho jaati hai. -->
-        <activity android:name=".capture.PhotoCaptureActivity"
-            android:exported="false" android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
-            android:theme="@style/Theme.MarcusAgent.Capture" />
-
         <activity android:name=".quick.QuickCommandActivity" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity="${applicationId}.quick"
             android:theme="@style/Theme.MarcusAgent.QuickPanel" />

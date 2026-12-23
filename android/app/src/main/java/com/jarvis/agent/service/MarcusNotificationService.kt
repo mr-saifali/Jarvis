@@ -27,9 +27,6 @@ class MarcusNotificationService : NotificationListenerService() {
         var instance: MarcusNotificationService? = null
             private set
 
-        // Keep in step with NOISE_PACKAGES in brain/src/notification-filter.mjs.
-        private val UNFORWARDED_PACKAGES = setOf("android", "com.android.systemui", "com.spotify.music", "com.spotify.lite")
-
         private val replyActions = ConcurrentHashMap<String, Notification.Action>()
 
         private val replyActionsByKey = ConcurrentHashMap<String, Notification.Action>()
@@ -141,12 +138,11 @@ class MarcusNotificationService : NotificationListenerService() {
             return
         }
 
-        // System and Spotify status noise stays on the phone.
-        if (config.pairingPaused || sbn.packageName in UNFORWARDED_PACKAGES) return
+        if (config.pairingPaused) return
         val client = MarcusApiClient(config)
         scope.launch {
             try {
-                client.postNotification(appLabel, title, text, sbn.packageName)
+                client.postNotification(appLabel, title, text)
                 MarcusLogStore.append("Forwarded notification [$appLabel] $title")
             } catch (_: com.jarvis.agent.data.PairingRequired) {
                 // The shared pairing gate pauses forwarding until explicit re-registration.
@@ -168,7 +164,6 @@ class MarcusNotificationService : NotificationListenerService() {
         pkg.contains("gm", ignoreCase = true) || pkg.contains("mail", ignoreCase = true) -> "Gmail"
         pkg.contains("spotify", ignoreCase = true) -> "Spotify"
         pkg.contains("messaging", ignoreCase = true) || pkg.contains("mms", ignoreCase = true) -> "SMS"
-        // "com.linkedin.android" is LinkedIn, not the "android" system package.
-        else -> pkg.removeSuffix(".android").substringAfterLast('.')
+        else -> pkg.substringAfterLast('.')
     }
 }

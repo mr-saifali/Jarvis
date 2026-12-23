@@ -38,13 +38,9 @@ CREATE TABLE IF NOT EXISTS public.jarvis_commands (
   actions jsonb NOT NULL DEFAULT '[]'::jsonb,
   status text NOT NULL DEFAULT 'queued',
   result_message text,
-  verification jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
-
--- Existing installs: the engine stores its verification receipt here.
-ALTER TABLE public.jarvis_commands ADD COLUMN IF NOT EXISTS verification jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_jarvis_commands_device_status
   ON public.jarvis_commands (device_id, status);

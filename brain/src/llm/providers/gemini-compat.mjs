@@ -2,24 +2,9 @@ import { ModelUnavailable } from "../models.mjs";
 
 const BLOCKED_FINISH_REASONS = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"]);
 const GEMINI3_THINKING_LEVELS = new Set(["low", "medium", "high"]);
-// Flash-Lite also accepts `minimal`, which is its own default. Chat runs on it,
-// so a lower default here is the difference between a fast reply and a slow one.
-const FLASH_LITE_THINKING_LEVELS = new Set(["minimal", "low", "medium", "high"]);
 
 export function isGemini3Model(model) {
   return /^gemini-3(?:[.-])/i.test(String(model || "").trim());
-}
-
-export function isFlashLiteModel(model) {
-  return /flash-lite/i.test(String(model || "").trim());
-}
-
-export function thinkingLevelsFor(model) {
-  return isFlashLiteModel(model) ? FLASH_LITE_THINKING_LEVELS : GEMINI3_THINKING_LEVELS;
-}
-
-export function defaultThinkingLevelFor(model) {
-  return isFlashLiteModel(model) ? "minimal" : "low";
 }
 
 export function toGeminiSchema(value) {
@@ -50,17 +35,15 @@ export function geminiGenerationConfig({
   if (maxTokens !== null && maxTokens !== undefined) config.maxOutputTokens = maxTokens;
 
   if (isGemini3Model(model)) {
-    // Free-tier-friendly default: Flash-Lite thinks minimally (its own default),
-    // other Gemini 3 models stay on `low`. Callers can explicitly choose another
-    // supported level; invalid values still fail before fetch.
-    const levels = thinkingLevelsFor(model);
+    // Free-tier-friendly default for chat, agent and facade calls. Callers can
+    // explicitly choose medium/high; invalid values still fail before fetch.
     const level = thinkingLevel === null || thinkingLevel === undefined || thinkingLevel === ""
-      ? defaultThinkingLevelFor(model)
+      ? "low"
       : String(thinkingLevel).trim().toLowerCase();
-    if (!levels.has(level)) {
+    if (!GEMINI3_THINKING_LEVELS.has(level)) {
       throw compatError(
         "GEMINI_THINKING_LEVEL_INVALID",
-        `${model} thinkingLevel must be one of: ${[...levels].join(", ")}. No request was sent.`
+        "Gemini 3.8 thinkingLevel must be low, medium, or high; minimal is not supported. No request was sent."
       );
     }
     config.thinkingConfig = { thinkingLevel: level };

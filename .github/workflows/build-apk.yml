@@ -38,17 +38,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Fetch offline wake model (Vosk, not committed)
-        run: |
-          set -euo pipefail
-          model_dir="android/app/src/main/assets/vosk-model-small-en-us"
-          if [ -d "$model_dir" ]; then echo "model already present"; exit 0; fi
-          mkdir -p android/app/src/main/assets
-          curl -fsSL -o /tmp/vosk.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
-          unzip -q /tmp/vosk.zip -d /tmp/vosk-model
-          mv /tmp/vosk-model/vosk-model-small-en-us-0.15 "$model_dir"
-          ls "$model_dir" | head
-
       - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -118,17 +107,6 @@ jobs:
           printf '%s' "${KEYSTORE_BASE64:?Missing JARVIS_KEYSTORE_BASE64 in android-release}" | base64 --decode > "$key"
           test -s "$key" || { echo '::error::Decoded release keystore is empty'; exit 1; }
           printf 'JARVIS_KEYSTORE=%s\n' "$key" >> "$GITHUB_ENV"
-
-      - name: Fetch offline wake model (Vosk, not committed)
-        run: |
-          set -euo pipefail
-          model_dir="android/app/src/main/assets/vosk-model-small-en-us"
-          if [ -d "$model_dir" ]; then echo "model already present"; exit 0; fi
-          mkdir -p android/app/src/main/assets
-          curl -fsSL -o /tmp/vosk.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
-          unzip -q /tmp/vosk.zip -d /tmp/vosk-model
-          mv /tmp/vosk-model/vosk-model-small-en-us-0.15 "$model_dir"
-          ls "$model_dir" | head
 
       - name: Build signed APK
         working-directory: android

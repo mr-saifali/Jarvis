@@ -78,15 +78,7 @@ function boundedNumber(value, absolute, key, { integer = false } = {}) {
 
 /** Read policy on every call so an operator can stop new work without a restart. */
 export function spendingPolicy(env = process.env) {
-  // Free tiers are limited by the provider, so the owner can switch the local
-  // day/month ceilings off and let the provider's own quota be the only limit.
-  // Per-request ceilings stay on: they protect a single runaway request.
-  const hardCaps = String(env.JARVIS_REMOTE_HARD_CAPS ?? "true").trim().toLowerCase() !== "false";
-  const windowCap = (absolute, key) => (hardCaps
-    ? boundedNumber(numberValue(env, key, 0, { integer: true }), absolute, key, { integer: true })
-    : Infinity);
   const policy = {
-    capsEnabled: hardCaps,
     remoteEnabled: booleanValue(env.JARVIS_REMOTE_LLM_ENABLED, false),
     emergencyStop: booleanValue(env.JARVIS_SPENDING_EMERGENCY_STOP, false),
     visionEnabled: booleanValue(env.JARVIS_REMOTE_VISION_ENABLED, false),
@@ -103,29 +95,45 @@ export function spendingPolicy(env = process.env) {
       "JARVIS_REMOTE_MAX_OUTPUT_TOKENS",
       { integer: true }
     ),
-    requestsPerDay: windowCap(SPENDING_ABSOLUTE_LIMITS.requestsPerDay, "JARVIS_REMOTE_REQUEST_LIMIT_DAY"),
-    requestsPerMonth: windowCap(SPENDING_ABSOLUTE_LIMITS.requestsPerMonth, "JARVIS_REMOTE_REQUEST_LIMIT_MONTH"),
-    tokensPerDay: windowCap(SPENDING_ABSOLUTE_LIMITS.tokensPerDay, "JARVIS_REMOTE_TOKEN_LIMIT_DAY"),
-    tokensPerMonth: windowCap(SPENDING_ABSOLUTE_LIMITS.tokensPerMonth, "JARVIS_REMOTE_TOKEN_LIMIT_MONTH"),
+    requestsPerDay: boundedNumber(
+      numberValue(env, "JARVIS_REMOTE_REQUEST_LIMIT_DAY", 0, { integer: true }),
+      SPENDING_ABSOLUTE_LIMITS.requestsPerDay,
+      "JARVIS_REMOTE_REQUEST_LIMIT_DAY",
+      { integer: true }
+    ),
+    requestsPerMonth: boundedNumber(
+      numberValue(env, "JARVIS_REMOTE_REQUEST_LIMIT_MONTH", 0, { integer: true }),
+      SPENDING_ABSOLUTE_LIMITS.requestsPerMonth,
+      "JARVIS_REMOTE_REQUEST_LIMIT_MONTH",
+      { integer: true }
+    ),
+    tokensPerDay: boundedNumber(
+      numberValue(env, "JARVIS_REMOTE_TOKEN_LIMIT_DAY", 0, { integer: true }),
+      SPENDING_ABSOLUTE_LIMITS.tokensPerDay,
+      "JARVIS_REMOTE_TOKEN_LIMIT_DAY",
+      { integer: true }
+    ),
+    tokensPerMonth: boundedNumber(
+      numberValue(env, "JARVIS_REMOTE_TOKEN_LIMIT_MONTH", 0, { integer: true }),
+      SPENDING_ABSOLUTE_LIMITS.tokensPerMonth,
+      "JARVIS_REMOTE_TOKEN_LIMIT_MONTH",
+      { integer: true }
+    ),
     usdPerRequest: boundedNumber(
       numberValue(env, "JARVIS_REMOTE_USD_LIMIT_REQUEST", 0),
       SPENDING_ABSOLUTE_LIMITS.usdPerRequest,
       "JARVIS_REMOTE_USD_LIMIT_REQUEST"
     ),
-    usdPerDay: hardCaps
-      ? boundedNumber(
-        numberValue(env, "JARVIS_REMOTE_USD_LIMIT_DAY", 0),
-        SPENDING_ABSOLUTE_LIMITS.usdPerDay,
-        "JARVIS_REMOTE_USD_LIMIT_DAY"
-      )
-      : Infinity,
-    usdPerMonth: hardCaps
-      ? boundedNumber(
-        numberValue(env, "JARVIS_REMOTE_USD_LIMIT_MONTH", 0),
-        SPENDING_ABSOLUTE_LIMITS.usdPerMonth,
-        "JARVIS_REMOTE_USD_LIMIT_MONTH"
-      )
-      : Infinity
+    usdPerDay: boundedNumber(
+      numberValue(env, "JARVIS_REMOTE_USD_LIMIT_DAY", 0),
+      SPENDING_ABSOLUTE_LIMITS.usdPerDay,
+      "JARVIS_REMOTE_USD_LIMIT_DAY"
+    ),
+    usdPerMonth: boundedNumber(
+      numberValue(env, "JARVIS_REMOTE_USD_LIMIT_MONTH", 0),
+      SPENDING_ABSOLUTE_LIMITS.usdPerMonth,
+      "JARVIS_REMOTE_USD_LIMIT_MONTH"
+    )
   };
   return policy;
 }
@@ -713,27 +721,26 @@ export class SpendingGuard {
       tokensMonthly,
       spentDaily: Number(spentDaily.toFixed(6)),
       spentMonthly: Number(spentMonthly.toFixed(6)),
-      capsEnabled: policy.capsEnabled !== false,
       limits: {
-        requestsPerDay: policy.requestsPerDay === Infinity ? null : policy.requestsPerDay,
-        requestsPerMonth: policy.requestsPerMonth === Infinity ? null : policy.requestsPerMonth,
-        tokensPerDay: policy.tokensPerDay === Infinity ? null : policy.tokensPerDay,
-        tokensPerMonth: policy.tokensPerMonth === Infinity ? null : policy.tokensPerMonth,
+        requestsPerDay: policy.requestsPerDay,
+        requestsPerMonth: policy.requestsPerMonth,
+        tokensPerDay: policy.tokensPerDay,
+        tokensPerMonth: policy.tokensPerMonth,
         usdPerRequest: policy.usdPerRequest,
-        usdPerDay: policy.usdPerDay === Infinity ? null : policy.usdPerDay,
-        usdPerMonth: policy.usdPerMonth === Infinity ? null : policy.usdPerMonth,
+        usdPerDay: policy.usdPerDay,
+        usdPerMonth: policy.usdPerMonth,
         maxInputTokens: policy.maxInputTokens,
         maxOutputTokens: policy.maxOutputTokens,
         visionEnabled: policy.visionEnabled,
         frontierEnabled: policy.frontierEnabled
       },
       remaining: {
-        requestsDaily: policy.requestsPerDay === Infinity ? null : Math.max(0, policy.requestsPerDay - day.length),
-        requestsMonthly: policy.requestsPerMonth === Infinity ? null : Math.max(0, policy.requestsPerMonth - month.length),
-        tokensDaily: policy.tokensPerDay === Infinity ? null : Math.max(0, policy.tokensPerDay - tokensDaily),
-        tokensMonthly: policy.tokensPerMonth === Infinity ? null : Math.max(0, policy.tokensPerMonth - tokensMonthly),
-        usdDaily: policy.usdPerDay === Infinity ? null : Number(Math.max(0, policy.usdPerDay - spentDaily).toFixed(6)),
-        usdMonthly: policy.usdPerMonth === Infinity ? null : Number(Math.max(0, policy.usdPerMonth - spentMonthly).toFixed(6))
+        requestsDaily: Math.max(0, policy.requestsPerDay - day.length),
+        requestsMonthly: Math.max(0, policy.requestsPerMonth - month.length),
+        tokensDaily: Math.max(0, policy.tokensPerDay - tokensDaily),
+        tokensMonthly: Math.max(0, policy.tokensPerMonth - tokensMonthly),
+        usdDaily: Number(Math.max(0, policy.usdPerDay - spentDaily).toFixed(6)),
+        usdMonthly: Number(Math.max(0, policy.usdPerMonth - spentMonthly).toFixed(6))
       },
       note: "Local accounting only; not an Arena/provider balance or invoice. Multiple isolated serverless filesystems are not a global cap."
     };

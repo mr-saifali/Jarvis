@@ -16,27 +16,7 @@ import com.jarvis.agent.service.MarcusVoiceEngine
 import com.jarvis.agent.worker.MarcusHeartbeatWorker
 
 class MainActivity : ComponentActivity() {
-    companion object {
-        const val OPEN_CONSOLE = "com.jarvis.agent.OPEN_CONSOLE"
-
-        /**
-         * Sirf tab true jab Marcus ka UI visible ho. Photo capture background se
-         * tabhi start ho sakta hai jab "Display over other apps" granted ho ya
-         * yeh flag true ho (Android while-in-use camera rules).
-         */
-        @Volatile
-        var isUiVisible: Boolean = false
-    }
-
-    override fun onResume() {
-        super.onResume()
-        isUiVisible = true
-    }
-
-    override fun onPause() {
-        isUiVisible = false
-        super.onPause()
-    }
+    companion object { const val OPEN_CONSOLE = "com.jarvis.agent.OPEN_CONSOLE" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

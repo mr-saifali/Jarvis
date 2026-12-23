@@ -28,7 +28,6 @@ import { resolveUrl, openInBrowser, searchAndOpen, findOnPage, scrollPage, brows
 import { remember, forget, memorySummary } from "../src/memory/index.mjs";
 import { chat } from "../src/chat/index.mjs";
 import { routeAndExecute, detectIntent } from "../src/chat/action-router.mjs";
-import { DUPLICATE_WINDOW_MS, isNoiseNotification, purgeExpiredNotifications } from "../src/notification-filter.mjs";
 import { createGoal, tickProactive, dailyBriefing2 } from "../src/proactive/index.mjs";
 import { describeScreen, summarizeScreen } from "../src/perception/index.mjs";
 import { listSkillManifests, registerSkill, executeSkill } from "../src/skills/registry.mjs";
@@ -718,7 +717,6 @@ export function createApiHandler(
       // Manual/Cron scheduler tick
       if ((method === "GET" || method === "POST") && pathname === "/api/cron/tick") {
         const fired = await tickScheduler(store);
-        await purgeExpiredNotifications(store);
         return sendJson(res, 200, { ok: true, fired });
       }
 
@@ -968,22 +966,19 @@ export function createApiHandler(
         const body = await readBody(req);
         const deviceId = String(body.deviceId || "sim-pixel-9");
         if (identity ? deviceId !== identity : deviceId !== "sim-pixel-9") return denied();
-        const incoming = {
+        const notif = await store.createNotification({
+          id: makeId("notif"),
           device_id: deviceId,
           app: String(body.app || "System"),
           sender: String(body.sender || "Notification"),
-          text: String(body.text || "")
-        };
-        await purgeExpiredNotifications(store);
-        const skipped = isNoiseNotification({ ...incoming, packageName: body.packageName })
-          ? "noise"
-          : (await store.hasRecentNotification(incoming, new Date(Date.now() - DUPLICATE_WINDOW_MS).toISOString()))
-            ? "duplicate"
-            : null;
-        if (skipped) return sendJson(res, 200, { ok: true, skipped, triggered: [] });
-        // The message text lives only in the notifications table, so the
-        // retention window covers every copy.
-        const notif = await store.createNotification({ id: makeId("notif"), ...incoming, read: false });
+          text: String(body.text || ""),
+          read: false
+        });
+        await store.addLog(
+          "info",
+          "notification",
+          `[${notif.app}] ${notif.sender}: ${notif.text}`
+        );
         const triggered = await evaluateRules(store, "notification", notif, deviceId);
         return sendJson(res, 200, { ok: true, notification: notif, triggered });
       }
@@ -1022,52 +1017,21 @@ export function createApiHandler(
       if (method === "POST" && pathname === "/api/chat/session") {
         const body = await readBody(req, 100_000);
         if (identity && body.deviceId && body.deviceId !== identity) return denied();
-        // Timing breadcrumbs: a message that never shows up here never reached
-        // the Brain, which is the difference between a phone-side timeout and a
-        // slow model. Message text itself is never logged.
-        const chatStartedAt = Date.now();
-        const chatMeta = { device: identity || body.deviceId || "auto", chars: String(body.message || "").length };
-        const traceChat = (level, message, meta) =>
-          store.addLog(level, "chat", message, meta).catch(() => null);
-        await traceChat("info", "chat:start", chatMeta);
         if (identity && body.sessionId) {
           const ownedSession = await store.getSession(String(body.sessionId));
           if (!ownedSession || ownedSession.device_id !== identity) {
             return sendJson(res, 403, { ok: false, error: "This chat session does not belong to this phone" });
           }
         }
-        try {
-          const result = await routeAndExecute(store, {
-            sessionId: body.sessionId || null,
-            message: body.message,
-            deviceId: identity || body.deviceId || "auto",
-            device: identity ? { id: identity } : null,
-            operator: body.operator || null,
-            source: identity ? "device" : "user"
-          });
-          const ms = Date.now() - chatStartedAt;
-          await traceChat(ms > 10_000 ? "warn" : "info", "chat:done", {
-            ...chatMeta,
-            ms,
-            modelUsed: result.modelUsed === true,
-            ...(result.modelErrorCode ? { code: result.modelErrorCode } : {})
-          });
-          return sendJson(res, 200, { ok: true, ...result });
-        } catch (error) {
-          const ms = Date.now() - chatStartedAt;
-          await traceChat("error", "chat:failed", {
-            ...chatMeta,
-            ms,
-            code: error?.code || null,
-            error: String(error?.message || error).slice(0, 200)
-          });
-          return sendJson(res, 503, {
-            ok: false,
-            code: error?.code || "CHAT_FAILED",
-            error: "Brain could not finish this message. Nothing is assumed to have run.",
-            ms
-          });
-        }
+        const result = await routeAndExecute(store, {
+          sessionId: body.sessionId || null,
+          message: body.message,
+          deviceId: identity || body.deviceId || "auto",
+          device: identity ? { id: identity } : null,
+          operator: body.operator || null,
+          source: identity ? "device" : "user"
+        });
+        return sendJson(res, 200, { ok: true, ...result });
       }
 
       // ---------------- Marcus X: memory ----------------

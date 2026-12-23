@@ -22,8 +22,6 @@ import android.telephony.SmsManager
 import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.jarvis.agent.MainActivity
-import com.jarvis.agent.capture.PhotoCapture
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
@@ -31,7 +29,6 @@ import com.jarvis.agent.data.OperatorProfileStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -41,7 +38,7 @@ class DeviceActionExecutor(private val context: Context) {
         private const val ALERT_CHANNEL = "jarvis_alerts"
         private val APPROVAL_REQUIRED_TYPES = setOf(
             "send_message", "send_sms", "make_call", "reply_notification",
-            "take_screenshot", "take_photo", "ui_tap", "ui_scroll", "lock_screen",
+            "take_screenshot", "ui_tap", "ui_scroll", "lock_screen",
             "summarize_notifications", "save_to_vault", "delete_memory",
             "delete_file", "delete_vault_entry", "run_sandbox_command"
         )
@@ -198,7 +195,6 @@ class DeviceActionExecutor(private val context: Context) {
                 }
                 "ring_phone" -> ringPhone(action.optString("message", "Marcus is locating your phone"))
                 "take_screenshot" -> MarcusAccessibilityService.instance?.takeScreenshotAction() ?: false
-                "take_photo" -> takePhoto(action)
                 "set_alarm" -> setAlarm(
                     action.optString("time", "06:30"),
                     action.optString("alarmLabel", "Marcus Alarm")
@@ -302,49 +298,6 @@ class DeviceActionExecutor(private val context: Context) {
         }
         action.put("detail", detail)
         return ok
-    }
-
-    /**
-     * Camera photo: ek time par sirf ek capture, aur executor PhotoCaptureActivity
-     * ke final result ka wait karta hai — receipt tabhi "done" hoti hai jab file
-     * save ho chuki ho. Background se sirf tab chalta hai jab "Display over other
-     apps" granted ho; warna seedha honest failure.
-     */
-    private suspend fun takePhoto(action: JSONObject): Boolean {
-        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            action.put(
-                "detail",
-                "Camera permission is not granted. Open Marcus Settings → Device access → Camera, allow it, then ask again. No photo was taken."
-            )
-            MarcusLogStore.append("take_photo blocked: camera permission missing")
-            return false
-        }
-        if (!Settings.canDrawOverlays(context) && !MainActivity.isUiVisible) {
-            action.put(
-                "detail",
-                "Marcus is in the background and \"Display over other apps\" is off, so Android would block its camera screen. No photo was taken. Grant overlay access in Settings → Device access, or open Marcus first."
-            )
-            MarcusLogStore.append("take_photo blocked: background capture without overlay access")
-            return false
-        }
-        val camera = if (action.optString("camera", "front") == "back") "back" else "front"
-        val capture = PhotoCapture.start(context, camera)
-        if (capture == null) {
-            action.put("detail", "Another photo capture is already running; this request was not started.")
-            return false
-        }
-        val result = withTimeoutOrNull(15_000L) { capture.await() }
-        if (result == null) {
-            PhotoCapture.abandon(capture)
-            action.put("detail", "The camera screen did not open within 15 seconds. No photo is confirmed.")
-            MarcusLogStore.append("take_photo not confirmed: capture screen did not respond")
-            return false
-        }
-        action.put("detail", result.detail)
-        if (!result.ok) MarcusLogStore.append("take_photo failed: ${result.detail}")
-        return result.ok
     }
 
     private fun openApp(appName: String): Boolean {

@@ -1,7 +1,5 @@
 package com.jarvis.agent.persona
 
-import com.jarvis.agent.service.island.WakePhrase
-
 /** Pure persona context; values come from PhoneStateMonitor, never from decorative status assumptions. */
 data class PersonaContext(
     val operatorName: String = "Operator",
@@ -81,34 +79,25 @@ object MarcusPersonaEngine {
 
     fun stillHereLine(): String = "I am still here, my lord. Shall I proceed?"
 
+    private val wakeWord = Regex(
+        "^(?:(?:hey|hi|hello|ok|okay|aey)\\s+)?marcus\\b(?:\\s+suno)?\\s*[,;:—-]?\\s*",
+        RegexOption.IGNORE_CASE
+    )
     private val retiredWakeWord = Regex(
         "^(?:(?:hey|hi|hello|ok|okay|aey)\\s+)?(?:jarvis\\b|j\\.a\\.r\\.v\\.i\\.s\\b\\.?)(?:\\s+suno)?\\s*[,;:—-]?\\s*",
         RegexOption.IGNORE_CASE
     )
 
-    /**
-     * Said when the wake word opened the nudge and nothing followed. Short,
-     * because it is spoken into a quiet room and long lines feel like scolding.
-     */
-    fun wakeGreeting(hour: Int): String = when (hour) {
-        in 5..11 -> "Good morning, my lord. Boliye."
-        in 17..21 -> "Good evening, my lord. Boliye."
-        in 22..23, in 0..4 -> "Haan my lord, sun raha hoon."
-        else -> "Haan my lord, boliye."
-    }
-
     fun stripWakeWord(input: String): String {
         val raw = input.trim()
         if (retiredWakeWord.containsMatchIn(raw)) return ""
-        // Hindi recognition returns the name in Devanagari ("हे मार्कस"), so the
-        // shared WakePhrase matcher owns every spelling instead of this regex.
-        return WakePhrase.stripLeading(raw).trim()
+        return raw.replace(wakeWord, "").trim()
     }
 
     private fun normalized(input: String): String {
         val raw = input.trim()
         val stripped = stripWakeWord(raw)
-        if (stripped.isEmpty() && WakePhrase.contains(raw)) return "hello"
+        if (stripped.isEmpty() && raw.contains("marcus", ignoreCase = true)) return "hello"
         return stripped.lowercase().replace(Regex("[?!.,]+"), "").replace(Regex("\\s+"), " ").trim()
     }
 

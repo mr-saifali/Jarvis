@@ -24,7 +24,6 @@ import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
-import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -72,7 +71,6 @@ import com.jarvis.agent.service.island.IslandWaveView
 import com.jarvis.agent.service.island.LogoIntroView
 import com.jarvis.agent.service.island.CompanionVideoView
 import com.jarvis.agent.service.island.IntentRouter
-import com.jarvis.agent.service.island.VoskWakeEngine
 import com.jarvis.agent.service.island.JarvisOrchestrator
 import com.jarvis.agent.service.island.ProactiveVoicePolicy
 import kotlinx.coroutines.CancellationException
@@ -202,25 +200,6 @@ class FloatingChatHeadService : Service() {
     private var gestureConsumed = false
     private var lastWakeHandledMs = 0L
 
-    /**
-     * A wake word opened this turn and nothing has been said yet. Used to greet
-     * the user instead of folding silently when no command follows.
-     */
-    private var wakeTurnOpen = false
-
-    /** Last moment the microphone actually carried something (speech or noise). */
-    private var lastVoiceActivityMs = 0L
-
-    /** Offline wake engine: no recognizer session, so no system beep. */
-    private var vosk: VoskWakeEngine? = null
-
-    /**
-     * Bumped for every recogniser we create. Callbacks from an older (already
-     * destroyed) recogniser are ignored, so a wake hit that switches to a
-     * one-shot session can never submit the same words twice.
-     */
-    private var recognizerGeneration = 0
-
     /** While speaking the panel never folds; this re-checks in case TTS callbacks fail. */
     private val speakingFallbackRunnable = Runnable {
         if (uiState == DynamicIslandState.SPEAKING && !MarcusVoiceEngine.isSpeaking()) {
@@ -250,20 +229,12 @@ class FloatingChatHeadService : Service() {
         }
     }
 
-    /** 10s of one-shot listening with nothing said → back to the resting dot. */
-    private val silenceDotRunnable: Runnable = object : Runnable {
-        override fun run() {
-            if (islandMode == IslandMode.DOT) return
-            if (listenMode != ListenMode.ONE_SHOT || uiState != DynamicIslandState.LISTENING) return
-            // Never cut a sentence in half: anything the mic picked up (speech or
-            // noise) pushes the window out again, even if a callback was missed.
-            val quietFor = SystemClock.uptimeMillis() - lastVoiceActivityMs
-            if (quietFor < SILENCE_TO_DOT_MS) {
-                handler.postDelayed(this, SILENCE_TO_DOT_MS - quietFor)
-                return
-            }
+    /** 5s of one-shot listening with nothing said → back to the resting dot. */
+    private val silenceDotRunnable = Runnable {
+        if (islandMode == IslandMode.DOT) return@Runnable
+        if (listenMode == ListenMode.ONE_SHOT && uiState == DynamicIslandState.LISTENING) {
             stopListeningInternal()
-            MarcusLogStore.append("Island: ${SILENCE_TO_DOT_MS / 1000}s silence → back to dot")
+            MarcusLogStore.append("Island: 5s silence → back to dot")
             goDot()
         }
     }
@@ -315,27 +286,12 @@ class FloatingChatHeadService : Service() {
         const val ACTION_SHOW_MUTED = "com.jarvis.agent.DYNAMIC_ISLAND_SHOW_MUTED"
         const val EXTRA_WAKE_ENABLED = "wake_enabled"
 
-        /** "10 second kuch nhi bolne pr wapas point ban jayega." */
-        const val SILENCE_TO_DOT_MS = 10_000L
-
-        /**
-         * Gap between wake-listening sessions. The platform recogniser beeps
-         * every time a session opens, so restarting after 250ms made the phone
-         * beep non-stop. Every wake restart now waits this long.
-         */
-        private const val WAKE_RESTART_MS = 900L
-
-        /**
-         * Length of one wake session before the service finalises it. One
-         * session = one beep, so keeping it open means a quiet phone.
-         */
-        private const val WAKE_INPUT_SILENCE_MS = 12_000L
+        /** "5 second kuch nhi bolne pr wapas point ban jayega." */
+        const val SILENCE_TO_DOT_MS = 5_000L
 
         private val IVORY = IslandPalette.IVORY
         private const val COMPACT_RADIUS_DP = 19f
         private const val EXPANDED_RADIUS_DP = 32f
-        /** Keeps written text clear of the front camera at the top of the panel. */
-        private const val EXPANDED_TOP_PAD_DP = 34
         private const val CONTROL_ICON_DP = 32
         private const val MUTED_HOLD_MS = 6_000L
         private const val WAKE_DEBOUNCE_MS = 1_500L
@@ -506,7 +462,6 @@ class FloatingChatHeadService : Service() {
                     startWakeRecognizer()
                 } else {
                     wakeSessionActive = false
-                    stopVoskWake()
                     if (listenMode == ListenMode.WAKE) stopListeningInternal()
                     updateCapsuleChrome()
                 }
@@ -548,7 +503,7 @@ class FloatingChatHeadService : Service() {
         rootView = FrameLayout(this).apply {
             setPadding(0, 0, 0, 0)
             clipChildren = true
-            contentDescription = "Marcus Dynamic Island. Tap to talk. Tap the island to expand; swipe the panel up to close."
+            contentDescription = "Marcus Dynamic Island. Tap to talk. On the island, swipe down to expand and swipe up to close."
             setOnTouchListener(::handleIslandTouch)
         }
 
@@ -653,14 +608,14 @@ class FloatingChatHeadService : Service() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         // Simple expanded look: calm anime companion instead of the big orb.
-        // Expanded = text-free: the companion video fills the whole panel as its
-        // background (added to rootView behind the glass), only what you say and
-        // Marcus's answers are written on top.
-        companion = CompanionVideoView(this).apply {
-            keepAspect = false
-            cornerPx = dp(EXPANDED_RADIUS_DP.toInt()).toFloat()
-            visibility = View.GONE
-        }
+        companion = CompanionVideoView(this)
+        expandedHeader.addView(companion, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        expandedHeader.addView(heroTitle, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
+        expandedHeader.addView(heroState, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
         // Live listening diagnostics: mic permission · foreground service · wake listener.
         diagRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -674,6 +629,12 @@ class FloatingChatHeadService : Service() {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { if (i > 0) leftMargin = dp(5) })
         }
+        expandedHeader.addView(diagRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(10)
+            bottomMargin = dp(6)
+        })
         capsule.addView(expandedHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // Expanded agent content: live transcript / answer / receipts (scrollable).
@@ -684,13 +645,12 @@ class FloatingChatHeadService : Service() {
             visibility = View.GONE
         }
         detailText = TextView(this).apply {
-            textSize = 15f
+            textSize = 14f
             typeface = font(R.font.geist)
-            setTextColor(Color.rgb(244, 244, 248))
-            setLineSpacing(0f, 1.28f)
+            setTextColor(Color.rgb(230, 230, 236))
+            setLineSpacing(0f, 1.32f)
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(6), dp(4), dp(6), dp(2))
-            setShadowLayer(dp(6).toFloat(), 0f, dp(1).toFloat(), Color.argb(200, 0, 0, 0))
+            setPadding(dp(4), dp(12), dp(4), dp(4))
         }
         detailText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -720,10 +680,6 @@ class FloatingChatHeadService : Service() {
         addRowButtons(approvalRow, listOf(approveButton, cancelButton))
         capsule.addView(approvalRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        rootView.addView(
-            companion,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
         rootView.addView(
             capsule,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
@@ -786,9 +742,9 @@ class FloatingChatHeadService : Service() {
         val body = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             if (expandedLook) {
-                intArrayOf(Color.argb(20, 10, 6, 22), Color.argb(120, 8, 5, 18), Color.argb(225, 4, 3, 10))
+                intArrayOf(Color.argb(246, 24, 12, 46), Color.argb(250, 11, 6, 26), Color.argb(255, 4, 3, 10))
             } else {
-                intArrayOf(Color.argb(255, 14, 14, 17), Color.argb(255, 3, 3, 4), Color.argb(255, 0, 0, 0))
+                intArrayOf(Color.argb(255, 26, 26, 32), Color.argb(255, 10, 10, 13), Color.argb(255, 3, 3, 5))
             }
         ).apply {
             shape = GradientDrawable.RECTANGLE
@@ -797,7 +753,7 @@ class FloatingChatHeadService : Service() {
         val bevel = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(
-                Color.argb(if (expandedLook) 26 else 22, 255, 255, 255),
+                Color.argb(if (expandedLook) 26 else 40, 255, 255, 255),
                 Color.argb(0, 255, 255, 255),
                 Color.argb(0, 255, 255, 255)
             )
@@ -820,7 +776,7 @@ class FloatingChatHeadService : Service() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx
             setColor(Color.TRANSPARENT)
-            setStroke(dp(1), if (expandedLook) Color.argb(70, 168, 120, 255) else Color.argb(20, 255, 255, 255))
+            setStroke(dp(1), if (expandedLook) Color.argb(70, 168, 120, 255) else Color.argb(30, 255, 255, 255))
         }
         return LayerDrawable(arrayOf(body, bevel, shade, hairline))
     }
@@ -910,12 +866,15 @@ class FloatingChatHeadService : Service() {
                     when (islandMode) {
                         // Resting dot: no swipe — only a tap or the wake word opens it.
                         IslandMode.DOT -> Unit
-                        // Nudge: opens only on a tap (no swipe).
-                        IslandMode.CAPSULE -> Unit
-                        // Expanded: a swipe up folds it back into the Dynamic Island.
+                        // Nudge: even a light swipe down expands it.
+                        IslandMode.CAPSULE -> if (dy > dp(10)) {
+                            gestureConsumed = true
+                            handler.post { expandIsland() }
+                        }
+                        // Expanded: only a swipe up folds it back to the dot.
                         IslandMode.EXPANDED -> if (dy < -dp(22)) {
                             gestureConsumed = true
-                            handler.post { setCapsule(fromUserSwipe = true) }
+                            handler.post { goDot(userInitiated = true) }
                         }
                     }
                 }
@@ -962,11 +921,11 @@ class FloatingChatHeadService : Service() {
     private fun onIslandTapped() {
         lastIslandActivityMs = SystemClock.uptimeMillis()
         when (islandMode) {
-            // Resting point: a tap (like the wake word) turns it into the
-            // Dynamic Island nudge and starts listening. It never expands directly.
-            IslandMode.DOT -> beginVoiceSession()
-            // Only a tap on the Dynamic Island opens the panel; the mic/stop
-            // control keeps its own tap target for mute / silence.
+            // Touching the resting point opens the full agent panel right away
+            // (one tap, no swipe), and is the only thing that opens it.
+            IslandMode.DOT -> expandIsland()
+            // Touching the capsule opens the panel too; the mic/stop control
+            // keeps its own tap target for mute / silence.
             IslandMode.CAPSULE -> expandIsland()
             // Already open: the panel never folds by itself; a tap only starts
             // a turn when nothing is pending, speaking or already listening.
@@ -1027,9 +986,7 @@ class FloatingChatHeadService : Service() {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         val contentPx = detailText.measuredHeight + detailText.paddingTop + detailText.paddingBottom
-        val approvalPx = if (::approvalRow.isInitialized && approvalRow.visibility == View.VISIBLE) dp(72) else 0
-        val maxPx = if (approvalPx > 0) dp(200)
-            else (expandedFifthPx() - dp(EXPANDED_TOP_PAD_DP) - dp(14)).coerceAtLeast(dp(60))
+        val maxPx = dp(200)
         val capped = contentPx.coerceIn(dp(1), maxPx)
         val lp = detailScroll.layoutParams
         val changed = lp.height != capped
@@ -1242,22 +1199,13 @@ class FloatingChatHeadService : Service() {
         return rootView.measuredHeight.coerceAtLeast(minHeight)
     }
 
-    /** Expanded panel = one fifth of the screen (taller only while approval buttons show). */
-    private fun expandedFifthPx(): Int {
-        val screenH = geometry?.displayHeightPx ?: resources.displayMetrics.heightPixels
-        return (screenH / 5).coerceAtLeast(dp(140))
-    }
-
     private fun measureExpandedHeight(): Int {
-        val fifth = expandedFifthPx()
-        if (::capsule.isInitialized) capsule.minimumHeight = fifth
         val widthPx = geometry?.geometry?.expandedWidthPx ?: windowParams.width
         rootView.measure(
             View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
-        val approvalShown = ::approvalRow.isInitialized && approvalRow.visibility == View.VISIBLE
-        return if (approvalShown) rootView.measuredHeight.coerceAtLeast(fifth) else fifth
+        return rootView.measuredHeight.coerceAtLeast(dp(56))
     }
 
     // ------------------------------------------------------------------- modes
@@ -1282,7 +1230,6 @@ class FloatingChatHeadService : Service() {
                 auraRim.visibility = View.GONE
                 auraRim.stopAura()
                 expandedHeader.visibility = View.GONE
-                companion.visibility = View.GONE
                 detailScroll.visibility = View.GONE
                 approvalRow.visibility = View.GONE
                 if (animated) reveal(dotView, 120, fromScale = 0.2f, durationMs = 520) else settle(dotView)
@@ -1291,14 +1238,9 @@ class FloatingChatHeadService : Service() {
                 dotView.visibility = View.GONE
                 capsule.visibility = View.VISIBLE
                 capsule.setPadding(dp(7), dp(3), dp(4), dp(3))
-                capsule.gravity = Gravity.NO_GRAVITY
-                capsule.minimumHeight = 0
                 capsule.background = capsuleBackground(if (animated) liveRadiusDp else COMPACT_RADIUS_DP)
                 compactRow.visibility = View.VISIBLE
                 expandedHeader.visibility = View.GONE
-                if (companion.visibility == View.VISIBLE) {
-                    companion.animate().alpha(0f).setDuration(160).withEndAction { companion.visibility = View.GONE }.start()
-                }
                 detailScroll.visibility = View.GONE
                 approvalRow.visibility = View.GONE
                 auraOrb.visibility = View.GONE
@@ -1337,14 +1279,10 @@ class FloatingChatHeadService : Service() {
                 handler.post(diagTicker)
                 dotView.visibility = View.GONE
                 capsule.visibility = View.VISIBLE
-                capsule.setPadding(dp(16), dp(EXPANDED_TOP_PAD_DP), dp(16), dp(12))
-                capsule.gravity = Gravity.BOTTOM
+                capsule.setPadding(dp(16), dp(10), dp(16), dp(16))
                 capsule.background = capsuleBackground(if (animated) liveRadiusDp else EXPANDED_RADIUS_DP)
                 compactRow.visibility = View.GONE
-                expandedHeader.visibility = View.GONE
-                companion.animate().cancel()
-                companion.alpha = 1f
-                companion.visibility = View.VISIBLE
+                expandedHeader.visibility = View.VISIBLE
                 detailScroll.visibility = if (detailText.text.isNotBlank()) View.VISIBLE else View.GONE
                 auraOrb.compact = false
                 auraRim.compact = false
@@ -1361,11 +1299,14 @@ class FloatingChatHeadService : Service() {
                 if (animated) {
                     // Cinematic entrance: the core blooms in, then title, state, wave and text cascade.
                     companion.playEntrance()
-                    reveal(companion, 0, durationMs = 360)
-                    reveal(detailScroll, 260, fromTranslateY = dp(8).toFloat())
+                    reveal(companion, 0, durationMs = 260)
+                    reveal(heroTitle, 150, fromTranslateY = -dp(8).toFloat())
+                    reveal(heroState, 200, fromTranslateY = -dp(6).toFloat())
+                    reveal(diagRow, 250, fromTranslateY = dp(6).toFloat())
+                    reveal(detailScroll, 290, fromTranslateY = dp(8).toFloat())
                     reveal(approvalRow, 330, fromTranslateY = dp(10).toFloat())
                 } else {
-                    listOf(companion, detailScroll, approvalRow).forEach(::settle)
+                    listOf(companion, heroTitle, heroState, diagRow, detailScroll, approvalRow).forEach(::settle)
                 }
             }
         }
@@ -1386,8 +1327,7 @@ class FloatingChatHeadService : Service() {
             } else if (islandMode == IslandMode.DOT) {
                 morphTo(targetWidth, targetHeight, targetY, DecelerateInterpolator(2f), 300)
             } else {
-                // Emerges out of the front camera: a springy stretch from the lens.
-                morphTo(targetWidth, targetHeight, targetY, OvershootInterpolator(1.35f), 560)
+                morphTo(targetWidth, targetHeight, targetY, OvershootInterpolator(1.1f), 380)
             }
         } else {
             windowParams.width = targetWidth
@@ -1399,7 +1339,7 @@ class FloatingChatHeadService : Service() {
             auraRim.cornerDp = liveRadiusDp
             runCatching { windowManager.updateViewLayout(rootView, windowParams) }
         }
-        if (islandMode == IslandMode.CAPSULE) scheduleIdleCheck() else cancelIdleCheck()
+        if (expandedLook) scheduleIdleCheck() else cancelIdleCheck()
     }
 
     private fun diagChip(): TextView = TextView(this).apply {
@@ -1573,14 +1513,10 @@ class FloatingChatHeadService : Service() {
     }
 
     /** DOT → CAPSULE, without starting listening (callers decide). */
-    private fun setCapsule(fromUserSwipe: Boolean = false) {
+    private fun setCapsule() {
         if (islandMode == IslandMode.CAPSULE) return
         // The expanded panel only folds when the user swipes it up.
-        if (islandMode == IslandMode.EXPANDED && !fromUserSwipe) return
-        if (islandMode == IslandMode.EXPANDED) {
-            confirmArmed = false
-            approvalRow.visibility = View.GONE
-        }
+        if (islandMode == IslandMode.EXPANDED) return
         introPending = islandMode == IslandMode.DOT
         islandMode = IslandMode.CAPSULE
         lastIslandActivityMs = SystemClock.uptimeMillis()
@@ -1617,33 +1553,6 @@ class FloatingChatHeadService : Service() {
         scheduleIdleCheck()
     }
 
-    /** What the user last said, shown dimmed above Marcus's written answer. */
-    private var lastHeard: String? = null
-
-    /** Writes the turn in the expanded panel: your words, then the answer. No other text. */
-    private fun showTurn(heard: String?, answer: String?) {
-        if (!heard.isNullOrBlank()) lastHeard = heard.trim()
-        val you = heard?.trim().orEmpty()
-        val reply = answer?.trim().orEmpty()
-        val text = when {
-            you.isNotEmpty() && reply.isNotEmpty() -> "$you\n$reply"
-            reply.isNotEmpty() -> reply
-            else -> you
-        }
-        val span = android.text.SpannableString(text)
-        if (you.isNotEmpty()) {
-            val dim = if (reply.isNotEmpty()) Color.argb(150, 220, 214, 255) else Color.argb(255, 244, 244, 248)
-            span.setSpan(android.text.style.ForegroundColorSpan(dim), 0, you.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            if (reply.isNotEmpty()) {
-                span.setSpan(android.text.style.RelativeSizeSpan(0.82f), 0, you.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                span.setSpan(android.text.style.StyleSpan(Typeface.ITALIC), 0, you.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }
-        detailText.text = span
-        if (text.isNotEmpty() && detailScroll.visibility != View.VISIBLE) detailScroll.visibility = View.VISIBLE
-        fitDetailHeight()
-    }
-
     /** Everything folds back into the resting dot. */
     private fun goDot(userInitiated: Boolean = false) {
         if (islandMode == IslandMode.EXPANDED && !userInitiated) {
@@ -1663,7 +1572,7 @@ class FloatingChatHeadService : Service() {
         if (islandMode == IslandMode.DOT) {
             applyModeChrome(animated = false)
             if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                handler.postDelayed(wakeRestartRunnable, 250)
             }
             return
         }
@@ -1674,7 +1583,7 @@ class FloatingChatHeadService : Service() {
         approvalRow.visibility = View.GONE
         applyModeChrome(animated = true)
         if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-            handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+            handler.postDelayed(wakeRestartRunnable, 250)
         }
     }
 
@@ -1801,9 +1710,6 @@ class FloatingChatHeadService : Service() {
 
     private fun scheduleSilenceDot() {
         cancelSilenceDot()
-        // Every caller (start of listening, mouth opens, sound energy, partial
-        // text) is proof of activity, so the silence window restarts from here.
-        lastVoiceActivityMs = SystemClock.uptimeMillis()
         if (islandMode != IslandMode.DOT && listenMode == ListenMode.ONE_SHOT) {
             handler.postDelayed(silenceDotRunnable, SILENCE_TO_DOT_MS)
         }
@@ -1811,9 +1717,6 @@ class FloatingChatHeadService : Service() {
 
     private fun startWakeRecognizer() {
         if (!wakeSessionActive || isMuted()) return
-        // Silent path first: read the mic ourselves instead of opening a
-        // recognizer session (which is what beeps).
-        startVoskWake()?.let { return }
         ensureMicForeground()
         if (!hasMicPermission() || !SpeechRecognizer.isRecognitionAvailable(this)) {
             MarcusLogStore.append("Island: wake listening stopped — microphone permission or recognizer unavailable")
@@ -1828,54 +1731,9 @@ class FloatingChatHeadService : Service() {
         createRecognizer(wakeMode = true)
     }
 
-    /**
-     * Tries the offline hotword engine. Returns true when it took over the
-     * microphone, false when the model is missing so the caller can fall back.
-     */
-    private fun startVoskWake(): Boolean? {
-        val engine = vosk ?: VoskWakeEngine(this) {
-            if (!wakeSessionActive || isMuted() || busy) return@VoskWakeEngine
-            if (listModeOneShotActive()) return@VoskWakeEngine
-            MarcusLogStore.append("Island: vosk wake hit")
-            handleWakeTranscript("Hey Marcus")
-        }.also { vosk = it }
-        if (!engine.isAvailable()) return null
-        if (!engine.start()) return null
-        wakeRecognizerReady = true
-        listenMode = ListenMode.NONE
-        lastRecognizerError = 0
-        MarcusLogStore.append("Island: wake engine vosk (silent)")
-        refreshDiagnosticsSafe()
-        return true
-    }
-
-    private fun listModeOneShotActive(): Boolean =
-        listenMode == ListenMode.ONE_SHOT || listenMode == ListenMode.WAKE
-
-    private fun stopVoskWake() {
-        vosk?.stop()
-        vosk = null
-    }
-
     private fun createRecognizer(wakeMode: Boolean) {
-        val generation = ++recognizerGeneration
         try {
-            // The beep comes from the Google app's cloud recogniser, not from us.
-            // The on-device recogniser (Android 12+) runs inside the platform and
-            // stays silent, which is what makes Assistant-style wake listening
-            // possible at all. Fall back to the cloud one only when missing.
-            val onDevice = wakeMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(this) }.getOrDefault(false)
-            if (wakeMode) {
-                MarcusLogStore.append(
-                    "Island: wake engine ${if (onDevice) "on-device (silent)" else "cloud (system beep possible)"}"
-                )
-                // Cloud engine only: hush the beep streams it uses.
-                if (!onDevice) hushSonification()
-            }
-            val engine = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-                else SpeechRecognizer.createSpeechRecognizer(this)
-            speechRecognizer = engine.apply {
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
                         wakeFailureCount = 0
@@ -1885,7 +1743,6 @@ class FloatingChatHeadService : Service() {
                     }
 
                     override fun onBeginningOfSpeech() {
-                        wakeTurnOpen = false
                         scheduleSilenceDot()
                         cancelSilenceFollowUp()
                         lastIslandActivityMs = SystemClock.uptimeMillis()
@@ -1921,23 +1778,18 @@ class FloatingChatHeadService : Service() {
                         lastRecognizerError = error
                         lastRecognizerErrorMs = SystemClock.uptimeMillis()
                         refreshDiagnosticsSafe()
-                        if (wasOneShot && wakeTurnOpen && !onDot) {
-                            // Wake word, then silence: greet instead of vanishing.
-                            greetSilentWake()
-                        } else if (wasOneShot && !onDot) {
+                        if (wasOneShot && !onDot) {
                             // Nothing usable was said → fold back to the dot.
                             goDot()
                         } else if (wasOneShot) {
-                            if (wakeSessionActive && !isMuted()) handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                            if (wakeSessionActive && !isMuted()) handler.postDelayed(wakeRestartRunnable, 250)
                         }
                         if (wasWake && wakeSessionActive && !isMuted() && islandMode == IslandMode.DOT) {
-                            handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                            handler.postDelayed(wakeRestartRunnable, 250)
                         }
                     }
 
                     override fun onResults(results: Bundle?) {
-                        // A newer recogniser owns the microphone now: this one is stale.
-                        if (generation != recognizerGeneration) return
                         val spoken = results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
@@ -1948,12 +1800,8 @@ class FloatingChatHeadService : Service() {
                         cancelSilenceDot()
                         cancelSilenceFollowUp()
                         if (spoken.isEmpty()) {
-                            if (mode == ListenMode.ONE_SHOT && wakeTurnOpen) {
-                                greetSilentWake()
-                                return
-                            }
                             if (mode == ListenMode.WAKE && wakeSessionActive) {
-                                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                                handler.postDelayed(wakeRestartRunnable, 250)
                             } else if (islandMode != IslandMode.DOT) {
                                 goDot()
                             }
@@ -1963,7 +1811,7 @@ class FloatingChatHeadService : Service() {
                             if (IntentRouter.containsWakePhrase(spoken)) {
                                 handleWakeTranscript(spoken)
                             } else if (wakeSessionActive) {
-                                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                                handler.postDelayed(wakeRestartRunnable, 250)
                             }
                         } else {
                             submitCommand(spoken, "Voice")
@@ -1971,32 +1819,26 @@ class FloatingChatHeadService : Service() {
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
-                        if (generation != recognizerGeneration) return
                         val text = partialResults
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
                             .orEmpty()
                             .trim()
                         if (text.isBlank()) return
-                        wakeTurnOpen = false
                         scheduleSilenceDot()
                         lastIslandActivityMs = SystemClock.uptimeMillis()
                         if (listenMode == ListenMode.ONE_SHOT) {
                             // Live transcript in the expanded agent panel.
                             if (islandMode == IslandMode.EXPANDED) {
-                                showTurn(text, null)
+                                detailText.text = text
                                 if (detailScroll.visibility != View.VISIBLE) detailScroll.visibility = View.VISIBLE
                                 fitDetailHeight()
                             }
                             return
                         }
-                        // Wake mode: act the moment the phrase shows up. Waiting for
-                        // the final result is what made "Hey Marcus" feel dead — the
-                        // session often ended first, and all the phone did was beep.
-                        // The phrase only opens the nudge; Marcus never speaks here.
-                        if (listenMode == ListenMode.WAKE && IntentRouter.containsWakePhrase(text)) {
-                            handleWakeTranscript(text)
-                        }
+                        // Wake mode is passive: a partial result is never acted on
+                        // (it used to fire "Hey Marcus" on any partial match, which
+                        // made the island speak by itself). Only onResults decides.
                     }
 
                     override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -2006,18 +1848,7 @@ class FloatingChatHeadService : Service() {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, OperatorProfileStore(applicationContext).profile.language)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    if (wakeMode) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                    // One session = one system beep. A wake session therefore stays
-                    // open far longer, while a command session keeps its quick 1.8s
-                    // end-of-speech so the answer is not delayed.
-                    putExtra(
-                        "android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS",
-                        if (wakeMode) WAKE_INPUT_SILENCE_MS else 1800L
-                    )
-                    putExtra(
-                        "android.speech.extra.SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS",
-                        if (wakeMode) WAKE_INPUT_SILENCE_MS else 3000L
-                    )
+                    putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 1800L)
                 }
                 startListening(intent)
             }
@@ -2045,17 +1876,28 @@ class FloatingChatHeadService : Service() {
             return
         }
         lastWakeHandledMs = now
-        MarcusLogStore.append("Island: wake heard \"${transcript.take(40)}\"")
         val after = IntentRouter.afterWakePhrase(transcript)
         if (after.isBlank()) {
-            // Phrase only ("Hey Marcus"): open the nudge and start listening —
-            // this is the whole point of the wake word. It still never speaks
-            // by itself; Marcus waits silently for a real command. A wake hit is
-            // not a tap, so proactive follow-ups stay disarmed.
-            MarcusLogStore.append("Island: wake phrase heard — opening the nudge")
-            wakeTurnOpen = true
-            wakeResumeAtMs = now + WAKE_RESUME_AFTER_SPEECH_MS
-            beginVoiceSession(userTurn = false)
+            // Phrase only: stay on the resting dot, make no sound, open nothing.
+            // Wake listening resumes after a short pause so a duplicate
+            // detection of the same utterance cannot chain.
+            MarcusLogStore.append("Island: wake phrase heard (no command) — staying silent")
+            if (islandMode == IslandMode.DOT) {
+                wakeResumeAtMs = now + WAKE_RESUME_AFTER_SPEECH_MS
+                if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
+                    handler.postDelayed(wakeRestartRunnable, 250)
+                }
+                return
+            }
+            // The panel is already open: let the user speak their command there.
+            // This turn continues the wake hit and is not a tap, so proactive
+            // follow-ups stay disarmed.
+            if (!isMuted()) {
+                voiceSessionActive = true
+                userInitiatedSession = false
+                sessionUnresolved = true
+                startOneShotRecognizer()
+            }
             return
         }
         cancelSilenceDot()
@@ -2070,7 +1912,6 @@ class FloatingChatHeadService : Service() {
     }
 
     private fun stopListeningInternal() {
-        stopVoskWake()
         runCatching { speechRecognizer?.cancel() }
         runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
@@ -2114,7 +1955,7 @@ class FloatingChatHeadService : Service() {
         if (islandMode == IslandMode.DOT) {
             updateCapsuleChrome()
             if (wakeSessionActive && listenMode == ListenMode.NONE && !isMuted()) {
-                handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                handler.postDelayed(wakeRestartRunnable, 250)
             }
             return
         }
@@ -2129,7 +1970,7 @@ class FloatingChatHeadService : Service() {
                 } else {
                     if (wakeSessionActive) {
                         wakeResumeAtMs = maxOf(wakeResumeAtMs, SystemClock.uptimeMillis() + WAKE_RESUME_AFTER_SPEECH_MS)
-                        handler.postDelayed(wakeRestartRunnable, WAKE_RESTART_MS)
+                        handler.postDelayed(wakeRestartRunnable, 250)
                     }
                     scheduleIdleCheck()
                 }
@@ -2187,53 +2028,10 @@ class FloatingChatHeadService : Service() {
         )
     }
 
-    /**
-     * The cloud recogniser beeps through the system/notification sonification
-     * streams. Only when we are forced onto it, hush exactly those two for a
-     * moment around the session start; media, calls and alarms are never
-     * touched, and a stream that the user already muted stays muted.
-     */
-    private fun hushSonification(ms: Long = 700L) {
-        val audio = runCatching { getSystemService(AudioManager::class.java) }.getOrNull() ?: return
-        val streams = intArrayOf(AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION)
-        val wereMuted = BooleanArray(streams.size) { index ->
-            runCatching { audio.isStreamMute(streams[index]) }.getOrDefault(false)
-        }
-        streams.indices.forEach { index ->
-            if (!wereMuted[index]) runCatching { audio.adjustStreamVolume(streams[index], AudioManager.ADJUST_MUTE, 0) }
-        }
-        handler.postDelayed({
-            streams.indices.forEach { index ->
-                if (!wereMuted[index]) runCatching { audio.adjustStreamVolume(streams[index], AudioManager.ADJUST_UNMUTE, 0) }
-            }
-        }, ms)
-    }
-
-    /** "Marcus" … silence: one short greeting, then back to the resting dot. */
-    private fun greetSilentWake() {
-        if (!wakeTurnOpen) return
-        wakeTurnOpen = false
-        val line = MarcusPersonaEngine.wakeGreeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
-        MarcusLogStore.append("Island: wake turn empty — greeting")
-        if (islandMode == IslandMode.EXPANDED) {
-            detailText.text = line
-            detailScroll.visibility = View.VISIBLE
-            fitDetailHeight()
-        }
-        runCatching {
-            MarcusVoiceEngine.speak(
-                applicationContext, line,
-                OperatorProfileStore(applicationContext).profile.language
-            )
-        }
-        goDot()
-    }
-
     // ------------------------------------------------------------ command flow
 
     private fun submitCommand(command: String, source: String) {
         if (busy) return
-        wakeTurnOpen = false
         busy = true
         cancelSilenceDot()
         cancelSilenceFollowUp()
@@ -2244,7 +2042,7 @@ class FloatingChatHeadService : Service() {
         confirmArmed = false
         setUiState(DynamicIslandState.EXECUTING)
         if (islandMode == IslandMode.EXPANDED) {
-            showTurn(command, null)
+            detailText.text = command
             detailScroll.visibility = View.VISIBLE
             fitDetailHeight()
         }
@@ -2294,7 +2092,7 @@ class FloatingChatHeadService : Service() {
         if (approvedPending) {
             if (islandMode != IslandMode.EXPANDED) expandIsland()
         }
-        showTurn(lastHeard.takeIf { !approvedPending }, outcome.message)
+        detailText.text = outcome.message
         if (resolved && ::companion.isInitialized) runCatching { companion.cheer() }
         if (approvedPending) {
             if (detailScroll.visibility != View.VISIBLE) detailScroll.visibility = View.VISIBLE
@@ -2557,7 +2355,7 @@ class FloatingChatHeadService : Service() {
             .setLargeIcon(com.jarvis.agent.notification.MarcusNotifications.appIconBitmap(this))
             .setColor(com.jarvis.agent.notification.MarcusNotifications.ACCENT)
             .setContentTitle("Marcus Dynamic Island")
-            .setContentText("Say \"Hey Marcus\" or tap the dot · tap the island to expand.")
+            .setContentText("Tap the dot to talk · swipe the island down to expand.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
                     "User-initiated top dot/capsule. Android may restrict or stop background work; " +

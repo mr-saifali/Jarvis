@@ -47,16 +47,7 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
     private val blend = MoodBlend(IslandMood.IDLE)
     private val voice = VoiceLevel()
     private val startMs = SystemClock.uptimeMillis()
-    /** Rounded corner of the clip; follows the panel it fills. */
-    var cornerPx = 20f * density
-        set(value) { field = value; invalidateOutline() }
-
-    /** true = own 16:9 box; false = fill the parent (used as the panel background). */
-    var keepAspect = true
-        set(value) { field = value; requestLayout() }
-
-    private var videoW = 0
-    private var videoH = 0
+    private val cornerPx = 20f * density
 
     private val poster = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
@@ -90,7 +81,7 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
                 surface = Surface(st)
                 openPlayer()
             }
-            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = applyCrop()
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
                 releasePlayer()
                 surface?.release()
@@ -102,10 +93,6 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        if (!keepAspect) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            return
-        }
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = (w * 9f / 16f).toInt()
         super.onMeasure(
@@ -163,10 +150,6 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
                 applySpeed()
                 if (visibleNow) it.start()
             }
-            mp.setOnVideoSizeChangedListener { _, vw, vh ->
-                videoW = vw; videoH = vh
-                applyCrop()
-            }
             mp.setOnInfoListener { _, what, _ ->
                 if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                     texture.animate().alpha(1f).setDuration(260).start()
@@ -180,28 +163,6 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
             player = mp
             mp.prepareAsync()
         }.onFailure { texture.alpha = 0f }
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        invalidateOutline()
-        applyCrop()
-    }
-
-    /** Centre-crops the footage into whatever shape the view has (no stretching). */
-    private fun applyCrop() {
-        val vw = texture.width.toFloat()
-        val vh = texture.height.toFloat()
-        if (vw <= 0f || vh <= 0f || videoW <= 0 || videoH <= 0) return
-        val videoAspect = videoW.toFloat() / videoH
-        val viewAspect = vw / vh
-        val sx: Float
-        val sy: Float
-        if (videoAspect > viewAspect) { sx = videoAspect / viewAspect; sy = 1f } else { sx = 1f; sy = viewAspect / videoAspect }
-        // Bias slightly upward so her face stays in frame in short, wide panels.
-        val m = android.graphics.Matrix()
-        m.setScale(sx, sy, vw / 2f, vh * 0.42f)
-        texture.setTransform(m)
     }
 
     private fun releasePlayer() {
@@ -261,11 +222,8 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
 
             if (shadedW != width || shadedH != height) {
                 shadedW = width; shadedH = height
-                fadeShader = if (keepAspect) LinearGradient(0f, h * 0.55f, 0f, h,
+                fadeShader = LinearGradient(0f, h * 0.55f, 0f, h,
                     Color.argb(0, 8, 5, 18), Color.argb(215, 8, 5, 18), Shader.TileMode.CLAMP)
-                else LinearGradient(0f, 0f, 0f, h,
-                    intArrayOf(Color.argb(70, 4, 2, 10), Color.argb(40, 4, 2, 10), Color.argb(170, 4, 2, 10)),
-                    floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
                 vignette = RadialGradient(w / 2f, h / 2f, w * 0.75f,
                     intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(150, 0, 0, 0)),
                     floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)

@@ -79,12 +79,6 @@ test("Planner parses WhatsApp message, cron, delay, and event rule", () => {
   assert.equal(planDeterministic("Say Good morning sir").actions[0].type, "speak_tts");
   assert.equal(planDeterministic("Ring my phone").actions[0].type, "ring_phone");
   assert.equal(planDeterministic("Take a screenshot").actions[0].type, "take_screenshot");
-  assert.equal(planDeterministic("Take a photo").actions[0].type, "take_photo");
-  assert.equal(planDeterministic("ek photo lo").actions[0].camera, "front");
-  assert.equal(planDeterministic("click a photo from back camera").actions[0].camera, "back");
-  assert.equal(planDeterministic("back camera se photo lo").actions[0].camera, "back");
-  assert.equal(planDeterministic("photo bhejo").actions.some((a) => a.type === "take_photo"), false);
-  assert.equal(planDeterministic("photo dikhao").actions.some((a) => a.type === "take_photo"), false);
   assert.equal(planDeterministic("Set a timer for 5 minutes").actions[0].type, "set_timer");
   assert.equal(planDeterministic("Navigate to Patna Junction").actions[0].type, "navigate_maps");
   assert.equal(planDeterministic("Play Believer on YouTube").actions[0].type, "play_youtube");
