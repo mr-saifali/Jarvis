@@ -26,7 +26,12 @@ function walk(dir, acc = []) {
 }
 
 const files = walk(srcRoot);
-const pick = (re) => files.find((f) => re.test(path.basename(f)));
+// Prefer an int8 variant when the model ships one: same accuracy for a wake
+// word, but a fraction of the size inside the APK.
+const pick = (re) => {
+  const matches = files.filter((f) => re.test(path.basename(f)));
+  return matches.find((f) => /int8/i.test(path.basename(f))) ?? matches[0];
+};
 const encoder = pick(/^encoder.*\.onnx$/i);
 const decoder = pick(/^decoder.*\.onnx$/i);
 const joiner = pick(/^joiner.*\.onnx$/i);
