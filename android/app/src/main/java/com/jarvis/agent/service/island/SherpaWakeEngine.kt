@@ -109,7 +109,7 @@ class SherpaWakeEngine(
         spotter = null
     }
 
-    /** Copies assets/kws/* into app storage once per model version. */
+    /** Copies the kws assets into app storage once per model version. */
     private fun ensureModelDir(): File {
         val dir = File(context.filesDir, "sherpa-kws")
         val stamp = File(dir, "version.txt")
