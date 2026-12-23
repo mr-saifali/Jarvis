@@ -1793,9 +1793,6 @@ class FloatingChatHeadService : Service() {
 
     private fun createRecognizer(wakeMode: Boolean) {
         try {
-<<<<<<< HEAD
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-=======
             // The beep comes from the Google app's cloud recogniser, not from us.
             // The on-device recogniser (Android 12+) runs inside the platform and
             // stays silent, which is what makes Assistant-style wake listening
@@ -1814,7 +1811,6 @@ class FloatingChatHeadService : Service() {
             val engine = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
                 else SpeechRecognizer.createSpeechRecognizer(this)
             speechRecognizer = engine.apply {
->>>>>>> origin/main
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
                         // Start cue ab tak mute window ke andar baj chuka hoga.
@@ -1888,12 +1884,9 @@ class FloatingChatHeadService : Service() {
                     }
 
                     override fun onResults(results: Bundle?) {
-<<<<<<< HEAD
-=======
                         // A newer recogniser owns the microphone now: this one is stale.
                         if (generation != recognizerGeneration) return
                         WakeCueMute.unmuteSoon()
->>>>>>> origin/main
                         val spoken = results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
@@ -2153,8 +2146,6 @@ class FloatingChatHeadService : Service() {
         )
     }
 
-<<<<<<< HEAD
-=======
     /**
      * The cloud recogniser beeps through the system/notification sonification
      * streams. Only when we are forced onto it, hush exactly those two for a
@@ -2199,7 +2190,6 @@ class FloatingChatHeadService : Service() {
         goDot()
     }
 
->>>>>>> origin/main
     // ------------------------------------------------------------ command flow
 
     private fun submitCommand(command: String, source: String) {
