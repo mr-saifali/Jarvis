@@ -6,6 +6,7 @@ import { createEmailDraft, planStudy, planWorkout, findRecipe } from "./producti
 import { remember, recall } from "../memory/index.mjs";
 import { runGithubSkill } from "./github-skills.mjs";
 import { runOpsSkill } from "./ops-skills.mjs";
+import { runRunnerSkill } from "./runner-skills.mjs";
 
 const clip = (value, max = 1800) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const clean = (value, max = 500) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
@@ -116,6 +117,10 @@ export async function executeNaturalSkill(store, input, { deviceId = null } = {}
   // Vercel deploys and Supabase health/history.
   const ops = await runOpsSkill(text);
   if (ops) return ops;
+
+  // Free sandbox/test runner (GitHub Actions) and free image generation.
+  const runner = await runRunnerSkill(text);
+  if (runner) return runner;
 
   const remembered = await memoryCommand(store, text, { deviceId });
   if (remembered) return remembered;
