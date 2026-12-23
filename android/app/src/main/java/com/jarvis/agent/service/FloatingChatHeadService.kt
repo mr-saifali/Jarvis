@@ -408,6 +408,8 @@ class FloatingChatHeadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Agar pehle wala run cue-mute ke beech mein mar gaya tha to streams restore.
+        WakeCueMute.recover(this)
         ExecutionStore.init(applicationContext)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
@@ -1838,6 +1840,8 @@ class FloatingChatHeadService : Service() {
             speechRecognizer = engine.apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
+                        // Start cue ab tak mute window ke andar baj chuka hoga.
+                        WakeCueMute.unmuteSoon()
                         wakeFailureCount = 0
                         if (listenMode == ListenMode.WAKE) wakeRecognizerReady = true
                         lastRecognizerError = 0
@@ -1865,6 +1869,8 @@ class FloatingChatHeadService : Service() {
                     override fun onBufferReceived(buffer: ByteArray?) {}
 
                     override fun onEndOfSpeech() {
+                        // Stop cue ke liye dobara mute — results aate hi unmute ho jayega.
+                        WakeCueMute.mute(this@FloatingChatHeadService)
                         cancelSilenceDot()
                         if (listenMode == ListenMode.ONE_SHOT) {
                             setUiState(DynamicIslandState.THINKING)
@@ -1872,6 +1878,7 @@ class FloatingChatHeadService : Service() {
                     }
 
                     override fun onError(error: Int) {
+                        if (generation == recognizerGeneration) WakeCueMute.unmuteSoon()
                         val wasWake = listenMode == ListenMode.WAKE
                         val wasOneShot = listenMode == ListenMode.ONE_SHOT
                         val onDot = islandMode == IslandMode.DOT
@@ -1898,6 +1905,7 @@ class FloatingChatHeadService : Service() {
                     override fun onResults(results: Bundle?) {
                         // A newer recogniser owns the microphone now: this one is stale.
                         if (generation != recognizerGeneration) return
+                        WakeCueMute.unmuteSoon()
                         val spoken = results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
@@ -1979,10 +1987,15 @@ class FloatingChatHeadService : Service() {
                         if (wakeMode) WAKE_INPUT_SILENCE_MS else 3000L
                     )
                 }
+                // Cue beep ko dabane ke liye: session start se pehle streams mute,
+                // onReadyForSpeech par wapas. (apply-block ke andar `this` recognizer
+                // hai, isliye service ka explicit naam.)
+                WakeCueMute.mute(this@FloatingChatHeadService)
                 startListening(intent)
             }
         } catch (e: Exception) {
             MarcusLogStore.append("Voice recognizer could not start: ${e.message}")
+            WakeCueMute.unmute()
             stopListeningInternal()
             voiceSessionActive = false
             goDot()
@@ -2152,6 +2165,8 @@ class FloatingChatHeadService : Service() {
         wakeTurnOpen = false
         val line = MarcusPersonaEngine.wakeGreeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
         MarcusLogStore.append("Island: wake turn empty — greeting")
+        // Greeting TTS mute window mein na jaaye — turant awaaz wapas.
+        WakeCueMute.unmute()
         if (islandMode == IslandMode.EXPANDED) {
             detailText.text = line
             detailScroll.visibility = View.VISIBLE
@@ -2515,6 +2530,7 @@ class FloatingChatHeadService : Service() {
 
     override fun onDestroy() {
         _running.value = false
+        WakeCueMute.unmute()
         morphAnimator?.cancel()
         MarcusVoiceEngine.setSpeakingListener(null)
         if (::auraOrb.isInitialized) auraOrb.stopAura()
