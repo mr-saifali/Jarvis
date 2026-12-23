@@ -61,7 +61,7 @@ test("missing tokens are explained instead of crashing", async () => {
 test("a failing run explains itself through check annotations", async () => {
   const fetchImpl = async (url) => {
     const path = String(url).replace("https://api.github.com", "");
-    if (/\/actions\/runs\/77$/.test(path)) return json(200, { head_sha: "abc123", conclusion: "failure" });
+    if (/\/actions\/runs\/777$/.test(path)) return json(200, { head_sha: "abc123", conclusion: "failure" });
     if (/check-runs\/5\/annotations/.test(path)) {
       return json(200, [{ message: "e: Unresolved reference 'Foo'" }]);
     }
