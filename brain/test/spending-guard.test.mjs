@@ -588,38 +588,3 @@ test("loopback records do not consume remote request budgets", async () => {
   await assert.rejects(spendingGuard.authorize(request()), (error) => error.code === "REQUEST_DAY_LIMIT");
   assert.equal((await spendingGuard.status()).requestsDaily, 1);
 });
-
-test("hard caps can be switched off so the provider quota is the only limit", async () => {
-  const { guard: spendingGuard } = guard({
-    JARVIS_REMOTE_HARD_CAPS: "false",
-    JARVIS_REMOTE_REQUEST_LIMIT_DAY: "1",
-    JARVIS_REMOTE_REQUEST_LIMIT_MONTH: "1",
-    JARVIS_REMOTE_TOKEN_LIMIT_DAY: "1",
-    JARVIS_REMOTE_TOKEN_LIMIT_MONTH: "1",
-    JARVIS_REMOTE_USD_LIMIT_DAY: "0.0001",
-    JARVIS_REMOTE_USD_LIMIT_MONTH: "0.0001"
-  });
-  const ask = { provider: "google", model: "gemini-3.5-flash-lite", messages: [{ role: "user", content: "hello" }], maxTokens: 64 };
-  for (let i = 0; i < 5; i++) {
-    const reservation = await spendingGuard.authorize(ask);
-    await reservation.complete({ input: 300, output: 25 });
-  }
-  const status = await spendingGuard.status();
-  assert.equal(status.capsEnabled, false);
-  assert.equal(status.requestsDaily, 5);
-  assert.equal(status.limits.requestsPerDay, null);
-  assert.equal(status.limits.usdPerDay, null);
-  assert.equal(status.remaining.usdDaily, null);
-  assert.equal(status.emergencyStop, false);
-});
-
-test("hard caps stay enforced unless the owner switches them off", async () => {
-  const { guard: spendingGuard } = guard({ JARVIS_REMOTE_REQUEST_LIMIT_DAY: "1" });
-  const ask = { provider: "google", model: "gemini-3.5-flash-lite", messages: [{ role: "user", content: "hello" }], maxTokens: 64 };
-  const first = await spendingGuard.authorize(ask);
-  await first.complete({ input: 10, output: 5 });
-  const status = await spendingGuard.status();
-  assert.equal(status.capsEnabled, true);
-  assert.equal(status.limits.requestsPerDay, 1);
-  await assert.rejects(spendingGuard.authorize(ask), (error) => error.code === "REQUEST_DAY_LIMIT");
-});

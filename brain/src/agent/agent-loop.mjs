@@ -398,8 +398,6 @@ export class AgentLoop {
         return this._toolMediaControl(args, deviceId);
       case 'take_screenshot':
         return this._toolTakeScreenshot(deviceId);
-      case 'take_photo':
-        return this._toolTakePhoto(args, deviceId);
       case 'notify':
         return this._toolNotify(args, deviceId);
       case 'speak_tts':
@@ -548,18 +546,6 @@ export class AgentLoop {
       type: 'take_screenshot',
       label: 'Take screenshot',
       requiresUnlock: false
-    };
-
-    return this._queueToolAction(action, deviceId);
-  }
-
-  async _toolTakePhoto(args, deviceId) {
-    const camera = args?.camera === 'back' ? 'back' : 'front';
-    const action = {
-      type: 'take_photo',
-      camera,
-      label: `Take photo with ${camera} camera`,
-      requiresUnlock: true
     };
 
     return this._queueToolAction(action, deviceId);

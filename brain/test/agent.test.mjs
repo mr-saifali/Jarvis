@@ -30,20 +30,6 @@ test("Tool validation bounds values and rejects unknown tools", () => {
   assert.ok(TOOL_NAMES.length >= 25);
 });
 
-test("take_photo is an approval-gated tool with a camera facing argument", () => {
-  assert.ok(TOOL_NAMES.includes("take_photo"));
-  assert.equal(isSensitiveTool("take_photo"), true);
-  const front = validateToolCall("take_photo", {});
-  assert.equal(front.type, "take_photo");
-  assert.equal(front.camera, "front");
-  assert.equal(front.requiresConfirm, true);
-  assert.equal(front.requiresUnlock, true);
-  const back = validateToolCall("take_photo", { camera: "back" });
-  assert.equal(back.camera, "back");
-  const actions = validateActions([{ tool: "take_photo", arguments: { camera: "front" } }]);
-  assert.equal(actions[0].type, "take_photo");
-});
-
 test("Sandbox terminal is a sensitive, approval-gated tool with validated input", () => {
   assert.ok(TOOL_NAMES.includes("run_sandbox_command"));
   assert.equal(isSensitiveTool("run_sandbox_command"), true);

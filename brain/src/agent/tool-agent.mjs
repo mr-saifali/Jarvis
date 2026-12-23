@@ -417,8 +417,6 @@ function buildPromptFromTool(toolName, args) {
       return `Set volume to ${args.level || 50}%`;
     case "take_screenshot":
       return "Take a screenshot";
-    case "take_photo":
-      return args.camera === "back" ? "Take a photo with the back camera" : "Take a selfie";
     case "open_app":
       return `Open ${args.app}`;
     case "send_message":

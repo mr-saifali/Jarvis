@@ -38,6 +38,26 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Fetch silent wake engine (sherpa-onnx KWS, not committed)
+        run: |
+          set -euo pipefail
+          if [ -f android/app/src/main/assets/kws/encoder.onnx ] && [ -f android/app/libs/sherpa-onnx.aar ]; then
+            echo "wake engine already prepared"; exit 0
+          fi
+          mkdir -p android/app/libs android/app/src/main/assets
+          found=""
+          for ver in 2.0.4 2.0.3; do
+            url="https://github.com/k2-fsa/sherpa-onnx/releases/download/v$ver/sherpa-onnx-$ver.aar"
+            if curl -fsSL -o android/app/libs/sherpa-onnx.aar "$url"; then found="$url"; break; fi
+          done
+          if [ -z "$found" ]; then echo "::error::sherpa-onnx AAR download failed"; exit 1; fi
+          echo "AAR: $found"
+          curl -fsSL -o /tmp/kws.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01-mobile.tar.bz2
+          rm -rf /tmp/kws && mkdir -p /tmp/kws
+          tar -xjf /tmp/kws.tar.bz2 -C /tmp/kws
+          node scripts/prepare-kws-model.mjs /tmp/kws android/app/src/main/assets/kws
+          ls -lh android/app/src/main/assets/kws android/app/libs
+
       - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -50,7 +70,7 @@ jobs:
           ./gradlew testDebugUnitTest assembleDebug --no-daemon 2>&1 | tee /tmp/gradle-out.log
           EXIT=${PIPESTATUS[0]}
           if [ "$EXIT" -ne 0 ]; then
-            grep -E "^e: |error:|FAILURE: |What went wrong|Execution failed|Unresolved reference|Cannot access|Too many arguments|No value passed|cannot find|not found|expected|FAILED|not mocked|AssertionError|ComparisonFailure" /tmp/gradle-out.log | head -80 | while IFS= read -r line; do
+            grep -E "^e: |error:|FAILURE: |What went wrong|Execution failed|Unresolved reference|Cannot access|Too many arguments|No value passed|cannot find|not found|expected|FAILED|not mocked|AssertionError|ComparisonFailure|AAR metadata|requires libraries|Dependency|minCompileSdk|Unsupported|Execution failed" /tmp/gradle-out.log | head -80 | while IFS= read -r line; do
               echo "::error::${line}"
             done
           fi
@@ -107,6 +127,32 @@ jobs:
           printf '%s' "${KEYSTORE_BASE64:?Missing JARVIS_KEYSTORE_BASE64 in android-release}" | base64 --decode > "$key"
           test -s "$key" || { echo '::error::Decoded release keystore is empty'; exit 1; }
           printf 'JARVIS_KEYSTORE=%s\n' "$key" >> "$GITHUB_ENV"
+
+      - name: Fetch silent wake engine (sherpa-onnx KWS, not committed)
+        run: |
+          set -euo pipefail
+          if [ -f android/app/src/main/assets/kws/encoder.onnx ] && [ -f android/app/libs/sherpa-onnx.aar ]; then
+            echo "wake engine already prepared"; exit 0
+          fi
+          mkdir -p android/app/libs android/app/src/main/assets
+          base=https://repo1.maven.org/maven2
+          found=""
+          for group in com/k2-fsa/sherpa/onnx/sherpa-onnx com/k2fsa/sherpa/onnx/sherpa-onnx com/k2-fsa/sherpa_onnx; do
+            meta=$(curl -fsSL "$base/$group/maven-metadata.xml" 2>/dev/null || true)
+            [ -z "$meta" ] && continue
+            ver=$(printf '%s' "$meta" | grep -o '<latest>[^<]*' | sed 's/<latest>//' | head -1)
+            [ -z "$ver" ] && ver=$(printf '%s' "$meta" | grep -o '<version>[^<]*' | sed 's/<version>//' | tail -1)
+            [ -z "$ver" ] && continue
+            url="$base/$group/$ver/sherpa-onnx-$ver.aar"
+            if curl -fsSL -o android/app/libs/sherpa-onnx.aar "$url"; then found="$url"; break; fi
+          done
+          if [ -z "$found" ]; then echo "::error::sherpa-onnx AAR not found on Maven Central"; exit 1; fi
+          echo "AAR: $found"
+          curl -fsSL -o /tmp/kws.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01-mobile.tar.bz2
+          rm -rf /tmp/kws && mkdir -p /tmp/kws
+          tar -xjf /tmp/kws.tar.bz2 -C /tmp/kws
+          node scripts/prepare-kws-model.mjs /tmp/kws android/app/src/main/assets/kws
+          ls -lh android/app/src/main/assets/kws android/app/libs
 
       - name: Build signed APK
         working-directory: android

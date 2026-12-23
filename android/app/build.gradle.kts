@@ -11,9 +11,13 @@ android {
     defaultConfig {
         applicationId = "com.saifali.jarvis"
         minSdk = 24
+        ndk {
+            // One ABI keeps the APK (model + native spotter) around 25 MB.
+            abiFilters += listOf("arm64-v8a")
+        }
         targetSdk = 34
-        versionCode = 43
-        versionName = "3.14.0"
+        versionCode = 45
+        versionName = "3.15.0"
     }
 
     signingConfigs {
@@ -63,6 +67,11 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Offline keyword spotter for the silent wake word. The AAR is fetched by CI
+    // into app/libs (never committed); without it the wake engine stays dormant.
+    val sherpaAar = file("libs/sherpa-onnx.aar")
+    if (sherpaAar.exists()) implementation(files(sherpaAar))
+
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.activity:activity-compose:1.9.2")
