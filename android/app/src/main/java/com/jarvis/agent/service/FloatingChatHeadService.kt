@@ -38,6 +38,7 @@ import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -373,6 +374,8 @@ class FloatingChatHeadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Agar pehle wala run cue-mute ke beech mein mar gaya tha to streams restore.
+        WakeCueMute.recover(this)
         ExecutionStore.init(applicationContext)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
@@ -1263,6 +1266,9 @@ class FloatingChatHeadService : Service() {
                         MarcusLogStore.append("Island intro skipped: ${it.message}")
                     }
                     val land = LogoIntroView.LANDING_MS
+                    // Two soft taps: ignition, then the emblem landing in the core.
+                    islandHaptic(strong = false)
+                    handler.postDelayed({ islandHaptic(strong = true) }, land)
                     reveal(pillArt, land - 160, fromScale = 0.2f, durationMs = 520, overshoot = 2.2f)
                     reveal(capsuleLabel, land - 60, fromTranslateX = -dp(10).toFloat(), durationMs = 420)
                     reveal(compactWave, land - 60, fromScale = 0.4f, durationMs = 420)
@@ -1429,6 +1435,15 @@ class FloatingChatHeadService : Service() {
     }
 
     /** Animates a view in from a hidden starting pose (presentation only). */
+    private fun islandHaptic(strong: Boolean) {
+        runCatching {
+            val c = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (strong) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK
+            } else if (strong) HapticFeedbackConstants.VIRTUAL_KEY else HapticFeedbackConstants.CLOCK_TICK
+            rootView.performHapticFeedback(c)
+        }
+    }
+
     private fun reveal(
         view: View,
         delayMs: Long,
@@ -1720,6 +1735,14 @@ class FloatingChatHeadService : Service() {
         }
     }
 
+    /** Set once the on-device engine proved unusable here; wake then uses the cloud engine. */
+    private var onDeviceWakeBroken = false
+    private var currentWakeOnDevice = false
+    /** Wake sessions on the on-device engine that ended without hearing any words. */
+    private var silentOnDeviceSessions = 0
+    /** Loudest mic level of the current recogniser session (to tell "nobody spoke" from "engine deaf"). */
+    private var sessionPeakRms = 0f
+
     private fun startWakeRecognizer() {
         if (!wakeSessionActive || isMuted()) return
         // Silent path first: detect the name locally instead of opening a
@@ -1770,9 +1793,32 @@ class FloatingChatHeadService : Service() {
 
     private fun createRecognizer(wakeMode: Boolean) {
         try {
+<<<<<<< HEAD
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+=======
+            // The beep comes from the Google app's cloud recogniser, not from us.
+            // The on-device recogniser (Android 12+) runs inside the platform and
+            // stays silent, which is what makes Assistant-style wake listening
+            // possible at all. Fall back to the cloud one only when missing.
+            val onDevice = wakeMode && !onDeviceWakeBroken && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(this) }.getOrDefault(false)
+            currentWakeOnDevice = onDevice
+            sessionPeakRms = 0f
+            if (wakeMode) {
+                MarcusLogStore.append(
+                    "Island: wake engine ${if (onDevice) "on-device (silent)" else "cloud (system beep possible)"}"
+                )
+                // Cloud engine only: hush the beep streams it uses.
+                if (!onDevice) hushSonification()
+            }
+            val engine = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+                else SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer = engine.apply {
+>>>>>>> origin/main
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
+                        // Start cue ab tak mute window ke andar baj chuka hoga.
+                        WakeCueMute.unmuteSoon()
                         wakeFailureCount = 0
                         if (listenMode == ListenMode.WAKE) wakeRecognizerReady = true
                         lastRecognizerError = 0
@@ -1792,6 +1838,7 @@ class FloatingChatHeadService : Service() {
 
                     override fun onRmsChanged(rmsdB: Float) {
                         // Any audible energy restarts the "nothing said for 5s" window.
+                        if (rmsdB > sessionPeakRms) sessionPeakRms = rmsdB
                         if (rmsdB > 1f) scheduleSilenceDot()
                         pushVoiceLevel(rmsdB)
                     }
@@ -1799,6 +1846,8 @@ class FloatingChatHeadService : Service() {
                     override fun onBufferReceived(buffer: ByteArray?) {}
 
                     override fun onEndOfSpeech() {
+                        // Stop cue ke liye dobara mute — results aate hi unmute ho jayega.
+                        WakeCueMute.mute(this@FloatingChatHeadService)
                         cancelSilenceDot()
                         if (listenMode == ListenMode.ONE_SHOT) {
                             setUiState(DynamicIslandState.THINKING)
@@ -1806,12 +1855,24 @@ class FloatingChatHeadService : Service() {
                     }
 
                     override fun onError(error: Int) {
+                        if (generation == recognizerGeneration) WakeCueMute.unmuteSoon()
                         val wasWake = listenMode == ListenMode.WAKE
                         val wasOneShot = listenMode == ListenMode.ONE_SHOT
                         val onDot = islandMode == IslandMode.DOT
                         stopListeningInternal()
                         cancelSilenceDot()
                         MarcusLogStore.append("Island recognizer error $error (wake=$wasWake, oneShot=$wasOneShot)")
+                        // The silent on-device engine often lacks the language pack
+                        // (12/13), or fails outright on some phones (3/5/9/11). Then
+                        // "Hey Marcus" can never be heard: switch to the cloud engine
+                        // for good instead of retrying a dead engine forever.
+                        if (wasWake && currentWakeOnDevice && error != SpeechRecognizer.ERROR_NO_MATCH &&
+                            error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && error != SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                        ) {
+                            onDeviceWakeBroken = true
+                            wakeFailureCount = 0
+                            MarcusLogStore.append("Island: on-device wake engine failed ($error) — switching to cloud engine")
+                        }
                         lastRecognizerError = error
                         lastRecognizerErrorMs = SystemClock.uptimeMillis()
                         refreshDiagnosticsSafe()
@@ -1827,6 +1888,12 @@ class FloatingChatHeadService : Service() {
                     }
 
                     override fun onResults(results: Bundle?) {
+<<<<<<< HEAD
+=======
+                        // A newer recogniser owns the microphone now: this one is stale.
+                        if (generation != recognizerGeneration) return
+                        WakeCueMute.unmuteSoon()
+>>>>>>> origin/main
                         val spoken = results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
@@ -1836,6 +1903,15 @@ class FloatingChatHeadService : Service() {
                         stopListeningInternal()
                         cancelSilenceDot()
                         cancelSilenceFollowUp()
+                        if (mode == ListenMode.WAKE && currentWakeOnDevice) {
+                            if (spoken.isEmpty()) {
+                                // Only count sessions where someone clearly spoke.
+                                if (sessionPeakRms > 5f && ++silentOnDeviceSessions >= 3) {
+                                    onDeviceWakeBroken = true
+                                    MarcusLogStore.append("Island: on-device wake engine hears nothing — switching to cloud engine")
+                                }
+                            } else silentOnDeviceSessions = 0
+                        }
                         if (spoken.isEmpty()) {
                             if (mode == ListenMode.WAKE && wakeSessionActive) {
                                 handler.postDelayed(wakeRestartRunnable, 250)
@@ -1887,10 +1963,15 @@ class FloatingChatHeadService : Service() {
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra("android.speech.extra.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 1800L)
                 }
+                // Cue beep ko dabane ke liye: session start se pehle streams mute,
+                // onReadyForSpeech par wapas. (apply-block ke andar `this` recognizer
+                // hai, isliye service ka explicit naam.)
+                WakeCueMute.mute(this@FloatingChatHeadService)
                 startListening(intent)
             }
         } catch (e: Exception) {
             MarcusLogStore.append("Voice recognizer could not start: ${e.message}")
+            WakeCueMute.unmute()
             stopListeningInternal()
             voiceSessionActive = false
             goDot()
@@ -2072,6 +2153,53 @@ class FloatingChatHeadService : Service() {
         )
     }
 
+<<<<<<< HEAD
+=======
+    /**
+     * The cloud recogniser beeps through the system/notification sonification
+     * streams. Only when we are forced onto it, hush exactly those two for a
+     * moment around the session start; media, calls and alarms are never
+     * touched, and a stream that the user already muted stays muted.
+     */
+    private fun hushSonification(ms: Long = 700L) {
+        val audio = runCatching { getSystemService(AudioManager::class.java) }.getOrNull() ?: return
+        val streams = intArrayOf(AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION)
+        val wereMuted = BooleanArray(streams.size) { index ->
+            runCatching { audio.isStreamMute(streams[index]) }.getOrDefault(false)
+        }
+        streams.indices.forEach { index ->
+            if (!wereMuted[index]) runCatching { audio.adjustStreamVolume(streams[index], AudioManager.ADJUST_MUTE, 0) }
+        }
+        handler.postDelayed({
+            streams.indices.forEach { index ->
+                if (!wereMuted[index]) runCatching { audio.adjustStreamVolume(streams[index], AudioManager.ADJUST_UNMUTE, 0) }
+            }
+        }, ms)
+    }
+
+    /** "Marcus" … silence: one short greeting, then back to the resting dot. */
+    private fun greetSilentWake() {
+        if (!wakeTurnOpen) return
+        wakeTurnOpen = false
+        val line = MarcusPersonaEngine.wakeGreeting(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+        MarcusLogStore.append("Island: wake turn empty — greeting")
+        // Greeting TTS mute window mein na jaaye — turant awaaz wapas.
+        WakeCueMute.unmute()
+        if (islandMode == IslandMode.EXPANDED) {
+            detailText.text = line
+            detailScroll.visibility = View.VISIBLE
+            fitDetailHeight()
+        }
+        runCatching {
+            MarcusVoiceEngine.speak(
+                applicationContext, line,
+                OperatorProfileStore(applicationContext).profile.language
+            )
+        }
+        goDot()
+    }
+
+>>>>>>> origin/main
     // ------------------------------------------------------------ command flow
 
     private fun submitCommand(command: String, source: String) {
@@ -2420,6 +2548,7 @@ class FloatingChatHeadService : Service() {
 
     override fun onDestroy() {
         _running.value = false
+        WakeCueMute.unmute()
         morphAnimator?.cancel()
         MarcusVoiceEngine.setSpeakingListener(null)
         if (::auraOrb.isInitialized) auraOrb.stopAura()

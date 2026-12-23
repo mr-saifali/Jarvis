@@ -41,9 +41,9 @@ import kotlin.math.pow
 class LogoIntroView(context: Context) : View(context) {
 
     companion object {
-        const val DURATION_MS = 1200L
+        const val DURATION_MS = 1500L
         /** When the emblem reaches the mini core — reveal the nudge content from here. */
-        const val LANDING_MS = 900L
+        const val LANDING_MS = 1125L
     }
 
     /** Where the emblem should land (centre of the mini core), in this view's coordinates. */
@@ -147,6 +147,23 @@ class LogoIntroView(context: Context) : View(context) {
         val p = mood.primary
         val s = mood.secondary
 
+        // 0 — charge-up: sparks spiral in from a wide ring and collapse into the
+        // camera point just before ignition, like the island drawing power.
+        val charge = seg(t, 0f, 0.12f)
+        if (charge < 1f) {
+            val inv = 1f - easeOutCubic(charge)
+            for (i in 0 until 14) {
+                val a = (i / 14f) * 6.2832f + charge * 2.6f
+                val rr = lerp(4f * density, w * 0.42f, inv)
+                val px = cx + kotlin.math.cos(a) * rr
+                val py = cy + kotlin.math.sin(a) * rr * 0.45f
+                sparklePaint.color = IslandPalette.withAlpha(if (i % 2 == 0) p else s, (230 * (0.3f + 0.7f * charge)).toInt())
+                sparklePaint.strokeWidth = (1.2f + 1.6f * charge) * density
+                val tail = 6f * density * inv
+                canvas.drawLine(px, py, px + kotlin.math.cos(a + 1.57f) * tail, py + kotlin.math.sin(a + 1.57f) * tail * 0.45f, sparklePaint)
+            }
+        }
+
         // 1 — ignition flare at centre.
         val flare = bell(t, 0f, 0.1f, 0.5f)
         if (flare > 0.01f) {
@@ -173,13 +190,43 @@ class LogoIntroView(context: Context) : View(context) {
             drawStreak(canvas, cx, cy, reach * 1.1f, 6f * density, streak * 0.45f, p, hot = false)
         }
 
-        // Shockwave ring.
-        val ringT = seg(t, 0.06f, 0.6f)
-        if (ringT > 0f && ringT < 1f) {
-            val r = lerp(h * 0.2f, w * 0.62f, easeOutCubic(ringT))
-            ringPaint.strokeWidth = lerp(2.4f, 0.6f, ringT) * density
-            ringPaint.color = IslandPalette.withAlpha(p, (170 * (1f - ringT)).toInt())
-            canvas.drawCircle(cx, cy, r, ringPaint)
+        // Shockwave rings: primary, then a chromatic echo in the secondary hue.
+        for ((k, col) in listOf(p, s).withIndex()) {
+            val ringT = seg(t, 0.06f + 0.07f * k, 0.6f + 0.07f * k)
+            if (ringT > 0f && ringT < 1f) {
+                val r = lerp(h * 0.2f, w * 0.62f, easeOutCubic(ringT))
+                ringPaint.strokeWidth = lerp(2.4f, 0.6f, ringT) * density
+                ringPaint.color = IslandPalette.withAlpha(col, ((170 - 50 * k) * (1f - ringT)).toInt())
+                canvas.drawCircle(cx, cy, r, ringPaint)
+            }
+        }
+
+        // Landing: sparks burst out of the mini core and a holographic scan
+        // sweeps the glass once, then the nudge is live.
+        val burst = seg(t, 0.74f, 1f)
+        if (burst > 0f && burst < 1f) {
+            val target0 = landingPoint?.invoke() ?: PointF(h / 2f, cy)
+            val e = easeOutCubic(burst)
+            for (i in 0 until 16) {
+                val a = (i / 16f) * 6.2832f + i * 0.37f
+                val speed = (0.6f + (i * 7 % 5) / 5f) * h * 1.1f
+                val px = target0.x + kotlin.math.cos(a) * speed * e
+                val py = target0.y + kotlin.math.sin(a) * speed * e * 0.7f + h * 0.25f * burst * burst
+                sparklePaint.color = IslandPalette.withAlpha(if (i % 3 == 0) Color.WHITE else if (i % 2 == 0) p else s, (240 * (1f - burst)).toInt())
+                sparklePaint.strokeWidth = 1.6f * density * (1f - burst * 0.6f)
+                canvas.drawPoint(px, py, sparklePaint)
+            }
+            val scan = seg(t, 0.8f, 1f)
+            if (scan > 0f && scan < 1f) {
+                val x = lerp(-w * 0.1f, w * 1.1f, easeInOutCubic(scan))
+                val band = w * 0.08f
+                flarePaint.shader = LinearGradient(
+                    x - band, 0f, x + band, 0f,
+                    intArrayOf(Color.TRANSPARENT, IslandPalette.withAlpha(IslandPalette.lerp(p, Color.WHITE, 0.5f), (110 * (1f - scan)).toInt()), Color.TRANSPARENT),
+                    null, Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(x - band, 0f, x + band, h, flarePaint)
+            }
         }
 
         // 2 — emblem title card, 3 — hand-off flight to the mini core.
