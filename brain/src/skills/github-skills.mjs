@@ -20,13 +20,36 @@ export function githubConfig(env = process.env) {
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
-  return { token: String(env.GITHUB_TOKEN || "").trim(), repos };
+  // One GitHub account can only touch its own repos, so every owner gets its own
+  // token: GITHUB_TOKEN_SAIFALI369 for that account, GITHUB_TOKEN as the default.
+  const ownerTokens = {};
+  for (const [key, value] of Object.entries(env)) {
+    const match = key.match(/^GITHUB_TOKEN_([A-Z0-9_]+)$/);
+    if (match && value) ownerTokens[match[1].replace(/_/g, "-").toLowerCase()] = String(value).trim();
+  }
+  return { token: String(env.GITHUB_TOKEN || "").trim(), ownerTokens, repos };
 }
 
-export function isGithubCommand(text) {
+/** The token that actually owns [repo]; the default token is the fallback. */
+export function tokenForRepo(config, repo) {
+  const owner = String(repo || "").split("/")[0].toLowerCase();
+  const tokens = config.ownerTokens || {};
+  return (
+    tokens[owner] ||
+    tokens[owner.replace(/-/g, "")] ||
+    Object.entries(tokens).find(([key]) => key.replace(/-/g, "") === owner.replace(/-/g, ""))?.[1] ||
+    config.token ||
+    ""
+  );
+}
+
+export function isGithubCommand(text, repos = []) {
   const value = String(text || "").toLowerCase();
   if (!value) return false;
+  // Naming an allowed repo ("digimen ke branches") is enough on its own.
+  if (repos.some((repo) => value.includes(String(repo).split("/")[1].toLowerCase()))) return true;
   return (
+    /\bci\b/.test(value) ||
     /\bgithub\b/.test(value) ||
     /\brepos?(?:itory)?\b/.test(value) ||
     /\bpull request\b/.test(value) ||
@@ -54,7 +77,12 @@ function pickRepo(text, config) {
     if (!allowed) return { error: `Repo ${match[1]}/${match[2]} allowlist me nahi hai.` };
     return { repo: allowed };
   }
-  return { repo: config.repos[0] };
+  // No owner/repo typed: pick the allowed repo the message names ("digimen").
+  const named = config.repos.find((repo) => {
+    const name = repo.split("/")[1].toLowerCase();
+    return raw.toLowerCase().includes(name);
+  });
+  return { repo: named || config.repos[0] };
 }
 
 function headers(config) {
@@ -348,14 +376,15 @@ export async function runGithubSkill(text, { env = process.env, fetchImpl = fetc
     }
   }
 
-  if (!isGithubCommand(message)) return null;
   const config = githubConfig(env);
+  if (!isGithubCommand(message, config.repos)) return null;
 
   const repoPick = pickRepo(message, config);
   if (repoPick.error) {
     return { kind: "skill", skill: "github", summary: repoPick.error, status: "failed", ok: false };
   }
   const repo = repoPick.repo;
+  config.token = tokenForRepo(config, repo);
   const prNumber = message.match(/\b(?:pr|pull\s*request|pull)\s*#?\s*(\d{1,5})\b/i)?.[1];
 
   try {

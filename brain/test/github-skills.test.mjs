@@ -167,3 +167,38 @@ test("a file update is confirmed before a branch is created", async () => {
   const put = fetchImpl.calls.find((call) => call.method === "PUT");
   assert.equal(Buffer.from(put.body.content, "base64").toString("utf8"), "hello world");
 });
+
+test("a second GitHub account uses its own token", async () => {
+  const multi = {
+    GITHUB_TOKEN: "token_for_saifali",
+    GITHUB_TOKEN_SAIFALI369: "token_for_digimen",
+    GITHUB_ALLOWED_REPOS: "mr-saifali/Jarvis,Saifali369/digimen"
+  };
+  const seen = [];
+  const fetchImpl = async (url, options = {}) => {
+    seen.push({ url, auth: options.headers?.Authorization });
+    return json(200, { check_runs: [] });
+  };
+  await runGithubSkill("Saifali369/digimen CI status", { env: multi, fetchImpl });
+  assert.match(seen[0].url, /repos\/Saifali369\/digimen/);
+  assert.equal(seen[0].auth, "Bearer token_for_digimen");
+
+  seen.length = 0;
+  await runGithubSkill("github CI status", { env: multi, fetchImpl });
+  assert.match(seen[0].url, /repos\/mr-saifali\/Jarvis/);
+  assert.equal(seen[0].auth, "Bearer token_for_saifali");
+});
+
+test("a repo can be chosen by its name alone", async () => {
+  const multi = {
+    GITHUB_TOKEN: "t1",
+    GITHUB_ALLOWED_REPOS: "mr-saifali/Jarvis,Saifali369/digimen"
+  };
+  const seen = [];
+  const fetchImpl = async (url) => {
+    seen.push(String(url));
+    return json(200, {});
+  };
+  await runGithubSkill("digimen ke branches dikhao", { env: multi, fetchImpl });
+  assert.match(seen[0], /repos\/Saifali369\/digimen\/branches/);
+});
