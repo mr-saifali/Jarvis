@@ -52,8 +52,9 @@ class VoskWakeEngine(
         }
         return runCatching {
             stopInternal()
-            model = Model(context.assets, MODEL_ASSET)
-            recognizer = Recognizer(model, SAMPLE_RATE.toFloat())
+            val loaded = Model(context.assets, MODEL_ASSET)
+            model = loaded
+            recognizer = Recognizer(loaded, SAMPLE_RATE.toFloat())
             running.set(true)
             worker = Thread({ loop() }, "vosk-wake").apply { isDaemon = true; start() }
             Log.i(TAG, "wake engine started")
