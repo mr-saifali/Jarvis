@@ -37,7 +37,9 @@ export function isGithubCommand(text) {
     /\bbranch(?:es)?\b/.test(value) ||
     /\bissues?\b/.test(value) ||
     /\bcommits?\b/.test(value) ||
-    /\bclose\s+(?:pr|pull)\b/.test(value)
+    /\bclose\s+(?:pr|pull)\b/.test(value) ||
+    /\blogs?\b/.test(value) ||
+    /\b(?:search|grep)\b/.test(value)
   );
 }
 
@@ -176,6 +178,37 @@ async function runInfo(config, repo, runId, fetchImpl) {
   ]);
   const list = (jobs?.jobs || []).map((job) => `${job.name}=${job.conclusion || job.status}`).join(", ");
   return `Run ${runId}: ${run.name || run.workflow_id} · ${run.head_branch} · ${run.conclusion || run.status}${list ? `\n${list}` : ""}`;
+}
+
+/** Why a run failed: the failing check's annotations, trimmed to real errors. */
+async function failureOf(config, repo, runId, fetchImpl) {
+  const run = await api(config, `/repos/${repo}/actions/runs/${runId}`, { fetchImpl });
+  const sha = run?.head_sha;
+  if (!sha) return `Run ${runId} ka sha nahi mila.`;
+  const checks = await api(config, `/repos/${repo}/commits/${sha}/check-runs?per_page=30`, { fetchImpl });
+  const failing = (checks?.check_runs || []).filter((check) => check.conclusion === "failure");
+  if (!failing.length) return `Run ${runId} me koi failing check nahi mila (${run.conclusion || run.status}).`;
+  const lines = [];
+  for (const check of failing.slice(0, 2)) {
+    lines.push(`${check.name}: failed`);
+    try {
+      const annotations = await api(config, `/repos/${repo}/check-runs/${check.id}/annotations`, { fetchImpl });
+      for (const note of (annotations || []).slice(0, 4)) {
+        lines.push(`  ${short(note.message, 160)}`);
+      }
+    } catch {
+      lines.push("  (annotations nahi mili)");
+    }
+  }
+  return `Run ${runId} failure:\n${lines.join("\n")}`;
+}
+
+async function codeSearch(config, repo, query, fetchImpl) {
+  if (!config.token) return "Code search ke liye GITHUB_TOKEN chahiye.";
+  const data = await api(config, `/search/code?q=${encodeURIComponent(`${query} repo:${repo}`)}&per_page=8`, { fetchImpl });
+  const items = data?.items || [];
+  if (!items.length) return `"${short(query, 40)}" kisi file me nahi mila.`;
+  return `"${short(query, 40)}" mila:\n${items.map((item) => item.path).join("\n")}`;
 }
 
 // --------------------------------------------------------------- write intents
@@ -446,8 +479,18 @@ export async function runGithubSkill(text, { env = process.env, fetchImpl = fetc
     if (fileMatch) {
       return { kind: "skill", skill: "github", summary: await readFile(config, repo, fileMatch[1], fetchImpl), status: "answered", ok: true };
     }
+    if (runId && /\b(?:log|logs|error|fail|failed|failure|why|kyun|kya hua)\b/i.test(lower)) {
+      return { kind: "skill", skill: "github", summary: await failureOf(config, repo, runId, fetchImpl), status: "answered", ok: true };
+    }
     if (runId) {
       return { kind: "skill", skill: "github", summary: await runInfo(config, repo, runId, fetchImpl), status: "answered", ok: true };
+    }
+    const searchMatch = message.match(/\b(?:search|grep|dhoondo?|kahan)\b[^:]*?\b(?:code|repo|file|files)?\s*(?:me|for|:)?\s*["']?([\w./ -]{2,60})["']?$/i);
+    if (searchMatch && /\b(?:search|grep|dhoondo?|kahan)\b/i.test(lower)) {
+      if (!config.token) {
+        return { kind: "skill", skill: "github", summary: "Code search ke liye GITHUB_TOKEN chahiye.", status: "failed", ok: false };
+      }
+      return { kind: "skill", skill: "github", summary: await codeSearch(config, repo, searchMatch[1].trim(), fetchImpl), status: "answered", ok: true };
     }
     if (/\bbranch(?:es)?\b/i.test(lower)) {
       return { kind: "skill", skill: "github", summary: await listBranches(config, repo, fetchImpl), status: "answered", ok: true };
