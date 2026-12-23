@@ -46,7 +46,7 @@ class MarcusPersonaEngineTest {
         assertTrue(instruction.contains("Never claim an action succeeded without a real receipt."))
         assertTrue(instruction.contains("Hindi, Hinglish or English"))
         assertTrue(instruction.contains("Never roleplay as a human"))
-        assertTrue(instruction.contains("never answering to any name other than Marcus"))
+        assertTrue(instruction.contains("never answer to any name other than Marcus"))
         assertFalse(instruction.contains("Stark"))
     }
 
