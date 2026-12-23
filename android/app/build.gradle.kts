@@ -44,6 +44,26 @@ android {
         }
     }
 
+    // Store the native libraries compressed inside the APK instead of raw:
+    // the sherpa-onnx/onnxruntime .so files are the bulk of the download and
+    // this alone saves roughly a third of the APK. They are extracted once at
+    // install time, so nothing changes at runtime.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += listOf(
+                "META-INF/*.kotlin_module",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1"
+            )
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
