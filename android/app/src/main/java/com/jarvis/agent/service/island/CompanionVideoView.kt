@@ -25,12 +25,14 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Cinematic hero for the expanded island: a looping 3D-animated anime companion
- * (she spins, plays with her orb and works the holo panels) inside a rounded
- * 16:9 window, with a mood-tinted glow rim, voice-reactive zoom, a soft light
- * sweep on entrance and a flash when an answer lands.
+ * Cinematic companion for the expanded island: the user's anime girl in her
+ * emerald aurora night, as four looping clips (idle, listening, thinking,
+ * answering). Each mood crossfades into its clip, so she reacts to what is
+ * happening; all clips start and end on the same frame, so loops are seamless.
+ * Mood-tinted glow rim, voice-reactive push-in, entrance light sweep and a
+ * flash when an answer lands.
  *
- * Pure presentation: if the video can't play, a still poster shows instead.
+ * Pure presentation: if a clip can't play, the still poster shows instead.
  */
 class CompanionVideoView(context: Context) : FrameLayout(context) {
 
@@ -39,7 +41,8 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
         set(value) {
             if (value == blend.target) return
             blend.set(value)
-            applySpeed()
+            switchClip(clipFor(value))
+            applySpeed(active)
             overlay.invalidate()
         }
 
@@ -55,20 +58,98 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
     var keepAspect = true
         set(value) { field = value; requestLayout() }
 
-    private var videoW = 0
-    private var videoH = 0
-
     private val poster = ImageView(context).apply {
-        scaleType = ImageView.ScaleType.CENTER_CROP
+        scaleType = ImageView.ScaleType.MATRIX
         runCatching { setImageResource(R.drawable.marcus_companion_poster) }
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    private val texture = TextureView(context).apply { alpha = 0f }
+
+    /** One video layer with its own player; two of them crossfade between moods. */
+    private inner class Slot {
+        val texture = TextureView(context).apply { alpha = 0f }
+        var player: MediaPlayer? = null
+        var surface: Surface? = null
+        var prepared = false
+        var clip = 0
+        var videoW = 0
+        var videoH = 0
+        /** A clip was asked for before the surface existed; open it once it does. */
+        var pending = false
+
+        init {
+            texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                    surface = Surface(st)
+                    if (this@Slot === active || pending) open(clip.takeIf { it != 0 } ?: clipFor(blend.target), fadeIn = true)
+                }
+                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = crop()
+                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                    release()
+                    surface?.release()
+                    surface = null
+                    return true
+                }
+                override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+            }
+        }
+
+        fun open(res: Int, fadeIn: Boolean) {
+            val s = surface ?: run { clip = res; pending = true; return }
+            pending = false
+            release()
+            clip = res
+            runCatching {
+                val afd = resources.openRawResourceFd(res) ?: return
+                val mp = MediaPlayer()
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                afd.close()
+                mp.setSurface(s)
+                mp.isLooping = true
+                mp.setVolume(0f, 0f)
+                mp.setOnPreparedListener {
+                    prepared = true
+                    applySpeed(this)
+                    if (visibleNow) it.start()
+                }
+                mp.setOnVideoSizeChangedListener { _, vw, vh ->
+                    videoW = vw; videoH = vh
+                    crop()
+                }
+                mp.setOnInfoListener { _, what, _ ->
+                    if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && fadeIn) {
+                        crossfadeTo(this)
+                    }
+                    false
+                }
+                mp.setOnErrorListener { _, _, _ ->
+                    texture.alpha = 0f
+                    true
+                }
+                player = mp
+                mp.prepareAsync()
+            }.onFailure { texture.alpha = 0f }
+        }
+
+        fun release() {
+            prepared = false
+            runCatching { player?.release() }
+            player = null
+        }
+
+        /** Fills the panel; bias toward the top so her face always stays in frame. */
+        fun crop() {
+            val vw = texture.width.toFloat()
+            val vh = texture.height.toFloat()
+            if (vw <= 0f || vh <= 0f || videoW <= 0 || videoH <= 0) return
+            texture.setTransform(cropMatrix(vw, vh, videoW.toFloat(), videoH.toFloat()))
+        }
+    }
+
+    private val slotA = Slot()
+    private val slotB = Slot()
+    private var active = slotA
     private val overlay = Overlay(context)
 
-    private var player: MediaPlayer? = null
-    private var surface: Surface? = null
-    private var prepared = false
     private var visibleNow = false
     private var entranceStartMs = -1L
     private var cheerUntilMs = 0L
@@ -81,24 +162,84 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
                 outline.setRoundRect(0, 0, view.width, view.height, cornerPx)
             }
         }
-        setBackgroundColor(Color.rgb(8, 5, 18))
+        setBackgroundColor(Color.rgb(4, 14, 10))
         addView(poster, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(texture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(slotA.texture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(slotB.texture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                surface = Surface(st)
-                openPlayer()
-            }
-            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = applyCrop()
-            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                releasePlayer()
-                surface?.release()
-                surface = null
-                return true
-            }
-            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+        slotA.clip = clipFor(IslandMood.IDLE)
+    }
+
+    /**
+     * Clip per mood. Only the idle clip ships for now; listening / thinking /
+     * answering clips slot in here (marcus_clip_listening etc.) when added.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    private fun clipFor(m: IslandMood): Int = R.raw.marcus_clip_idle
+
+    private fun speedFor(m: IslandMood): Float = when (m) {
+        IslandMood.THINKING -> 1.2f
+        IslandMood.SPEAKING -> 1.1f
+        IslandMood.LISTENING -> 0.9f
+        else -> 1f
+    }
+
+    private fun applySpeed(slot: Slot) {
+        val p = slot.player ?: return
+        if (!slot.prepared || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M) return
+        runCatching {
+            val wasPlaying = p.isPlaying
+            p.playbackParams = p.playbackParams.setSpeed(speedFor(blend.target))
+            if (!wasPlaying) p.pause()
         }
+    }
+
+    /** Opens the mood's clip on the idle layer; it fades in over the current one once it renders. */
+    private fun switchClip(res: Int) {
+        if (active.clip == res && active.player != null) return
+        val next = if (active === slotA) slotB else slotA
+        if (next.clip == res && next.player != null) { crossfadeTo(next); return }
+        next.open(res, fadeIn = true)
+    }
+
+    private fun crossfadeTo(slot: Slot) {
+        val old = if (slot === slotA) slotB else slotA
+        active = slot
+        slot.texture.bringToFront()
+        overlay.bringToFront()
+        slot.texture.animate().cancel()
+        slot.texture.animate().alpha(1f).setDuration(420).withEndAction {
+            if (active === slot) {
+                old.texture.alpha = 0f
+                old.release()
+            }
+        }.start()
+    }
+
+    private fun cropMatrix(vw: Float, vh: Float, srcW: Float, srcH: Float): android.graphics.Matrix {
+        val videoAspect = srcW / srcH
+        val viewAspect = vw / vh
+        val sx: Float
+        val sy: Float
+        if (videoAspect > viewAspect) { sx = videoAspect / viewAspect; sy = 1f } else { sx = 1f; sy = viewAspect / videoAspect }
+        val m = android.graphics.Matrix()
+        // Pivot near the top: short, wide panels lose the bottom (knees), not her face.
+        m.setScale(sx, sy, vw / 2f, vh * 0.12f)
+        return m
+    }
+
+    private fun cropPoster() {
+        val d = poster.drawable ?: return
+        val vw = poster.width.toFloat()
+        val vh = poster.height.toFloat()
+        if (vw <= 0f || vh <= 0f || d.intrinsicWidth <= 0) return
+        val scale = maxOf(vw / d.intrinsicWidth, vh / d.intrinsicHeight)
+        val m = android.graphics.Matrix()
+        m.setScale(scale, scale)
+        val dx = (vw - d.intrinsicWidth * scale) / 2f
+        val dy = (vh - d.intrinsicHeight * scale) * 0.12f
+        m.postTranslate(dx, dy)
+        poster.imageMatrix = m
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -121,7 +262,7 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
         entranceStartMs = SystemClock.uptimeMillis()
         scaleX = 0.9f; scaleY = 0.9f
         animate().scaleX(1f).scaleY(1f).setDuration(620).setInterpolator(OvershootInterpolator(1.3f)).start()
-        runCatching { player?.takeIf { prepared }?.seekTo(0) }
+        runCatching { active.player?.takeIf { active.prepared }?.seekTo(0) }
         overlay.invalidate()
     }
 
@@ -134,95 +275,26 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         visibleNow = isVisible
-        runCatching {
-            val p = player ?: return@runCatching
-            if (!prepared) return@runCatching
+        for (slot in listOf(slotA, slotB)) runCatching {
+            val p = slot.player ?: return@runCatching
+            if (!slot.prepared) return@runCatching
             if (isVisible && !p.isPlaying) p.start() else if (!isVisible && p.isPlaying) p.pause()
         }
         if (isVisible) overlay.invalidate()
     }
 
     override fun onDetachedFromWindow() {
-        releasePlayer()
+        slotA.release()
+        slotB.release()
         super.onDetachedFromWindow()
-    }
-
-    private fun openPlayer() {
-        val s = surface ?: return
-        releasePlayer()
-        runCatching {
-            val afd = resources.openRawResourceFd(R.raw.marcus_companion_loop) ?: return
-            val mp = MediaPlayer()
-            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-            afd.close()
-            mp.setSurface(s)
-            mp.isLooping = true
-            mp.setVolume(0f, 0f)
-            mp.setOnPreparedListener {
-                prepared = true
-                applySpeed()
-                if (visibleNow) it.start()
-            }
-            mp.setOnVideoSizeChangedListener { _, vw, vh ->
-                videoW = vw; videoH = vh
-                applyCrop()
-            }
-            mp.setOnInfoListener { _, what, _ ->
-                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
-                    texture.animate().alpha(1f).setDuration(260).start()
-                }
-                false
-            }
-            mp.setOnErrorListener { _, _, _ ->
-                texture.alpha = 0f // poster stays visible
-                true
-            }
-            player = mp
-            mp.prepareAsync()
-        }.onFailure { texture.alpha = 0f }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         invalidateOutline()
-        applyCrop()
-    }
-
-    /** Centre-crops the footage into whatever shape the view has (no stretching). */
-    private fun applyCrop() {
-        val vw = texture.width.toFloat()
-        val vh = texture.height.toFloat()
-        if (vw <= 0f || vh <= 0f || videoW <= 0 || videoH <= 0) return
-        val videoAspect = videoW.toFloat() / videoH
-        val viewAspect = vw / vh
-        val sx: Float
-        val sy: Float
-        if (videoAspect > viewAspect) { sx = videoAspect / viewAspect; sy = 1f } else { sx = 1f; sy = viewAspect / videoAspect }
-        // Bias slightly upward so her face stays in frame in short, wide panels.
-        val m = android.graphics.Matrix()
-        m.setScale(sx, sy, vw / 2f, vh * 0.42f)
-        texture.setTransform(m)
-    }
-
-    private fun releasePlayer() {
-        prepared = false
-        runCatching { player?.release() }
-        player = null
-    }
-
-    private fun applySpeed() {
-        val p = player ?: return
-        if (!prepared) return
-        val speed = when (blend.target) {
-            IslandMood.THINKING -> 1.25f
-            IslandMood.SPEAKING -> 1.1f
-            else -> 1f
-        }
-        runCatching {
-            val wasPlaying = p.isPlaying
-            p.playbackParams = p.playbackParams.setSpeed(speed)
-            if (!wasPlaying && !visibleNow) p.pause()
-        }
+        slotA.crop()
+        slotB.crop()
+        post { cropPoster() }
     }
 
     /** Glow rim, vignette, bottom fade, entrance light sweep and answer flash. */
@@ -256,16 +328,15 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
                 IslandMood.SPEAKING -> 0.03f * v
                 else -> 0.008f * sin(t * 2f * PI.toFloat() / 6f)
             }
-            texture.scaleX = zoom; texture.scaleY = zoom
-            poster.scaleX = zoom; poster.scaleY = zoom
+            for (v2 in listOf(slotA.texture, slotB.texture, poster)) { v2.pivotY = 0f; v2.scaleX = zoom; v2.scaleY = zoom }
 
             if (shadedW != width || shadedH != height) {
                 shadedW = width; shadedH = height
                 fadeShader = if (keepAspect) LinearGradient(0f, h * 0.55f, 0f, h,
-                    Color.argb(0, 8, 5, 18), Color.argb(215, 8, 5, 18), Shader.TileMode.CLAMP)
+                    Color.argb(0, 4, 14, 10), Color.argb(215, 4, 14, 10), Shader.TileMode.CLAMP)
                 else LinearGradient(0f, 0f, 0f, h,
-                    intArrayOf(Color.argb(70, 4, 2, 10), Color.argb(40, 4, 2, 10), Color.argb(170, 4, 2, 10)),
-                    floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+                    intArrayOf(Color.argb(40, 2, 8, 6), Color.argb(10, 2, 8, 6), Color.argb(175, 2, 8, 6)),
+                    floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
                 vignette = RadialGradient(w / 2f, h / 2f, w * 0.75f,
                     intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(150, 0, 0, 0)),
                     floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
