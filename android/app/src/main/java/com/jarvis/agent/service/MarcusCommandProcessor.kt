@@ -2,6 +2,8 @@ package com.jarvis.agent.service
 
 import android.content.Context
 import com.jarvis.agent.abilities.AbilityCatalog
+import com.jarvis.agent.browser.ArenaBackgroundBridge
+import com.jarvis.agent.browser.ArenaCommandParser
 import com.jarvis.agent.browser.JarvisBrowserBridge
 import com.jarvis.agent.browser.JarvisBrowserResolver
 import com.jarvis.agent.data.MarcusApiClient
@@ -229,6 +231,33 @@ class MarcusCommandProcessor(context: Context) {
         }
 
         val prompt = MarcusPersonaEngine.stripWakeWord(input)
+        val arenaPrompt = ArenaCommandParser.submitPrompt(prompt)
+        if (arenaPrompt != null) {
+            ArenaBackgroundBridge.enqueue(appContext, arenaPrompt)
+            return finish(
+                CommandOutcome(
+                    "Arena ko background me bhej diya, ${profile.name}: '${arenaPrompt.take(160)}'. " +
+                        "Tum phone par apna kaam kar sakte ho; baad me 'Arena ka status btao' bolke jawab check karna.",
+                    CommandState.LOCAL_EXECUTED,
+                    profile,
+                    actionReceipts = listOf(
+                        CommandActionReceipt(
+                            label = "Arena background bridge",
+                            type = "arena_submit",
+                            status = "done",
+                            detail = arenaPrompt.take(300),
+                            source = "android"
+                        )
+                    )
+                ),
+                speakResponse
+            )
+        }
+        if (ArenaCommandParser.isStatusQuery(prompt)) {
+            val status = withContext(Dispatchers.Main) { ArenaBackgroundBridge.status(appContext) }
+            return finish(CommandOutcome(status.chatSummary(), CommandState.LOCAL_ANSWER, profile), speakResponse)
+        }
+
         val browserTarget = JarvisBrowserResolver.browserCommand(prompt)
         if (browserTarget != null) {
             val url = JarvisBrowserResolver.resolve(browserTarget)
