@@ -2,6 +2,8 @@ package com.jarvis.agent.service
 
 import android.content.Context
 import com.jarvis.agent.abilities.AbilityCatalog
+import com.jarvis.agent.browser.JarvisBrowserBridge
+import com.jarvis.agent.browser.JarvisBrowserResolver
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
@@ -227,6 +229,30 @@ class MarcusCommandProcessor(context: Context) {
         }
 
         val prompt = MarcusPersonaEngine.stripWakeWord(input)
+        val browserTarget = JarvisBrowserResolver.browserCommand(prompt)
+        if (browserTarget != null) {
+            val url = JarvisBrowserResolver.resolve(browserTarget)
+            JarvisBrowserBridge.open(browserTarget)
+            val label = if (browserTarget.isBlank()) "Google start page" else browserTarget
+            return finish(
+                CommandOutcome(
+                    "Opening Jarvis personal browser here on this phone, ${profile.name}: $label. " +
+                        "Check the page before trusting what loads.",
+                    CommandState.LOCAL_EXECUTED,
+                    profile,
+                    actionReceipts = listOf(
+                        CommandActionReceipt(
+                            label = "Jarvis personal browser",
+                            type = "browser_open",
+                            status = "done",
+                            detail = url,
+                            source = "android"
+                        )
+                    )
+                ),
+                speakResponse
+            )
+        }
         val routed = IntentRouter.route(prompt)
         if (routed.route == IntentRouter.Route.WAKE_ONLY) {
             return finish(

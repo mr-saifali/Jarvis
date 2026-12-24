@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'" />
+  <title>Jarvis Personal Browser</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="chrome">
+    <div id="tabs"></div>
+    <div id="toolbar">
+      <button data-action="back" title="Back">←</button>
+      <button data-action="forward" title="Forward">→</button>
+      <button data-action="reload" title="Reload">↻</button>
+      <button data-action="home" title="Home">⌂</button>
+      <form id="address-form">
+        <span class="lock" title="HTTPS only">🔒</span>
+        <input id="address" type="text" autocomplete="off" spellcheck="false"
+               placeholder="Search the web or type a website (Hinglish works)" />
+        <button type="submit" title="Go">Go</button>
+      </form>
+      <button data-action="bookmark" title="Bookmark">☆</button>
+      <button data-action="history" title="History and bookmarks">◷</button>
+      <button data-action="share" title="Open in system browser">↗</button>
+      <button data-action="private" id="private-btn" title="Private mode">Normal</button>
+      <button data-action="newtab" title="New tab">+</button>
+    </div>
+  </div>
+  <div id="library" hidden>
+    <div class="library-head">
+      <button data-library="history">History</button>
+      <button data-library="bookmarks">Bookmarks</button>
+      <span class="grow"></span>
+      <button data-library="clear">Clear history</button>
+      <button data-library="close">Close</button>
+    </div>
+    <div id="library-list"></div>
+  </div>
+  <div id="status"></div>
+  <script src="resolver.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
