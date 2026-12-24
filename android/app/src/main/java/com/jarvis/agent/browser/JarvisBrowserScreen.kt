@@ -1,15 +1,23 @@
 package com.jarvis.agent.browser
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.view.ViewGroup
-import android.widget.EditText
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,12 +63,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,20 +89,15 @@ import com.jarvis.agent.MarcusColors
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
-import com.jarvis.agent.marcusSafeInsetPadding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import org.mozilla.geckoview.AllowOrDeny
-import org.mozilla.geckoview.GeckoResult
-import org.mozilla.geckoview.GeckoSession
-import org.mozilla.geckoview.GeckoSessionSettings
-import org.mozilla.geckoview.GeckoView
-import org.mozilla.geckoview.WebResponse
+import androidx.compose.runtime.rememberCoroutineScope
+import com.jarvis.agent.marcusSafeInsetPadding
 
 /**
- * Jarvis personal browser — powered by Mozilla GeckoView (added via Gradle),
- * the same Firefox rendering engine. History and bookmarks stay on this phone;
- * private mode uses an isolated GeckoView private session and records nothing.
+ * Jarvis personal browser — an in-app WebView so Marcus can open and read the
+ * whole web without handing the user off to another browser. History and
+ * bookmarks stay on this phone; private mode never records history.
  */
 @Composable
 fun JarvisBrowserScreen(
@@ -106,7 +111,6 @@ fun JarvisBrowserScreen(
     val palette = MarcusColors.current
     val scope = rememberCoroutineScope()
     val brainApi = remember(context) { MarcusApiClient(MarcusConfig(context)) }
-    val runtime = remember(context) { JarvisGeckoRuntime.get(context) }
 
     var tabs by rememberSaveable { mutableStateOf(listOf("tab-1")) }
     var activeTab by rememberSaveable { mutableStateOf("tab-1") }
@@ -115,8 +119,6 @@ fun JarvisBrowserScreen(
     var currentTitle by rememberSaveable { mutableStateOf("Jarvis Browser") }
     var progress by remember { mutableIntStateOf(0) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    var backEnabled by remember { mutableStateOf(false) }
-    var forwardEnabled by remember { mutableStateOf(false) }
     var privateMode by rememberSaveable { mutableStateOf(false) }
     val privateModeState = remember { mutableStateOf(privateMode) }.apply { value = privateMode }
     var showLibrary by remember { mutableStateOf(false) }
@@ -124,222 +126,9 @@ fun JarvisBrowserScreen(
     var libraryTick by remember { mutableIntStateOf(0) }
     var bookmarked by remember { mutableStateOf(false) }
 
-    val sessions = remember { mutableMapOf<String, GeckoSession>() }
-    val sessionTabIds = remember { mutableMapOf<GeckoSession, String>() }
+    val webViewRef = remember { mutableStateOf<WebView?>(null) }
+    val tabStates = remember { mutableMapOf<String, Bundle>() }
     val tabUrls = rememberSaveable { mutableMapOf("tab-1" to JarvisBrowserResolver.HOME_URL) }
-    val geckoView = remember(context) { GeckoView(context) }
-    var attachedSession by remember { mutableStateOf<GeckoSession?>(null) }
-
-    fun sessionFor(tabId: String): GeckoSession {
-        sessions[tabId]?.let { return it }
-        val settings = GeckoSessionSettings.Builder()
-            .usePrivateMode(privateModeState.value)
-            .allowJavascript(true)
-            .build()
-        val session = GeckoSession(settings)
-        sessionTabIds[session] = tabId
-
-        session.setContentDelegate(object : GeckoSession.ContentDelegate {
-            override fun onTitleChange(session: GeckoSession, title: String?) {
-                if (sessionTabIds[session] != activeTab) return
-                currentTitle = title.orEmpty()
-            }
-
-            override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
-                // Never claim the file was saved; hand the download to Android.
-                runCatching {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse(response.uri))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                }.also { response.body?.close() }
-            }
-        })
-
-        session.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
-            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
-                if (sessionTabIds[session] == activeTab) backEnabled = canGoBack
-            }
-
-            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
-                if (sessionTabIds[session] == activeTab) forwardEnabled = canGoForward
-            }
-
-            override fun onLocationChange(
-                session: GeckoSession,
-                url: String?,
-                perms: List<GeckoSession.PermissionDelegate.ContentPermission>,
-                hasUserGesture: Boolean
-            ) {
-                if (url == null || !url.startsWith("https://")) return
-                val tab = sessionTabIds[session] ?: return
-                tabUrls[tab] = url
-                if (tab == activeTab) {
-                    currentUrl = url
-                    addressText = url
-                    loadError = null
-                }
-            }
-
-            override fun onLoadRequest(
-                session: GeckoSession,
-                request: GeckoSession.NavigationDelegate.LoadRequest
-            ): GeckoResult<AllowOrDeny>? {
-                val uri = request.uri
-                if (uri.startsWith("https://")) return null
-                if (uri.startsWith("http://")) {
-                    loadError = "Only HTTPS links are allowed in Jarvis Browser."
-                    return GeckoResult.fromValue(AllowOrDeny.DENY)
-                }
-                // External schemes (mailto:, tel:, app links) go to Android.
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }.onFailure {
-                    MarcusLogStore.append("Jarvis browser blocked external link: ${it.message}")
-                }
-                return GeckoResult.fromValue(AllowOrDeny.DENY)
-            }
-
-            override fun onLoadError(
-                session: GeckoSession,
-                uri: String?,
-                error: org.mozilla.geckoview.WebRequestError
-            ): GeckoResult<String>? {
-                if (sessionTabIds[session] != activeTab) return null
-                MarcusLogStore.append("Jarvis browser load error ${error.code}: $uri")
-                loadError = "Check your internet connection and try again. (code ${error.code})"
-                return null
-            }
-        })
-
-        session.setProgressDelegate(object : GeckoSession.ProgressDelegate {
-            override fun onPageStart(session: GeckoSession, url: String) {
-                if (sessionTabIds[session] == activeTab) loadError = null
-            }
-
-            override fun onProgressChange(session: GeckoSession, newProgress: Int) {
-                if (sessionTabIds[session] == activeTab) progress = newProgress
-            }
-
-            override fun onPageStop(session: GeckoSession, success: Boolean) {
-                if (sessionTabIds[session] != activeTab) return
-                progress = 100
-                if (!success || !currentUrl.startsWith("https://")) return
-                JarvisBrowserStore.recordHistory(context, currentTitle, currentUrl, privateModeState.value)
-                bookmarked = JarvisBrowserStore.isBookmarked(context, currentUrl)
-                libraryTick++
-            }
-        })
-
-        session.setPermissionDelegate(object : GeckoSession.PermissionDelegate {
-            override fun onAndroidPermissionsRequest(
-                session: GeckoSession,
-                permissions: Array<String>?,
-                callback: GeckoSession.PermissionDelegate.Callback
-            ) {
-                callback.reject()
-            }
-
-            override fun onContentPermissionRequest(
-                session: GeckoSession,
-                perm: GeckoSession.PermissionDelegate.ContentPermission
-            ): GeckoResult<Int> = GeckoResult.fromValue(
-                GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
-            )
-        })
-
-        session.setPromptDelegate(object : GeckoSession.PromptDelegate {
-            override fun onAlertPrompt(
-                session: GeckoSession,
-                prompt: GeckoSession.PromptDelegate.AlertPrompt
-            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
-                val res = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
-                AlertDialog.Builder(context)
-                    .setTitle(prompt.title)
-                    .setMessage(prompt.message)
-                    .setPositiveButton(android.R.string.ok) { _, _ -> }
-                    .setOnDismissListener { if (!prompt.isComplete) res.complete(prompt.dismiss()) }
-                    .show()
-                return res
-            }
-
-            override fun onButtonPrompt(
-                session: GeckoSession,
-                prompt: GeckoSession.PromptDelegate.ButtonPrompt
-            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
-                val res = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
-                AlertDialog.Builder(context)
-                    .setTitle(prompt.title)
-                    .setMessage(prompt.message)
-                    .setPositiveButton(android.R.string.ok) { _, _ ->
-                        res.complete(prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.POSITIVE))
-                    }
-                    .setNegativeButton(android.R.string.cancel) { _, _ ->
-                        res.complete(prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.NEGATIVE))
-                    }
-                    .setOnDismissListener { if (!prompt.isComplete) res.complete(prompt.dismiss()) }
-                    .show()
-                return res
-            }
-
-            override fun onTextPrompt(
-                session: GeckoSession,
-                prompt: GeckoSession.PromptDelegate.TextPrompt
-            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
-                val res = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
-                val input = EditText(context).apply { setText(prompt.defaultValue) }
-                AlertDialog.Builder(context)
-                    .setTitle(prompt.title)
-                    .setMessage(prompt.message)
-                    .setView(input)
-                    .setPositiveButton(android.R.string.ok) { _, _ ->
-                        res.complete(prompt.confirm(input.text.toString()))
-                    }
-                    .setNegativeButton(android.R.string.cancel) { _, _ ->
-                        res.complete(prompt.dismiss())
-                    }
-                    .setOnDismissListener { if (!prompt.isComplete) res.complete(prompt.dismiss()) }
-                    .show()
-                return res
-            }
-        })
-
-        session.open(runtime)
-        sessions[tabId] = session
-        return session
-    }
-
-    fun load(tabId: String, url: String) {
-        sessionFor(tabId).load(GeckoSession.Loader().uri(url))
-    }
-
-    fun navigate(raw: String) {
-        val local = JarvisBrowserResolver.resolve(raw)
-        loadError = null
-        addressText = local
-        currentUrl = local
-        tabUrls[activeTab] = local
-        load(activeTab, local)
-
-        // Optional read-only upgrade through the Brain's existing browser
-        // resolver (NCERT/app/book patterns), only while this query is still
-        // the current page. Offline or unpaired? Local search already loaded.
-        if (!JarvisBrowserResolver.isUrlLike(raw)) {
-            val requestedTab = activeTab
-            scope.launch(Dispatchers.IO) {
-                val better = brainApi.resolveBrowserUrl(raw.trim().take(200)) ?: return@launch
-                launch(Dispatchers.Main) {
-                    if (activeTab == requestedTab && currentUrl == local && addressText == local && better != local) {
-                        addressText = better
-                        currentUrl = better
-                        tabUrls[activeTab] = better
-                        loadError = null
-                        load(requestedTab, better)
-                    }
-                }
-            }
-        }
-    }
 
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -350,7 +139,9 @@ fun JarvisBrowserScreen(
                 ?.firstOrNull()
                 .orEmpty()
             if (spoken.isNotBlank()) {
-                navigate(spoken)
+                val url = JarvisBrowserResolver.resolve(spoken)
+                addressText = url
+                webViewRef.value?.loadUrl(url)
             }
         }
     }
@@ -375,11 +166,36 @@ fun JarvisBrowserScreen(
         }
     }
 
-    fun closeTab() {
-        sessions.remove(activeTab)?.let { session ->
-            sessionTabIds.remove(session)
-            session.close()
+    fun navigate(raw: String) {
+        val local = JarvisBrowserResolver.resolve(raw)
+        loadError = null
+        addressText = local
+        currentUrl = local
+        tabUrls[activeTab] = local
+        webViewRef.value?.loadUrl(local)
+
+        // Optional read-only upgrade through the Brain's existing browser
+        // resolver (NCERT/app/book patterns), only while this query is still
+        // the current page. Offline or unpaired? Local search already loaded.
+        if (!JarvisBrowserResolver.isUrlLike(raw)) {
+            val requestedTab = activeTab
+            scope.launch(Dispatchers.IO) {
+                val better = brainApi.resolveBrowserUrl(raw.trim().take(200)) ?: return@launch
+                launch(Dispatchers.Main) {
+                    if (activeTab == requestedTab && currentUrl == local && addressText == local && better != local) {
+                        addressText = better
+                        currentUrl = better
+                        tabUrls[activeTab] = better
+                        loadError = null
+                        webViewRef.value?.loadUrl(better)
+                    }
+                }
+            }
         }
+    }
+
+    fun closeTab() {
+        webViewRef.value?.let { tabStates[activeTab] = Bundle().also { state -> it.saveState(state) } }
         if (tabs.size == 1) {
             onClose()
             return
@@ -395,26 +211,15 @@ fun JarvisBrowserScreen(
     }
 
     fun newTab(url: String = JarvisBrowserResolver.HOME_URL) {
+        webViewRef.value?.let { tabStates[activeTab] = Bundle().also { state -> it.saveState(state) } }
         val id = "tab-${System.currentTimeMillis()}"
         tabs = tabs + id
         activeTab = id
+        tabStates[id] = Bundle()
         tabUrls[id] = url
         addressText = url
         currentUrl = url
         loadError = null
-        load(id, url)
-    }
-
-    fun togglePrivateMode() {
-        val next = !privateMode
-        privateMode = next
-        sessions.values.forEach { session ->
-            sessionTabIds.remove(session)
-            session.close()
-        }
-        sessions.clear()
-        attachedSession = null
-        load(activeTab, currentUrl)
     }
 
     LaunchedEffect(initialQuery) {
@@ -424,9 +229,15 @@ fun JarvisBrowserScreen(
     BackHandler {
         when {
             showLibrary -> showLibrary = false
-            backEnabled -> sessions[activeTab]?.goBack()
+            webViewRef.value?.canGoBack() == true -> webViewRef.value?.goBack()
             tabs.size > 1 -> closeTab()
             else -> onClose()
+        }
+    }
+
+    DisposableEffect(activeTab) {
+        onDispose {
+            webViewRef.value?.let { tabStates[activeTab] = Bundle().also { state -> it.saveState(state) } }
         }
     }
 
@@ -441,9 +252,9 @@ fun JarvisBrowserScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BrowserIconButton(Icons.Filled.Close, "Back to chat") { onClose() }
-            BrowserIconButton(Icons.Filled.ArrowBack, "Back", enabled = backEnabled) { sessions[activeTab]?.goBack() }
-            BrowserIconButton(Icons.Filled.ArrowForward, "Forward", enabled = forwardEnabled) { sessions[activeTab]?.goForward() }
-            BrowserIconButton(Icons.Filled.Refresh, "Reload") { sessions[activeTab]?.reload() }
+            BrowserIconButton(Icons.Filled.ArrowBack, "Back") { webViewRef.value?.goBack() }
+            BrowserIconButton(Icons.Filled.ArrowForward, "Forward") { webViewRef.value?.goForward() }
+            BrowserIconButton(Icons.Filled.Refresh, "Reload") { webViewRef.value?.reload() }
             OutlinedTextField(
                 value = addressText,
                 onValueChange = { addressText = it },
@@ -507,7 +318,7 @@ fun JarvisBrowserScreen(
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { togglePrivateMode() }) {
+            TextButton(onClick = { privateMode = !privateMode }) {
                 Text(
                     if (privateMode) "Private" else "Normal",
                     color = if (privateMode) palette.warning else palette.secondaryText,
@@ -529,21 +340,32 @@ fun JarvisBrowserScreen(
         HorizontalDivider(color = palette.outline)
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { view ->
-                    (geckoView.parent as? ViewGroup)?.removeView(geckoView)
-                    geckoView
-                },
-                update = { view ->
-                    val active = sessionFor(activeTab)
-                    if (attachedSession !== active) {
-                        (view.parent as? ViewGroup)?.removeView(view)
-                        view.setSession(active)
-                        attachedSession = active
+            key(activeTab) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        createBrowserWebView(
+                            context = ctx,
+                            tabId = activeTab,
+                            tabStates = tabStates,
+                            webViewRef = webViewRef,
+                            privateModeState = privateModeState,
+                            onProgress = { progress = it },
+                            onError = { loadError = it },
+                            onPage = { url, title ->
+                                currentUrl = url
+                                currentTitle = title
+                                addressText = url
+                                tabUrls[activeTab] = url
+                                progress = 100
+                                loadError = null
+                                bookmarked = JarvisBrowserStore.isBookmarked(context, url)
+                                libraryTick++
+                            }
+                        )
                     }
-                }
-            )
+                )
+            }
 
             loadError?.let { error ->
                 Column(
@@ -585,7 +407,7 @@ fun JarvisBrowserScreen(
         }
 
         Text(
-            text = "$currentTitle · ${JarvisBrowserResolver.displayHost(currentUrl)} · GeckoView" +
+            text = "$currentTitle · ${JarvisBrowserResolver.displayHost(currentUrl)}" +
                 if (privateMode) " · Private (no history)" else "",
             color = palette.mutedText,
             fontSize = 11.sp,
@@ -596,20 +418,10 @@ fun JarvisBrowserScreen(
 }
 
 @Composable
-private fun BrowserIconButton(
-    icon: ImageVector,
-    description: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
+private fun BrowserIconButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     val palette = MarcusColors.current
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(36.dp)) {
-        Icon(
-            icon,
-            contentDescription = description,
-            tint = if (enabled) palette.text else palette.mutedText,
-            modifier = Modifier.size(18.dp)
-        )
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+        Icon(icon, contentDescription = description, tint = palette.text, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -637,7 +449,7 @@ private fun BrowserLibrarySheet(
             if (selectedTab == 0 && history.isNotEmpty()) {
                 TextButton(onClick = onClearHistory) { Text("Clear", color = palette.error, fontSize = 12.sp) }
             }
-            BrowserIconButton(Icons.Filled.Close, "Close library") { onClose() }
+            BrowserIconButton(Icons.Filled.Close, "Close library", onClose)
         }
         HorizontalDivider(color = palette.outline)
         if (places.isEmpty()) {
@@ -669,5 +481,86 @@ private fun BrowserLibrarySheet(
                 }
             }
         }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun createBrowserWebView(
+    context: Context,
+    tabId: String,
+    tabStates: MutableMap<String, Bundle>,
+    webViewRef: MutableState<WebView?>,
+    privateModeState: MutableState<Boolean>,
+    onProgress: (Int) -> Unit,
+    onError: (String?) -> Unit,
+    onPage: (String, String) -> Unit
+): WebView = WebView(context).apply {
+    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    settings.apply {
+        javaScriptEnabled = true
+        domStorageEnabled = true
+        databaseEnabled = true
+        useWideViewPort = true
+        loadWithOverviewMode = true
+        setSupportZoom(true)
+        builtInZoomControls = true
+        displayZoomControls = false
+        allowFileAccess = false
+        allowContentAccess = false
+        setGeolocationEnabled(false)
+        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
+        userAgentString = "${settings.userAgentString} JarvisPersonalBrowser/1.0"
+    }
+    webViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url.toString()
+            if (url.startsWith("https://")) return false
+            // Cleartext HTTP is blocked by the app's network security config.
+            if (url.startsWith("http://")) {
+                onError("Only HTTPS links are allowed in Jarvis Browser.")
+                return true
+            }
+            // Hand external schemes (mailto:, tel:, app links) to Android.
+            return runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            }.getOrDefault(true)
+        }
+
+        override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+            onError(null)
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (!url.startsWith("https://")) return
+            tabStates[tabId] = Bundle().also { view.saveState(it) }
+            JarvisBrowserStore.recordHistory(context, view.title.orEmpty(), url, privateModeState.value)
+            onPage(url, view.title.orEmpty())
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            val detail = error.description?.toString().orEmpty()
+            MarcusLogStore.append("Jarvis browser page error ${error.errorCode}: $detail")
+            onError(detail.ifBlank { "Check your internet connection and try again." })
+        }
+    }
+    webChromeClient = object : WebChromeClient() {
+        override fun onProgressChanged(view: WebView?, newProgress: Int) = onProgress(newProgress)
+        override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+    }
+    setDownloadListener { url, _, _, _, _ ->
+        // Never claim the file was saved; hand the download URL to Android.
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+    webViewRef.value = this
+    val saved = tabStates[tabId]
+    if (saved != null && saved.containsKey("webview")) {
+        restoreState(saved)
+    } else {
+        loadUrl(JarvisBrowserResolver.HOME_URL)
     }
 }

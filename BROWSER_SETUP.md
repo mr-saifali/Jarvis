@@ -1,60 +1,31 @@
 # Jarvis Personal Browser — full stack setup
 
-Jarvis now has a real in-app browser on Android powered by **Mozilla GeckoView**
-(the Firefox engine), plus a Desktop app, a Python backend, and a Dockerized
-cloud sandbox. All four share the same HTTPS-only URL/Hinglish resolver and
-the same history/bookmarks contract.
+Jarvis now has a real in-app browser on Android using the **system Android
+WebView** (keeps the APK light, ≈33 MB), plus an optional background **Arena AI
+bridge**, a Desktop app, a Python backend, and a Dockerized cloud sandbox. All
+share the same HTTPS-only URL/Hinglish resolver and history/bookmarks contract.
 
 | Surface | Stack | Entry point |
 | --- | --- | --- |
-| Android | Android Studio + Android SDK + Gradle + GeckoView (Gradle dependency) | `android/` |
+| Android | Android Studio + Android SDK + Gradle + Android WebView | `android/` |
 | Desktop | Electron + Node.js + npm/pnpm | `desktop/` |
 | Backend | Python + pip (FastAPI + Uvicorn) | `backend/` |
 | Cloud sandbox | Docker + Docker Compose | `Dockerfile`, `docker-compose.yml` |
 
 ---
 
-## 1. Android — Android Studio + Android SDK + Gradle + GeckoView
+## 1. Android — Android Studio + Android SDK + Gradle + WebView
 
 1. Install **Android Studio** (Ladybug or newer) and open `android/`.
-2. In SDK Manager install **Android SDK Platform 36**, **Android SDK Build-Tools 35.x**,
-   and **JDK 17** (bundled with Android Studio). GeckoView requires **minSdk 26**
-   (Android 8.0+); the app is configured with `minSdk = 26`, `compileSdk = 36`,
-   `targetSdk = 34`.
+2. In SDK Manager install **Android SDK Platform 35**, **Android SDK Build-Tools 35.x**,
+   and **JDK 17** (bundled with Android Studio). Configured with
+   `minSdk = 24`, `compileSdk = 35`, `targetSdk = 34`.
 3. Set `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) to your SDK folder; Android Studio
    writes `android/local.properties` automatically.
-4. Gradle **8.11.1** is pinned in `android/gradle/wrapper/gradle-wrapper.properties`
-   and Android Gradle Plugin **8.9.2** in `android/build.gradle.kts`. Use
+4. Gradle **8.7** is pinned in `android/gradle/wrapper/gradle-wrapper.properties`
+   and Android Gradle Plugin **8.5.2** in `android/build.gradle.kts`. Use
    `./gradlew` from `android/` — no global Gradle install needed.
-5. **GeckoView is integrated through Gradle**, not a downloaded AAR committed
-   to the repo:
-
-   `android/settings.gradle.kts` adds Mozilla's Maven repo:
-   ```kotlin
-   dependencyResolutionManagement {
-       repositories {
-           google()
-           mavenCentral()
-           maven { url = uri("https://maven.mozilla.org/maven2/") }
-       }
-   }
-   ```
-   `android/gradle.properties` pins the release channel/version:
-   ```properties
-   geckoviewVersion=145.0.20251118022223
-   ```
-   `android/app/build.gradle.kts` declares the dependency (excluding Kotlin
-   stdlib so it does not bump the Kotlin compiler):
-   ```kotlin
-   implementation("org.mozilla.geckoview:geckoview:${project.property("geckoviewVersion")}") {
-       exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
-   }
-   ```
-   To update the engine, change `geckoviewVersion` to a newer build from
-   <https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/> and
-   re-sync Gradle.
-
-6. Run on a device or emulator:
+5. Run on a device or emulator:
    ```bash
    cd android
    ./gradlew testDebugUnitTest assembleDebug
@@ -62,23 +33,35 @@ the same history/bookmarks contract.
    ```
    Or press **Run ▶** in Android Studio.
 
-**Where the browser lives in the app:** the globe icon in chat's top bar opens
-the full-screen `JarvisBrowserScreen`. Saying/typing
-`"browser me YouTube pe cricket dikhao"` or `"Jarvis browser kholo"` in chat
-also opens it locally (via `JarvisBrowserBridge`), with an honest Android
-receipt. `JarvisGeckoRuntime` holds one process-wide GeckoRuntime; each tab
-gets its own `GeckoSession` (private mode uses `usePrivateMode(true)`).
+**Where the browser lives:** the globe icon in chat's top bar opens the
+full-screen `JarvisBrowserScreen` (tabs, back/forward/reload, HTTPS-only
+address/search bar, voice search, local history/bookmarks, private mode).
+Saying/typing `"browser me YouTube pe cricket dikhao"` or `"Jarvis browser kholo"`
+opens it locally via `JarvisBrowserBridge` with an honest Android receipt.
 History and bookmarks are stored in SharedPreferences on the phone; when
-paired, natural-language queries optionally call the existing read-only Brain
+paired, natural-language queries optionally call the read-only Brain
 `/api/agent/browser/resolve` endpoint for NCERT/book/app deep links and fall
-back to the on-device resolver offline. Only HTTPS is loaded; site permission
-requests are denied by default.
+back to the on-device resolver offline.
+
+### Arena AI background bridge (optional, no extra APK weight)
+The visible Jarvis browser and the hidden background WebView share the same
+Android WebView cookie profile, so **log into `arena.ai` with GitHub once**
+in Jarvis Browser (`"browser me arena kholo"`). After that:
+- `"Arena ko ye prompt do: <prompt>"` submits the prompt from a hidden 1×1
+  WebView attached to Jarvis's existing island overlay
+  (`TYPE_APPLICATION_OVERLAY`, `FLAG_NOT_FOCUSABLE`), so your screen and
+  regular browser stay free and no other app loses focus.
+- `"Arena ka status btao"` / `"abhi btao Arena kaisa kaam kar raha hai"`
+  reports the saved + freshly read status (`sending`, `waiting`, `done` with
+  reply text, or `needs_login`) in Marcus chat, even if the process restarted.
+- `ArenaBackgroundBridge` uses adaptive JS DOM probing for the prompt box,
+  Send button and reply container; Arena markup or GitHub OAuth changes can
+  require tuning on a real device. No completion is ever claimed until a new
+  reply is actually read.
 
 > Note: this development sandbox has no Android Studio, Android SDK or Docker
 > daemon, so Android builds are verified by GitHub Actions CI
 > (`.github/workflows/build-apk.yml`), which also signs the release APK.
-
----
 
 ## 2. Desktop — Electron + Node.js + npm/pnpm
 
@@ -158,7 +141,7 @@ This is container-level isolation, not a full VM/browser sandbox.
 
 - `npm test` in `brain/` — Brain suite.
 - `cd android && ./gradlew testDebugUnitTest assembleDebug` — Java/Kotlin unit
-  tests (incl. `JarvisBrowserResolverTest`) and GeckoView APK assembly.
+  tests (incl. `JarvisBrowserResolverTest`, `ArenaCommandParserTest`) and WebView APK assembly.
 - `cd desktop && npm test` — desktop resolver tests.
 - `cd backend && python -m unittest discover -s tests -v` — Python API tests.
 - `docker compose up --build` / `curl http://127.0.0.1:8080/health`.

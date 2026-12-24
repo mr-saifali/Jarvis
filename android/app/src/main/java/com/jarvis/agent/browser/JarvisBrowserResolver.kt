@@ -41,7 +41,9 @@ object JarvisBrowserResolver {
         "chatgpt" to "https://chat.openai.com",
         "gemini" to "https://gemini.google.com",
         "claude" to "https://claude.ai",
-        "perplexity" to "https://www.perplexity.ai"
+        "perplexity" to "https://www.perplexity.ai",
+        "arena" to "https://arena.ai",
+        "arena ai" to "https://arena.ai"
     )
 
     private val siteSearchEngines = listOf(

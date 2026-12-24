@@ -280,6 +280,11 @@ class FloatingChatHeadService : Service() {
     }
 
     companion object {
+        @Volatile private var overlayRootRef: android.widget.FrameLayout? = null
+
+        /** Attached overlay root used by ArenaBackgroundBridge for its hidden WebView. */
+        fun overlayRoot(): android.widget.FrameLayout? = overlayRootRef
+
         private const val CHANNEL_ID = "jarvis_floating_pill_channel"
         private const val NOTIFICATION_ID = 142
         const val ACTION_STOP = "com.jarvis.agent.STOP_FLOATING_PILL"
@@ -675,6 +680,7 @@ class FloatingChatHeadService : Service() {
 
         windowParams = windowParamsFor(geo.geometry.dotWindowPx, geo.geometry.dotWindowPx, currentWindowY(geo.geometry.dotWindowPx))
         windowManager.addView(rootView, windowParams)
+        overlayRootRef = rootView
         observeInsets()
         updateCapsuleChrome()
         applyModeChrome(animated = false)
@@ -2366,6 +2372,8 @@ class FloatingChatHeadService : Service() {
         stopListeningInternal()
         MarcusVoiceEngine.stop(applicationContext)
         scope.cancel()
+        overlayRootRef = null
+        com.jarvis.agent.browser.ArenaBackgroundBridge.detach()
         if (::windowManager.isInitialized && ::rootView.isInitialized) {
             runCatching { windowManager.removeView(rootView) }
         }
