@@ -91,7 +91,7 @@ import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.rememberCoroutineScope
+import androidx.compose.runtime.rememberCoroutineScope
 import com.jarvis.agent.marcusSafeInsetPadding
 
 /**
@@ -141,7 +141,7 @@ fun JarvisBrowserScreen(
             if (spoken.isNotBlank()) {
                 val url = JarvisBrowserResolver.resolve(spoken)
                 addressText = url
-                webViewRef.current?.loadUrl(url)
+                webViewRef.value?.loadUrl(url)
             }
         }
     }
@@ -172,7 +172,7 @@ fun JarvisBrowserScreen(
         addressText = local
         currentUrl = local
         tabUrls[activeTab] = local
-        webViewRef.current?.loadUrl(local)
+        webViewRef.value?.loadUrl(local)
 
         // Optional read-only upgrade through the Brain's existing browser
         // resolver (NCERT/app/book patterns), only while this query is still
@@ -187,7 +187,7 @@ fun JarvisBrowserScreen(
                         currentUrl = better
                         tabUrls[activeTab] = better
                         loadError = null
-                        webViewRef.current?.loadUrl(better)
+                        webViewRef.value?.loadUrl(better)
                     }
                 }
             }
@@ -195,7 +195,7 @@ fun JarvisBrowserScreen(
     }
 
     fun closeTab() {
-        webViewRef.current?.let { tabStates[activeTab] = it.saveState(Bundle()) }
+        webViewRef.value?.let { tabStates[activeTab] = it.saveState(Bundle()) }
         if (tabs.size == 1) {
             onClose()
             return
@@ -211,7 +211,7 @@ fun JarvisBrowserScreen(
     }
 
     fun newTab(url: String = JarvisBrowserResolver.HOME_URL) {
-        webViewRef.current?.let { tabStates[activeTab] = it.saveState(Bundle()) }
+        webViewRef.value?.let { tabStates[activeTab] = it.saveState(Bundle()) }
         val id = "tab-${System.currentTimeMillis()}"
         tabs = tabs + id
         activeTab = id
@@ -229,7 +229,7 @@ fun JarvisBrowserScreen(
     BackHandler {
         when {
             showLibrary -> showLibrary = false
-            webViewRef.current?.canGoBack() == true -> webViewRef.current?.goBack()
+            webViewRef.value?.canGoBack() == true -> webViewRef.value?.goBack()
             tabs.size > 1 -> closeTab()
             else -> onClose()
         }
@@ -237,8 +237,7 @@ fun JarvisBrowserScreen(
 
     DisposableEffect(activeTab) {
         onDispose {
-            webViewRef.current?.let { tabStates[activeTab] = it.saveState(Bundle()) }
-            webViewRef.current = null
+            webViewRef.value?.let { tabStates[activeTab] = it.saveState(Bundle()) }
         }
     }
 
@@ -253,9 +252,9 @@ fun JarvisBrowserScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BrowserIconButton(Icons.Filled.Close, "Back to chat") { onClose() }
-            BrowserIconButton(Icons.Filled.ArrowBack, "Back") { webViewRef.current?.goBack() }
-            BrowserIconButton(Icons.Filled.ArrowForward, "Forward") { webViewRef.current?.goForward() }
-            BrowserIconButton(Icons.Filled.Refresh, "Reload") { webViewRef.current?.reload() }
+            BrowserIconButton(Icons.Filled.ArrowBack, "Back") { webViewRef.value?.goBack() }
+            BrowserIconButton(Icons.Filled.ArrowForward, "Forward") { webViewRef.value?.goForward() }
+            BrowserIconButton(Icons.Filled.Refresh, "Reload") { webViewRef.value?.reload() }
             OutlinedTextField(
                 value = addressText,
                 onValueChange = { addressText = it },
