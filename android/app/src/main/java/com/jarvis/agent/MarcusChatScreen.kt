@@ -61,6 +61,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.HorizontalDivider
@@ -118,6 +119,7 @@ fun MarcusChatScreen(
     onVoice: () -> Unit,
     onStopActive: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenBrowser: (String) -> Unit,
     onApprove: (WorkbenchEntry) -> Unit,
     onCancel: (WorkbenchEntry) -> Unit,
     onReplay: (CommandOutcome) -> Unit,
@@ -164,7 +166,10 @@ fun MarcusChatScreen(
     }
 
     Column(modifier = modifier.background(palette.background)) {
-        MinimalTopBar(onOpenSettings = onOpenSettings)
+        MinimalTopBar(
+            onOpenBrowser = { onOpenBrowser("") },
+            onOpenSettings = onOpenSettings
+        )
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
@@ -288,7 +293,10 @@ fun MarcusChatScreen(
 }
 
 @Composable
-private fun MinimalTopBar(onOpenSettings: () -> Unit) {
+private fun MinimalTopBar(
+    onOpenBrowser: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
     val palette = MarcusColors.current
     var gearTurns by remember { mutableStateOf(0) }
     val gearRotation by animateFloatAsState(
@@ -303,8 +311,16 @@ private fun MinimalTopBar(onOpenSettings: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Intentionally empty: the home screen carries no other chrome.
+        // Jarvis personal browser lives one tap away in the top bar.
         Spacer(Modifier.weight(1f))
+        IconButton(onClick = onOpenBrowser, modifier = Modifier.size(48.dp)) {
+            Icon(
+                imageVector = Icons.Filled.Public,
+                contentDescription = "Jarvis Browser",
+                tint = palette.text,
+                modifier = Modifier.size(24.dp)
+            )
+        }
         val gearInteraction = remember { MutableInteractionSource() }
         val gearPressed by gearInteraction.collectIsPressedAsState()
         val gearScale by animateFloatAsState(

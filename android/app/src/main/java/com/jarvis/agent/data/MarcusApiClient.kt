@@ -401,6 +401,25 @@ class MarcusApiClient(private val config: MarcusConfig) {
             postJson("/api/command", body)
         }
 
+    /**
+     * Optional read-only URL resolution through the Brain's existing
+     * /api/agent/browser/resolve route. Never opens or dispatches anything;
+     * failures return null so the embedded browser uses its on-device resolver.
+     */
+    suspend fun resolveBrowserUrl(query: String): String? = withContext(Dispatchers.IO) {
+        if (config.pairingPaused || config.pairingToken.isBlank()) return@withContext null
+        runCatching {
+            val res = postJson("/api/agent/browser/resolve", JSONObject().put("query", query), readTimeoutMs = 3_000)
+            if (!res.optBoolean("ok", false)) return@runCatching null
+            val url = res.optString("url", "")
+            when {
+                url.startsWith("https://") -> url
+                url.startsWith("http://") -> "https://" + url.substringAfter("://")
+                else -> null
+            }
+        }.getOrNull()
+    }
+
     suspend fun sendChatMessage(message: String, operator: OperatorProfile? = null): JSONObject =
         withContext(Dispatchers.IO) {
             val body = JSONObject().apply {

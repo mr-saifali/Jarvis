@@ -58,8 +58,8 @@ import com.jarvis.agent.service.successfulActionReceipts
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The two top-level destinations. Chat is home; Settings is a full-screen page, not a sheet. */
-private enum class MarcusRoute { CHAT, SETTINGS }
+/** Top-level destinations. Chat is home; Settings and Browser are full-screen pages. */
+private enum class MarcusRoute { CHAT, SETTINGS, BROWSER }
 
 /**
  * App root (v3): owns navigation between Chat and Settings, the
@@ -89,7 +89,19 @@ fun MarcusApp(
     }
 
     var routeName by rememberSaveable { mutableStateOf(MarcusRoute.CHAT.name) }
+    var browserQuery by rememberSaveable { mutableStateOf("") }
     val route = MarcusRoute.values().firstOrNull { it.name == routeName } ?: MarcusRoute.CHAT
+
+    // Spoken/typed "browser me ..." commands open the embedded browser.
+    LaunchedEffect(Unit) {
+        com.jarvis.agent.browser.JarvisBrowserBridge.request.collect { target ->
+            if (target != null) {
+                browserQuery = target
+                routeName = MarcusRoute.BROWSER.name
+                com.jarvis.agent.browser.JarvisBrowserBridge.consume()
+            }
+        }
+    }
 
     // The intent extra keeps its compatibility name; every launch now opens chat.
     LaunchedEffect(openConsole) {
@@ -176,7 +188,7 @@ fun MarcusApp(
         AnimatedContent(
             targetState = route,
             transitionSpec = {
-                val direction = if (targetState == MarcusRoute.SETTINGS) 1 else -1
+                val direction = if (targetState == MarcusRoute.CHAT) -1 else 1
                 (slideInHorizontally(
                     animationSpec = tween(240),
                     initialOffsetX = { direction * it / 3 }
@@ -199,6 +211,10 @@ fun MarcusApp(
                     onSubmit = { stateHolder.submitCommand(it) },
                     onVoice = ::launchVoice,
                     onStopActive = stateHolder::stopActiveCommand,
+                    onOpenBrowser = { query ->
+                        browserQuery = query
+                        routeName = MarcusRoute.BROWSER.name
+                    },
                     onOpenSettings = {
                         stateHolder.setSettingsStatus("")
                         stateHolder.refreshDeviceState()
@@ -216,6 +232,15 @@ fun MarcusApp(
                     entranceSeen = { stateHolder.entranceSeen(it) },
                     markEntranceSeen = { stateHolder.markEntranceSeen(it) },
                     modifier = Modifier.fillMaxSize().marcusSafeInsetPadding()
+                )
+                MarcusRoute.BROWSER -> com.jarvis.agent.browser.JarvisBrowserScreen(
+                    initialQuery = browserQuery,
+                    onRequestMicPermission = { runtimePermissionsLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) },
+                    onClose = {
+                        browserQuery = ""
+                        routeName = MarcusRoute.CHAT.name
+                    },
+                    modifier = Modifier.fillMaxSize()
                 )
                 MarcusRoute.SETTINGS -> MarcusSettingsSheet(
                     config = config,
