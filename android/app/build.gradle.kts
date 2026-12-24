@@ -10,7 +10,8 @@ android {
 
     defaultConfig {
         applicationId = "com.saifali.jarvis"
-        minSdk = 24
+        // GeckoView requires Android 8.0 (API 26) or newer.
+        minSdk = 26
         ndk {
             // One ABI keeps the APK (model + native spotter) around 25 MB.
             abiFilters += listOf("arm64-v8a")
@@ -91,6 +92,12 @@ dependencies {
     // into app/libs (never committed); without it the wake engine stays dormant.
     val sherpaAar = file("libs/sherpa-onnx.aar")
     if (sherpaAar.exists()) implementation(files(sherpaAar))
+
+    // Mozilla GeckoView — the real Firefox rendering engine, via Gradle dependency.
+    // Kotlin stdlib is excluded so it does not force a compiler/runtime version bump.
+    implementation("org.mozilla.geckoview:geckoview:${project.property("geckoviewVersion")}") {
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    }
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")

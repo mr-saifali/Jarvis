@@ -17,6 +17,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // GeckoView (Mozilla Firefox engine) — Gradle dependency, fetched in CI.
+        maven { url = uri("https://maven.mozilla.org/maven2/") }
     }
 }
 
