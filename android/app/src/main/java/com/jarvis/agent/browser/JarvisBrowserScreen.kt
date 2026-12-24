@@ -130,26 +130,6 @@ fun JarvisBrowserScreen(
     val geckoView = remember(context) { GeckoView(context) }
     var attachedSession by remember { mutableStateOf<GeckoSession?>(null) }
 
-    fun startVoice() {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            onRequestMicPermission()
-            return
-        }
-        runCatching {
-            voiceLauncher.launch(
-                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceLanguage)
-                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a site or search in Jarvis Browser")
-                }
-            )
-        }.onFailure {
-            MarcusLogStore.append("Browser voice input unavailable: ${it.message}")
-        }
-    }
-
     fun sessionFor(tabId: String): GeckoSession {
         sessions[tabId]?.let { return it }
         val settings = GeckoSessionSettings.Builder()
@@ -375,6 +355,26 @@ fun JarvisBrowserScreen(
         }
     }
 
+    fun startVoice() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            onRequestMicPermission()
+            return
+        }
+        runCatching {
+            voiceLauncher.launch(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceLanguage)
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a site or search in Jarvis Browser")
+                }
+            )
+        }.onFailure {
+            MarcusLogStore.append("Browser voice input unavailable: ${it.message}")
+        }
+    }
+
     fun closeTab() {
         sessions.remove(activeTab)?.let { session ->
             sessionTabIds.remove(session)
@@ -441,8 +441,8 @@ fun JarvisBrowserScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BrowserIconButton(Icons.Filled.Close, "Back to chat") { onClose() }
-            BrowserIconButton(Icons.Filled.ArrowBack, "Back", onClick = { sessions[activeTab]?.goBack() }, enabled = backEnabled)
-            BrowserIconButton(Icons.Filled.ArrowForward, "Forward", onClick = { sessions[activeTab]?.goForward() }, enabled = forwardEnabled)
+            BrowserIconButton(Icons.Filled.ArrowBack, "Back", enabled = backEnabled) { sessions[activeTab]?.goBack() }
+            BrowserIconButton(Icons.Filled.ArrowForward, "Forward", enabled = forwardEnabled) { sessions[activeTab]?.goForward() }
             BrowserIconButton(Icons.Filled.Refresh, "Reload") { sessions[activeTab]?.reload() }
             OutlinedTextField(
                 value = addressText,
@@ -599,8 +599,8 @@ fun JarvisBrowserScreen(
 private fun BrowserIconButton(
     icon: ImageVector,
     description: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onClick: () -> Unit
 ) {
     val palette = MarcusColors.current
     IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(36.dp)) {
@@ -637,7 +637,7 @@ private fun BrowserLibrarySheet(
             if (selectedTab == 0 && history.isNotEmpty()) {
                 TextButton(onClick = onClearHistory) { Text("Clear", color = palette.error, fontSize = 12.sp) }
             }
-            BrowserIconButton(Icons.Filled.Close, "Close library", onClose)
+            BrowserIconButton(Icons.Filled.Close, "Close library") { onClose() }
         }
         HorizontalDivider(color = palette.outline)
         if (places.isEmpty()) {
