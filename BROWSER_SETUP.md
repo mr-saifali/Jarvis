@@ -17,9 +17,9 @@ the same history/bookmarks contract.
 ## 1. Android — Android Studio + Android SDK + Gradle + GeckoView
 
 1. Install **Android Studio** (Ladybug or newer) and open `android/`.
-2. In SDK Manager install **Android SDK Platform 35**, **Android SDK Build-Tools 35.x**,
+2. In SDK Manager install **Android SDK Platform 36**, **Android SDK Build-Tools 35.x**,
    and **JDK 17** (bundled with Android Studio). GeckoView requires **minSdk 26**
-   (Android 8.0+); the app is configured with `minSdk = 26`, `compileSdk = 35`,
+   (Android 8.0+); the app is configured with `minSdk = 26`, `compileSdk = 36`,
    `targetSdk = 34`.
 3. Set `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) to your SDK folder; Android Studio
    writes `android/local.properties` automatically.
