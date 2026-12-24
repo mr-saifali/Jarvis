@@ -30,3 +30,6 @@ branding/logo-options/
 # Silent wake engine: downloaded by CI, never committed
 android/app/libs/*.aar
 android/app/src/main/assets/kws/
+
+__pycache__/
+*.pyc
