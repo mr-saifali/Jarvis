@@ -179,7 +179,7 @@ object ArenaBackgroundBridge {
             ready = runCatching { evaluate(view, JS_READY) }.getOrNull()
             val state = ready?.optString("readyState", "")
             val url = ready?.optString("url", "")
-            if (state == "complete" && url.startsWith("https://")) break
+            if (state == "complete" && url.orEmpty().startsWith("https://")) break
             delay(700)
         }
         val info = ready ?: JSONObject()
@@ -271,8 +271,8 @@ object ArenaBackgroundBridge {
     private suspend fun evaluate(view: WebView, script: String): JSONObject = withContext(Dispatchers.Main) {
         val deferred = kotlinx.coroutines.CompletableDeferred<String>()
         handler.post {
-            runCatching { view.evaluateJavascript(script) { deferred.tryComplete(it ?: "{}") } }
-                .onFailure { deferred.tryComplete("{}") }
+            runCatching { view.evaluateJavascript(script) { deferred.complete(it ?: "{}") } }
+                .onFailure { deferred.complete("{}") }
         }
         val raw = deferred.await()
         runCatching { JSONObject(raw.removePrefix("null").ifBlank { "{}" }) }.getOrDefault(JSONObject())
