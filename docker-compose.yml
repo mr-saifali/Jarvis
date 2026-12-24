@@ -1,0 +1,45 @@
+services:
+  jarvis-browser-api:
+    build: .
+    image: jarvis-personal-browser:local
+    container_name: jarvis-browser-api
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      JARVIS_BROWSER_DB: /data/jarvis_browser.db
+      JARVIS_BRAIN_URL: ${JARVIS_BRAIN_URL:-https://marcuss.vercel.app}
+      JARVIS_DEVICE_TOKEN: ${JARVIS_DEVICE_TOKEN:-}
+      JARVIS_ALLOWED_ORIGINS: ${JARVIS_ALLOWED_ORIGINS:-app://.,http://localhost:5173}
+    volumes:
+      - jarvis-browser-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    restart: unless-stopped
+
+  # Offline sandbox for running the backend's unit tests with zero network.
+  sandbox-check:
+    build: .
+    image: jarvis-personal-browser:local
+    profiles: ["test"]
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 64
+    mem_limit: 256m
+    command: ["python", "-m", "compileall", "-q", "/app/app.py"]
+
+volumes:
+  jarvis-browser-data:

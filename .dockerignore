@@ -1,0 +1,13 @@
+.git
+.github
+android
+brain
+desktop
+node_modules
+*.apk
+*.aab
+.env
+.env.*
+__pycache__
+*.pyc
+.pytest_cache
