@@ -10,7 +10,7 @@ class JarvisBrowserResolverTest {
     @Test
     fun detectsBrowserCommands() {
         assertEquals("", JarvisBrowserResolver.browserCommand("Jarvis browser kholo"))
-        assertEquals("", JarvisBrowserResolver.browserCommand("browser me YouTube kholo"))
+        assertEquals("YouTube", JarvisBrowserResolver.browserCommand("browser me YouTube kholo"))
         assertEquals("youtube pe cricket", JarvisBrowserResolver.browserCommand("browser me youtube pe cricket dikhao"))
         assertEquals("wikipedia pe Einstein", JarvisBrowserResolver.browserCommand("Jarvis browser me wikipedia pe Einstein dhundo"))
         assertNull(JarvisBrowserResolver.browserCommand("what is a browser"))

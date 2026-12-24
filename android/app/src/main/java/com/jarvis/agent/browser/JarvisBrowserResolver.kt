@@ -70,6 +70,7 @@ object JarvisBrowserResolver {
             "(?::\\d{1,5})?(?:/[^\\s]*)?$"
     )
     private val schemeRegex = Regex("(?i)^([a-z][a-z0-9+.-]*):")
+    private val siteChrome = Regex("(?i)^\\s*(?:hey\\s+)?(?:jarvis|marcus)?\\s*(?:browser\\s+)?(?:me|mein|pe|par|in|se|ko|to)?\\s*")
 
     /**
      * Detects a command meant for the in-app browser and returns the search/text
@@ -121,6 +122,7 @@ object JarvisBrowserResolver {
             if (pattern.containsMatchIn(text)) {
                 val query = pattern.replace(text, "")
                     .replace(trailingVerb, "")
+                    .replace(siteChrome, "")
                     .trimStart(',', ':', '-', '—', ' ')
                     .replace(Regex("(?i)^(?:pe|par|on|me)\\s+"), "")
                     .trim()
@@ -131,16 +133,16 @@ object JarvisBrowserResolver {
         val home = knownSite(text.replace(trailingVerb, "").trim())
         if (home != null) return home
 
-        return search(text.replace(trailingVerb, "").trim().ifEmpty { text })
+        return search(text.replace(trailingVerb, "").replace(siteChrome, "").trim().ifEmpty { text })
     }
 
     /** True for an explicit URL/domain; natural-language queries can use Brain resolution. */
     fun isUrlLike(input: String): Boolean {
         val text = input.trim()
         if (text.isEmpty()) return true
-        if (schemeRegex.matches(text) || domainRegex.matches(text)) return true
+        if (text.startsWith("https://") || text.startsWith("http://") || domainRegex.matches(text)) return true
         val rest = leadingVerb.replace(text, "").trim()
-        return schemeRegex.matches(rest) || domainRegex.matches(rest)
+        return rest.startsWith("https://") || rest.startsWith("http://") || domainRegex.matches(rest)
     }
 
     /** Short host shown in the address bar. */
@@ -148,8 +150,6 @@ object JarvisBrowserResolver {
         val raw = url.substringAfter("://").substringBefore('/').substringBefore('?')
         raw.removePrefix("www.").ifBlank { url }
     }.getOrDefault(url)
-
-    private val siteChrome = Regex("(?i)^\\s*(?:hey\\s+)?(?:jarvis|marcus)?\\s*(?:browser\\s+)?(?:me|mein|pe|par|in|se|ko|to)?\\s*")
 
     private fun knownSite(text: String): String? {
         val lower = siteChrome.replaceFirst(text.replace(trailingVerb, "").trim().lowercase(), "")
