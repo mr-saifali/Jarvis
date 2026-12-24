@@ -115,8 +115,8 @@ fun JarvisBrowserScreen(
     var currentTitle by rememberSaveable { mutableStateOf("Jarvis Browser") }
     var progress by remember { mutableIntStateOf(0) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    var canGoBack by remember { mutableStateOf(false) }
-    var canGoForward by remember { mutableStateOf(false) }
+    var backEnabled by remember { mutableStateOf(false) }
+    var forwardEnabled by remember { mutableStateOf(false) }
     var privateMode by rememberSaveable { mutableStateOf(false) }
     val privateModeState = remember { mutableStateOf(privateMode) }.apply { value = privateMode }
     var showLibrary by remember { mutableStateOf(false) }
@@ -129,20 +129,6 @@ fun JarvisBrowserScreen(
     val tabUrls = rememberSaveable { mutableMapOf("tab-1" to JarvisBrowserResolver.HOME_URL) }
     val geckoView = remember(context) { GeckoView(context) }
     var attachedSession by remember { mutableStateOf<GeckoSession?>(null) }
-
-    val voiceLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-                .orEmpty()
-            if (spoken.isNotBlank()) {
-                navigate(spoken)
-            }
-        }
-    }
 
     fun startVoice() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
@@ -192,11 +178,11 @@ fun JarvisBrowserScreen(
 
         session.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
-                if (sessionTabIds[session] == activeTab) this@JarvisBrowserScreen.canGoBack = canGoBack
+                if (sessionTabIds[session] == activeTab) backEnabled = canGoBack
             }
 
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
-                if (sessionTabIds[session] == activeTab) this@JarvisBrowserScreen.canGoForward = canGoForward
+                if (sessionTabIds[session] == activeTab) forwardEnabled = canGoForward
             }
 
             override fun onLocationChange(
@@ -375,6 +361,20 @@ fun JarvisBrowserScreen(
         }
     }
 
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                navigate(spoken)
+            }
+        }
+    }
+
     fun closeTab() {
         sessions.remove(activeTab)?.let { session ->
             sessionTabIds.remove(session)
@@ -424,7 +424,7 @@ fun JarvisBrowserScreen(
     BackHandler {
         when {
             showLibrary -> showLibrary = false
-            canGoBack -> sessions[activeTab]?.goBack()
+            backEnabled -> sessions[activeTab]?.goBack()
             tabs.size > 1 -> closeTab()
             else -> onClose()
         }
@@ -441,8 +441,8 @@ fun JarvisBrowserScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BrowserIconButton(Icons.Filled.Close, "Back to chat") { onClose() }
-            BrowserIconButton(Icons.Filled.ArrowBack, "Back", enabled = canGoBack) { sessions[activeTab]?.goBack() }
-            BrowserIconButton(Icons.Filled.ArrowForward, "Forward", enabled = canGoForward) { sessions[activeTab]?.goForward() }
+            BrowserIconButton(Icons.Filled.ArrowBack, "Back", onClick = { sessions[activeTab]?.goBack() }, enabled = backEnabled)
+            BrowserIconButton(Icons.Filled.ArrowForward, "Forward", onClick = { sessions[activeTab]?.goForward() }, enabled = forwardEnabled)
             BrowserIconButton(Icons.Filled.Refresh, "Reload") { sessions[activeTab]?.reload() }
             OutlinedTextField(
                 value = addressText,
