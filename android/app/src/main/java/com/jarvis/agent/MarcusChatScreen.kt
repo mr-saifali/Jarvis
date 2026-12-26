@@ -86,6 +86,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -165,7 +166,15 @@ fun MarcusChatScreen(
         }
     }
 
-    Column(modifier = modifier.background(palette.background)) {
+    val darkTheme = palette.background.luminance() < 0.5f
+    val auroraLift by animateFloatAsState(
+        targetValue = if (busy) 1.7f else 1f,
+        animationSpec = tween(900),
+        label = "aurora-lift"
+    )
+    Box(modifier = modifier.background(palette.background)) {
+    AuroraBackdrop(dark = darkTheme, intensity = auroraLift)
+    Column(modifier = Modifier.fillMaxSize()) {
         MinimalTopBar(
             onOpenBrowser = { onOpenBrowser("") },
             onOpenSettings = onOpenSettings
@@ -210,6 +219,19 @@ fun MarcusChatScreen(
                     }
                 }
             }
+
+            // Messages melt under the top bar instead of being cut off.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(18.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(palette.background, palette.background.copy(alpha = 0f))
+                        )
+                    )
+            )
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = showScrollButton && messages.isNotEmpty(),
@@ -289,6 +311,7 @@ fun MarcusChatScreen(
             onVoice = onVoice,
             onStopActive = onStopActive
         )
+    }
     }
 }
 
@@ -398,18 +421,17 @@ private fun EmptyChat(onSuggestion: (String) -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp)
         ) {
-            Box(modifier = Modifier.staggerIn(0, fromScale = 0.6f)) { MarcusMonogram(size = 56) }
+            Box(modifier = Modifier.staggerIn(0, fromScale = 0.6f)) { MarcusHaloAvatar(size = 56, working = false) }
             val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
-            Text(
+            GradientText(
                 when (hour) {
                     in 0..11 -> "Good morning"
                     in 12..16 -> "Good afternoon"
                     else -> "Good evening"
                 },
                 modifier = Modifier.padding(top = 18.dp).staggerIn(1),
-                color = palette.text,
-                fontSize = 24.sp,
-                lineHeight = 30.sp,
+                fontSize = 26.sp,
+                lineHeight = 32.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
@@ -538,6 +560,15 @@ private fun ChatComposer(
         }
     }
     val sendInteraction = remember { MutableInteractionSource() }
+    val edgeAlpha by animateFloatAsState(
+        targetValue = when {
+            busy -> 1f
+            value.isNotBlank() || attachedBase64 != null -> 0.55f
+            else -> 0f
+        },
+        animationSpec = tween(450),
+        label = "composer-edge"
+    )
 
     Column(
         modifier = Modifier
@@ -578,9 +609,12 @@ private fun ChatComposer(
             color = palette.surface,
             shadowElevation = 3.dp,
             border = BorderStroke(1.dp, palette.outline),
-            modifier = Modifier.fillMaxWidth().animateContentSize(
-                spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-            )
+            modifier = Modifier
+                .fillMaxWidth()
+                .gradientEdge(active = edgeAlpha, corner = 28.dp)
+                .animateContentSize(
+                    spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                )
         ) {
             Row(
                 modifier = Modifier.padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
@@ -687,13 +721,16 @@ private fun ChatComposer(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(CircleShape)
-                                        .background(sendContainer)
+                                        .then(
+                                            if (canSend) Modifier.background(brandButtonBrush())
+                                            else Modifier.background(sendContainer)
+                                        )
                                         .graphicsLayer { scaleX = sendScale; scaleY = sendScale }
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.ArrowUpward,
                                         contentDescription = "Send message",
-                                        tint = if (canSend) palette.onAccent else palette.mutedText,
+                                        tint = if (canSend) Color.White else palette.mutedText,
                                         modifier = Modifier.size(21.dp)
                                     )
                                 }

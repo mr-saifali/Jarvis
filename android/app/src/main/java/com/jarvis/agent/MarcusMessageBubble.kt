@@ -131,8 +131,14 @@ fun MarcusMessageBubble(
             horizontalAlignment = Alignment.End
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp),
                 color = palette.surfaceVariant,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        MarcusBrand.linear.map { it.copy(alpha = 0.45f) }
+                    )
+                ),
                 modifier = Modifier.widthIn(max = 320.dp)
             ) {
                 Text(
@@ -167,8 +173,8 @@ fun MarcusMessageBubble(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.Top
         ) {
-            MarcusMonogram(size = 30)
-            Column(modifier = Modifier.weight(1f)) {
+            MarcusHaloAvatar(size = 30, working = isActive && entry.outcome == null)
+            Column(modifier = Modifier.weight(1f).padding(top = 5.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -291,11 +297,10 @@ private fun PendingContent(entry: WorkbenchEntry, isActive: Boolean, modifier: M
                     TypingDots()
                 }
             }
-            Text(
-                entry.events.lastOrNull()?.detail ?: "Marcus is working…",
-                color = palette.secondaryText,
-                fontSize = 14.sp,
-                lineHeight = 20.sp
+            ShimmerText(
+                entry.events.lastOrNull()?.detail ?: "Marcus is thinking…",
+                base = palette.secondaryText,
+                fontSize = 14.sp
             )
         } else {
             Text(
