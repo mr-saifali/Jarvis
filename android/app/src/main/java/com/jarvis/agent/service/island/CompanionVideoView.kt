@@ -171,17 +171,18 @@ class CompanionVideoView(context: Context) : FrameLayout(context) {
     }
 
     /**
-     * Clip per mood. Listening and thinking have their own clips; answering
-     * reuses idle (sped up) until marcus_clip_answering ships.
+     * Clip per mood. Listening, thinking and answering each have their own clip.
+     * Idle covers everything else.
      */
     private fun clipFor(m: IslandMood): Int = when (m) {
         IslandMood.LISTENING -> R.raw.marcus_clip_listening
         IslandMood.THINKING -> R.raw.marcus_clip_thinking
+        IslandMood.SPEAKING -> R.raw.marcus_clip_answering
         else -> R.raw.marcus_clip_idle
     }
 
     private fun speedFor(m: IslandMood): Float = when (m) {
-        IslandMood.SPEAKING -> 1.1f
+        IslandMood.SPEAKING -> 1f
         else -> 1f
     }
 
