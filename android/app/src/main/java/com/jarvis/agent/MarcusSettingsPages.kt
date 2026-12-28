@@ -13,6 +13,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -124,19 +127,26 @@ private fun parseAutomations(response: JSONObject): List<AgentAutomationItem> {
 
 @Composable
 internal fun AgentPageTitle(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(
-            title,
-            color = MarcusColors.current.text,
-            fontSize = 22.sp,
-            lineHeight = 28.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+    Column(
+        modifier = Modifier.riseIn(),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(width = 4.dp, height = 22.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(brandButtonBrush())
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            GradientText(title, fontSize = 22.sp, lineHeight = 28.sp)
+        }
         Text(
             subtitle,
             color = MarcusColors.current.secondaryText,
             fontSize = 13.sp,
-            lineHeight = 19.sp
+            lineHeight = 19.sp,
+            modifier = Modifier.padding(start = 14.dp)
         )
     }
 }
@@ -282,7 +292,7 @@ internal fun MemoryPage(
                     }
                 }
             }
-            if (busy) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            if (busy) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)), color = MarcusBrand.magenta, trackColor = MarcusColors.current.surfaceVariant) }
             items(items = filtered, key = { it.id }) { memory ->
                 MarcusCard {
                     Row(
@@ -544,7 +554,7 @@ internal fun AutomationPage(
                     colors = MarcusFieldColors()
                 )
             }
-            if (busy) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            if (busy) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)), color = MarcusBrand.magenta, trackColor = MarcusColors.current.surfaceVariant) }
             items(items = filteredAutomations, key = { "${it.kind}:${it.id}" }) { automation ->
                 MarcusCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -704,7 +714,7 @@ internal fun BriefPage(
         item {
             MarcusCard {
                 if (busy && brief.isBlank()) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp)), color = MarcusBrand.magenta, trackColor = MarcusColors.current.surfaceVariant)
                 }
                 Text(
                     brief.ifBlank { "No brief yet. Tap Refresh." },
@@ -929,23 +939,10 @@ internal fun ConnectionsPage(
     }
 }
 
-/** Switch tinted with the app accent so every toggle matches the theme. */
+/** Springy gradient switch shared by every toggle in Settings. */
 @Composable
 private fun MarcusSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
-    val palette = MarcusColors.current
-    Switch(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        enabled = enabled,
-        colors = SwitchDefaults.colors(
-            checkedTrackColor = palette.accent,
-            checkedThumbColor = palette.onAccent,
-            checkedBorderColor = Color.Transparent,
-            uncheckedTrackColor = palette.surfaceVariant,
-            uncheckedThumbColor = palette.mutedText,
-            uncheckedBorderColor = palette.outline
-        )
-    )
+    LivingSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
 }
 
 @Composable
@@ -1161,7 +1158,12 @@ internal fun IslandPage(
                     value = offsetDp,
                     onValueChange = { offsetDp = it },
                     valueRange = DynamicIslandPositionManager.MIN_CALIBRATION_DP.toFloat()..
-                        DynamicIslandPositionManager.MAX_CALIBRATION_DP.toFloat()
+                        DynamicIslandPositionManager.MAX_CALIBRATION_DP.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = MarcusBrand.magenta,
+                        activeTrackColor = MarcusBrand.violet,
+                        inactiveTrackColor = MarcusColors.current.surfaceVariant
+                    )
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MarcusSecondaryButton(
