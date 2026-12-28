@@ -49,6 +49,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -149,26 +156,47 @@ fun Modifier.tactileClickable(enabled: Boolean = true, onClick: () -> Unit): Mod
         )
 }
 
-/** Clean elevated card: white/charcoal surface, 1dp outline, generous radius. */
+/** Glass card: translucent surface, faint brand wash, gradient hairline, rises in. */
 @Composable
 fun MarcusCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = MarcusColors.current
+    val shape = RoundedCornerShape(22.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(palette.surface)
-            .border(1.dp, palette.outline, RoundedCornerShape(20.dp))
+            .riseIn()
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.90f))
+            .drawBehind {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        listOf(MarcusBrand.violet.copy(alpha = 0.06f), Color.Transparent),
+                        endY = size.height * 0.55f
+                    )
+                )
+            }
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        MarcusBrand.violet.copy(alpha = 0.38f),
+                        palette.outline,
+                        palette.outline,
+                        MarcusBrand.magenta.copy(alpha = 0.28f)
+                    )
+                ),
+                shape
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content
     )
 }
 
-/** Filled primary button (black in light mode, white in dark mode). */
+/** Primary action: brand gradient pill with a springy press and a light haptic. */
 @Composable
 fun MarcusPrimaryButton(
     text: String,
@@ -177,21 +205,43 @@ fun MarcusPrimaryButton(
     enabled: Boolean = true
 ) {
     val palette = MarcusColors.current
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = palette.accent,
-            contentColor = palette.onAccent,
-            disabledContainerColor = palette.surfaceVariant,
-            disabledContentColor = palette.mutedText
-        ),
-        shape = RoundedCornerShape(14.dp),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 600f),
+        label = "primary-press"
+    )
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .then(
+                if (enabled) Modifier.background(brandButtonBrush())
+                else Modifier.background(palette.surfaceVariant)
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            text,
+            color = if (enabled) Color.White else palette.mutedText,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 
@@ -366,10 +416,17 @@ fun MarcusMonogram(size: Int = 38, onTap: (() -> Unit)? = null) {
     }
 }
 
-/** Permission row: status icon, plain title/subtitle and a clear action label. */
+/** Permission row: tinted icon tile, live status and an Allow / On pill. */
 @Composable
 fun DeviceAccessRow(label: String, granted: Boolean, onGrant: () -> Unit) {
     val palette = MarcusColors.current
+    val tone by animateColorAsState(
+        targetValue = if (granted) palette.success else palette.warning,
+        animationSpec = tween(300),
+        label = "access-tone"
+    )
+    val tile = RoundedCornerShape(12.dp)
+    val pill = RoundedCornerShape(999.dp)
     Column {
         Row(
             modifier = Modifier
@@ -381,15 +438,16 @@ fun DeviceAccessRow(label: String, granted: Boolean, onGrant: () -> Unit) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(palette.surfaceVariant),
+                    .size(38.dp)
+                    .clip(tile)
+                    .background(tone.copy(alpha = 0.12f))
+                    .border(1.dp, tone.copy(alpha = 0.30f), tile),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (granted) Icons.Filled.CheckCircle else Icons.Filled.Warning,
                     contentDescription = if (granted) "Granted" else "Not granted",
-                    tint = if (granted) palette.success else palette.warning,
+                    tint = tone,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -399,35 +457,50 @@ fun DeviceAccessRow(label: String, granted: Boolean, onGrant: () -> Unit) {
             ) {
                 Text(label, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(
-                    if (granted) "Granted — tap to review in Android settings" else "Not granted — tap to set up",
+                    if (granted) "Active · tap to review" else "Needs access · tap to set up",
                     color = palette.secondaryText,
                     fontSize = 12.sp,
                     lineHeight = 17.sp
                 )
             }
-            Text(
-                if (granted) "Review" else "Set up",
-                color = palette.text,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            if (granted) {
+                Row(
+                    modifier = Modifier
+                        .clip(pill)
+                        .background(tone.copy(alpha = 0.12f))
+                        .padding(start = 2.dp, end = 10.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PulseDot(color = tone, live = true, dot = 6.dp)
+                    Text("On", color = tone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .clip(pill)
+                        .background(brandButtonBrush())
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Text("Allow", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
-        HorizontalDivider(color = palette.outline)
+        HorizontalDivider(color = palette.outline.copy(alpha = 0.6f))
     }
 }
 
 /** Shared field colours: soft grey fill, black focus ring, rounded corners handled by callers. */
 @Composable
 fun MarcusFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = MarcusColors.current.text,
+    focusedBorderColor = MarcusBrand.violet,
     unfocusedBorderColor = MarcusColors.current.outline,
     disabledBorderColor = MarcusColors.current.outline,
     focusedTextColor = MarcusColors.current.text,
     unfocusedTextColor = MarcusColors.current.text,
     disabledTextColor = MarcusColors.current.mutedText,
-    focusedLabelColor = MarcusColors.current.text,
+    focusedLabelColor = MarcusBrand.violet,
     unfocusedLabelColor = MarcusColors.current.secondaryText,
-    cursorColor = MarcusColors.current.text,
+    cursorColor = MarcusBrand.magenta,
     focusedContainerColor = MarcusColors.current.surfaceVariant,
     unfocusedContainerColor = MarcusColors.current.surfaceVariant,
     disabledContainerColor = MarcusColors.current.surfaceVariant
