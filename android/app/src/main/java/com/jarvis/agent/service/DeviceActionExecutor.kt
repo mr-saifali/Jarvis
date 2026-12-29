@@ -347,7 +347,7 @@ class DeviceActionExecutor(private val context: Context) {
         return result.ok
     }
 
-    private fun openApp(appName: String): Boolean {
+    internal fun openApp(appName: String): Boolean {
         val pm = context.packageManager
         val knownPkg = when (appName.lowercase()) {
             "whatsapp" -> "com.whatsapp"
@@ -531,7 +531,7 @@ class DeviceActionExecutor(private val context: Context) {
         return true
     }
 
-    private fun openUrl(url: String): Boolean {
+    internal fun openUrl(url: String): Boolean {
         if (url.isBlank()) return false
         val uri = Uri.parse(url)
         if (uri.scheme?.lowercase() !in setOf("http", "https", "google.navigation")) {

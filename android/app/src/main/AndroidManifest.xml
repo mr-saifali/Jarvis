@@ -24,6 +24,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
 
@@ -156,6 +158,7 @@
 
         <!-- Auto-Start after Device Reboot -->
         <receiver android:name=".worker.ReminderActions" android:exported="false" />
+        <receiver android:name=".agentic.AgentApprovalReceiver" android:exported="false" />
 
         <receiver
             android:name=".worker.BootReceiver"

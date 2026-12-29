@@ -1,6 +1,9 @@
 package com.jarvis.agent.service
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
@@ -180,5 +183,105 @@ class MarcusAccessibilityService : AccessibilityService() {
             if (found != null) return found
         }
         return null
+    }
+
+    // ---------------- Screen agent: numbered snapshot + act by index ----------------
+
+    private val snapshotNodes = mutableListOf<AccessibilityNodeInfo>()
+
+    /** Numbered list of useful on-screen elements; indices stay valid until the next snapshot. */
+    fun screenSnapshot(maxNodes: Int = 140): String {
+        snapshotNodes.clear()
+        val root = rootInActiveWindow ?: return "(screen not readable)"
+        val lines = mutableListOf<String>()
+        val screen = Rect()
+        root.getBoundsInScreen(screen)
+        fun visit(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 40 || snapshotNodes.size >= maxNodes) return
+            if (!node.isVisibleToUser) return
+            val text = node.text?.toString()?.trim().orEmpty()
+            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            val hint = if (Build.VERSION.SDK_INT >= 26) node.hintText?.toString()?.trim().orEmpty() else ""
+            val useful = node.isClickable || node.isEditable || node.isScrollable || node.isCheckable ||
+                text.isNotEmpty() || desc.isNotEmpty()
+            if (useful) {
+                val label = listOf(text, desc, hint).filter { it.isNotEmpty() }.distinct().joinToString(" · ").take(90)
+                if (label.isNotEmpty() || node.isEditable || node.isScrollable) {
+                    val kind = node.className?.toString()?.substringAfterLast('.')?.take(20) ?: "View"
+                    val flags = buildList {
+                        if (node.isClickable) add("clickable")
+                        if (node.isEditable) add("editable")
+                        if (node.isScrollable) add("scrollable")
+                        if (node.isCheckable) add(if (node.isChecked) "checked" else "unchecked")
+                        if (!node.isEnabled) add("disabled")
+                        if (node.isPassword) add("password")
+                    }.joinToString(",")
+                    val idx = snapshotNodes.size
+                    snapshotNodes.add(node)
+                    lines.add("[$idx] $kind \"${label.replace('\n', ' ')}\" $flags".trim())
+                }
+            }
+            for (i in 0 until node.childCount) visit(node.getChild(i), depth + 1)
+        }
+        visit(root, 0)
+        return if (lines.isEmpty()) "(no readable elements)" else lines.joinToString("\n")
+    }
+
+    fun snapshotLine(index: Int): String {
+        val node = snapshotNodes.getOrNull(index) ?: return ""
+        return listOfNotNull(node.text?.toString(), node.contentDescription?.toString()).joinToString(" ")
+    }
+
+    fun isPasswordAt(index: Int): Boolean = snapshotNodes.getOrNull(index)?.isPassword == true
+
+    fun tapIndex(index: Int): Boolean {
+        val node = snapshotNodes.getOrNull(index) ?: return false
+        if (clickSelfOrParent(node)) return true
+        val r = Rect()
+        node.getBoundsInScreen(r)
+        if (r.isEmpty) return false
+        return tapAt(r.exactCenterX(), r.exactCenterY())
+    }
+
+    fun typeAtIndex(index: Int, text: String): Boolean {
+        val node = snapshotNodes.getOrNull(index)?.takeIf { it.isEditable && !it.isPassword }
+            ?: return typeTextIntoFocusedOrEditable(text)
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    fun scrollIndex(index: Int, down: Boolean): Boolean {
+        var node = snapshotNodes.getOrNull(index)
+        while (node != null && !node.isScrollable) node = node.parent
+        val action = if (down) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        if (node != null && node.performAction(action)) return true
+        if (scroll(down)) return true
+        // Fallback swipe across the middle of the screen.
+        val dm = resources.displayMetrics
+        val x = dm.widthPixels / 2f
+        val (from, to) = if (down) dm.heightPixels * 0.72f to dm.heightPixels * 0.30f else dm.heightPixels * 0.30f to dm.heightPixels * 0.72f
+        return swipe(x, from, x, to)
+    }
+
+    private fun tapAt(x: Float, y: Float): Boolean {
+        if (Build.VERSION.SDK_INT < 24) return false
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    private fun swipe(x1: Float, y1: Float, x2: Float, y2: Float): Boolean {
+        if (Build.VERSION.SDK_INT < 24) return false
+        val path = Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 320))
+            .build()
+        return dispatchGesture(gesture, null, null)
     }
 }

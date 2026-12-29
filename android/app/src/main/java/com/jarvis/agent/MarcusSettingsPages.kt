@@ -909,6 +909,8 @@ internal fun ConnectionsPage(
             }
         }
             item { DeviceAccessSection(phoneState, onRequestPermissions, onStatus, context) }
+            item { AgentAbilitiesCard() }
+            item { GmailCard(context, onStatus) }
             item {
                 MarcusCard {
                     Text("Preferences", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
@@ -1014,6 +1016,9 @@ private fun DeviceAccessSection(
         Text("Device access", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
         Text("Tap a row to open system settings.", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
         DeviceAccessRow("Microphone", state.microphone) { onRequestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO)) }
+        DeviceAccessRow("Location (where am I, nearby, share link)", com.jarvis.agent.agentic.LocationSkill.hasPermission(context)) {
+            onRequestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
         DeviceAccessRow("Display over other apps (Dynamic Island)", state.overlay) {
             runCatching {
                 context.startActivity(
@@ -1279,3 +1284,76 @@ internal fun IslandPage(
     }
 }
 
+
+
+/** What the new agent abilities do and how to call them. */
+@Composable
+private fun AgentAbilitiesCard() {
+    MarcusCard {
+        Text("Agent abilities", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        Text(
+            "Marcus can now work on your screen and on websites step by step. Anything that sends, pays, submits or deletes waits for your Allow on a notification. Passwords, OTPs and PINs are never typed.",
+            color = MarcusColors.current.secondaryText, fontSize = 12.sp, lineHeight = 17.sp
+        )
+        listOf(
+            "Screen agent" to "\"Agent: WhatsApp me Mom ko good morning bhejo\"",
+            "Web agent" to "\"Web pe amazon.in pe 5000 ke under earbuds dhundo\"",
+            "Location" to "\"Main kahan hoon\" · \"Location link share karo\" · \"Petrol pump paas me\"",
+            "Gmail" to "\"Unread mails padho\" · \"rahul@gmail.com ko mail bhejo ki meeting 5 baje\""
+        ).forEach { (title, example) ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = MarcusColors.current.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(example, color = MarcusColors.current.mutedText, fontSize = 12.sp, lineHeight = 16.sp)
+            }
+        }
+    }
+}
+
+/** Gmail via Google App Password, stored encrypted on this phone only. */
+@Composable
+private fun GmailCard(context: Context, onStatus: (String, Boolean) -> Unit) {
+    var connected by remember { mutableStateOf(com.jarvis.agent.agentic.GmailSkill.isConfigured(context)) }
+    var address by rememberSaveable { mutableStateOf(com.jarvis.agent.agentic.GmailSkill.address(context)) }
+    var appPassword by remember { mutableStateOf("") }
+    MarcusCard {
+        Text("Gmail", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        if (connected) {
+            Text("Connected as $address. Marcus reads mail here and only sends after you tap Allow.",
+                color = MarcusColors.current.secondaryText, fontSize = 12.sp, lineHeight = 17.sp)
+            MarcusButton("Disconnect Gmail", {
+                com.jarvis.agent.agentic.GmailSkill.clear(context)
+                connected = false
+                appPassword = ""
+                onStatus("Gmail disconnected and the app password was removed from this phone.", false)
+            })
+        } else {
+            Text(
+                "Use a Google App Password (Google Account → Security → 2-Step Verification → App passwords). It stays encrypted on this phone and is only sent to Gmail.",
+                color = MarcusColors.current.secondaryText, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            OutlinedTextField(
+                value = address,
+                onValueChange = { address = it.take(120) },
+                label = { Text("Gmail address") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = MarcusFieldColors()
+            )
+            OutlinedTextField(
+                value = appPassword,
+                onValueChange = { appPassword = it.take(40) },
+                label = { Text("16-letter app password") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+                colors = MarcusFieldColors()
+            )
+            MarcusButton("Connect Gmail", {
+                com.jarvis.agent.agentic.GmailSkill.save(context, address, appPassword)
+                appPassword = ""
+                connected = true
+                onStatus("Gmail saved. Try \"unread mails padho\".", false)
+            }, enabled = address.contains("@") && appPassword.replace(" ", "").length >= 16, primary = true)
+        }
+    }
+}

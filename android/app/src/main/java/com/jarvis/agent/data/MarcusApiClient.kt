@@ -205,6 +205,29 @@ class MarcusApiClient(private val config: MarcusConfig) {
             )
         }
 
+    /** One step of the screen/web agent: brain picks the next action from a screen snapshot. */
+    suspend fun uiAgentStep(goal: String, mode: String, snapshot: String, history: List<String>, app: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            postJson(
+                "/api/agent/ui-step",
+                JSONObject()
+                    .put("goal", goal.take(600))
+                    .put("mode", mode)
+                    .put("snapshot", snapshot.take(12_000))
+                    .put("history", org.json.JSONArray(history.takeLast(12)))
+                    .put("app", app.take(120)),
+                readTimeoutMs = 45_000
+            )
+        }
+
+    suspend fun summarizeMail(emails: org.json.JSONArray, question: String): JSONObject = withContext(Dispatchers.IO) {
+        postJson("/api/agent/mail/summarize", JSONObject().put("emails", emails).put("question", question.take(300)), readTimeoutMs = 45_000)
+    }
+
+    suspend fun draftMail(instruction: String): JSONObject = withContext(Dispatchers.IO) {
+        postJson("/api/agent/mail/draft", JSONObject().put("instruction", instruction.take(1000)), readTimeoutMs = 45_000)
+    }
+
     suspend fun dailyBriefing(): JSONObject = withContext(Dispatchers.IO) {
         requestWithoutBody("GET", "/api/briefing")
     }
