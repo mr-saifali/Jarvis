@@ -303,6 +303,15 @@ class MarcusCommandProcessor(context: Context) {
                 return handleNotificationReply(routed, profile, speakResponse)
             else -> Unit
         }
+        run {
+            com.jarvis.agent.agentic.AgenticCommands(appContext).handle(prompt, profile.language)?.let { reply ->
+                MarcusLogStore.append("Agentic: ${reply.text.take(160)}")
+                return finish(
+                    CommandOutcome(reply.text, if (reply.ok) CommandState.LOCAL_EXECUTED else CommandState.LOCAL_FAILED, profile),
+                    speakResponse
+                )
+            }
+        }
         val localActions = OfflineCommandParser.parse(prompt)
         if (localActions != null && (config.localFirst || config.pairingPaused || mode == AutonomyMode.DEVICE)) {
             return executeLocal(localActions, profile, speakResponse)

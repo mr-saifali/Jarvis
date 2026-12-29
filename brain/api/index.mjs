@@ -522,7 +522,7 @@ export function createApiHandler(
         error: "Authorization required",
         code: deviceAuthFailureCode(req)
       });
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/ui-step", "/api/agent/mail/summarize", "/api/agent/mail/draft", "/api/agent/ask-context", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
       const identityCommandAction = /^\/api\/commands\/[^/]+\/(approve|cancel)$/.test(pathname);
       const identityAutomationAction = /^\/api\/agent\/automations\/[^/]+(?:\/toggle)?$/.test(pathname);
       const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction || identityAutomationAction;
@@ -1281,6 +1281,38 @@ export function createApiHandler(
         const body = await readBody(req);
         const result = await executeSkill(store, { skill: body.skill, arguments: body.arguments || {} });
         return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      // ---------------- UI step agent (screen + web) and mail helpers ----------------
+      if (method === "POST" && (pathname === "/api/agent/ui-step" || pathname === "/api/agent/mail/summarize" || pathname === "/api/agent/mail/draft" || pathname === "/api/agent/ask-context")) {
+        const { planUiStep, summarizeMail, draftMail, answerWithContext } = await import("../src/agent/ui-agent.mjs");
+        const body = await readBody(req, 200_000);
+        try {
+          if (pathname === "/api/agent/ui-step") {
+            const step = await planUiStep({
+              goal: body.goal,
+              mode: body.mode,
+              snapshot: body.snapshot,
+              history: body.history,
+              app: body.app,
+              store,
+              sessionId: identity
+            });
+            return sendJson(res, 200, { ok: true, step });
+          }
+          if (pathname === "/api/agent/mail/summarize") {
+            const summary = await summarizeMail({ emails: body.emails, question: body.question, store, sessionId: identity });
+            return sendJson(res, 200, { ok: true, summary });
+          }
+          if (pathname === "/api/agent/ask-context") {
+            const answer = await answerWithContext({ question: body.question, context: body.context, kind: body.kind, store, sessionId: identity });
+            return sendJson(res, 200, { ok: true, answer });
+          }
+          const draft = await draftMail({ instruction: body.instruction, store, sessionId: identity });
+          return sendJson(res, 200, { ok: true, draft });
+        } catch (err) {
+          return sendJson(res, err.status === 400 ? 400 : 503, { ok: false, error: err.message });
+        }
       }
 
       // ---------------- Marcus X: perception ----------------
