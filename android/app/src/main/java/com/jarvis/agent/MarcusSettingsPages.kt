@@ -910,6 +910,7 @@ internal fun ConnectionsPage(
         }
             item { DeviceAccessSection(phoneState, onRequestPermissions, onStatus, context) }
             item { AgentAbilitiesCard() }
+            item { ScreenRecallCard(context, onStatus) }
             item { GmailCard(context, onStatus) }
             item {
                 MarcusCard {
@@ -1016,6 +1017,10 @@ private fun DeviceAccessSection(
         Text("Device access", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
         Text("Tap a row to open system settings.", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
         DeviceAccessRow("Microphone", state.microphone) { onRequestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO)) }
+        DeviceAccessRow("Usage access (screen-time coach)", com.jarvis.agent.agentic.UsageCoach.hasAccess(context)) {
+            runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                .onFailure { onStatus("Usage access settings are unavailable: ${it.message}", true) }
+        }
         DeviceAccessRow("Location (where am I, nearby, share link)", com.jarvis.agent.agentic.LocationSkill.hasPermission(context)) {
             onRequestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
@@ -1299,7 +1304,10 @@ private fun AgentAbilitiesCard() {
             "Screen agent" to "\"Agent: WhatsApp me Mom ko good morning bhejo\"",
             "Web agent" to "\"Web pe amazon.in pe 5000 ke under earbuds dhundo\"",
             "Location" to "\"Main kahan hoon\" · \"Location link share karo\" · \"Petrol pump paas me\"",
-            "Gmail" to "\"Unread mails padho\" · \"rahul@gmail.com ko mail bhejo ki meeting 5 baje\""
+            "Gmail" to "\"Unread mails padho\" · \"rahul@gmail.com ko mail bhejo ki meeting 5 baje\"",
+            "Screen explain" to "\"Ye screen samjhao\" · \"Is chat ka reply suggest karo\" · \"Ye page padh ke sunao\"",
+            "Screen Recall" to "\"Recall: kal kaunsa hotel dekha tha\" · \"Maine Amazon pe kaunsa phone dekha tha\"",
+            "Screen-time coach" to "\"Aaj kitna phone chalaya\" · \"Is hafte sabse zyada kaunsa app\""
         ).forEach { (title, example) ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, color = MarcusColors.current.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -1355,5 +1363,30 @@ private fun GmailCard(context: Context, onStatus: (String, Boolean) -> Unit) {
                 onStatus("Gmail saved. Try \"unread mails padho\".", false)
             }, enabled = address.contains("@") && appPassword.replace(" ", "").length >= 16, primary = true)
         }
+    }
+}
+
+
+/** Opt-in private memory of on-screen text, kept 7 days on this phone. */
+@Composable
+private fun ScreenRecallCard(context: Context, onStatus: (String, Boolean) -> Unit) {
+    var on by remember { mutableStateOf(com.jarvis.agent.agentic.ScreenRecall.enabled(context)) }
+    var count by remember { mutableStateOf(com.jarvis.agent.agentic.ScreenRecall.count(context)) }
+    MarcusCard {
+        PreferenceRow(
+            "Screen Recall",
+            "Marcus remembers text you saw on screen for 7 days, only on this phone. Banking, payment, password apps, password fields and OTPs are never saved.",
+            on
+        ) {
+            on = it
+            com.jarvis.agent.agentic.ScreenRecall.setEnabled(context, it)
+            onStatus(if (it) "Screen Recall on. Needs Accessibility service." else "Screen Recall off. Nothing new will be saved.", false)
+        }
+        Text("$count moments saved", color = MarcusColors.current.mutedText, fontSize = 11.sp)
+        MarcusButton("Delete everything Recall saved", {
+            com.jarvis.agent.agentic.ScreenRecall.clear(context)
+            count = 0
+            onStatus("Screen Recall memory deleted from this phone.", false)
+        }, enabled = count > 0)
     }
 }

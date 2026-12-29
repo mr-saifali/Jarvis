@@ -224,6 +224,14 @@ class MarcusApiClient(private val config: MarcusConfig) {
         postJson("/api/agent/mail/summarize", JSONObject().put("emails", emails).put("question", question.take(300)), readTimeoutMs = 45_000)
     }
 
+    suspend fun askWithContext(question: String, context: String, kind: String): JSONObject = withContext(Dispatchers.IO) {
+        postJson(
+            "/api/agent/ask-context",
+            JSONObject().put("question", question.take(500)).put("context", context.take(14_000)).put("kind", kind),
+            readTimeoutMs = 45_000
+        )
+    }
+
     suspend fun draftMail(instruction: String): JSONObject = withContext(Dispatchers.IO) {
         postJson("/api/agent/mail/draft", JSONObject().put("instruction", instruction.take(1000)), readTimeoutMs = 45_000)
     }

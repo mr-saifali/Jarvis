@@ -32,8 +32,17 @@ class AgenticCommands(context: Context) {
     private val webAgent = Regex("""^(?:web\s+(?:pe|par|agent|task)[:,]?\s+|website\s+(?:pe|par)\s+|online\s+(?:jaake|ja\s+ke|jakar)\s+|browser\s+(?:me|mein)\s+(?:khud\s+)?)(.+)$""", RegexOption.IGNORE_CASE)
     private val siteIn = Regex("""\b((?:https?://)?(?:[a-z0-9-]+\.)+(?:com|in|org|net|co\.in|io|app|dev|ai|gov\.in)(?:/\S*)?)""", RegexOption.IGNORE_CASE)
 
+    private val recallAsk = Regex("""^(?:recall|yaad\s+(?:karo|kar|dilao)|remember)[:,]?\s+(.+)$|\b(maine|mene|i)\b.*\b(dekha|dekhi|dekhe|padha|padhi|saw|seen|read)\b.*\b(tha|thi|the|kya|kaunsa|kaunsi|kahan|kab)?""", RegexOption.IGNORE_CASE)
+    private val explainScreen = Regex("""\b(ye|yeh|is|iss|this|meri|current)\s+(screen|page|chat|article|post)\b.*\b(samjhao|samjha|explain|summary|summari[sz]e|kya\s+hai|kya\s+likha|matlab|translate|reply\s+suggest|jawab\s+kya\s+du)\b|^(?:screen|page)\s+(?:samjhao|explain|summary)""", RegexOption.IGNORE_CASE)
+    private val readScreen = Regex("""\b(ye|yeh|is|iss|this)?\s*(screen|page|message|article)\b.*\b(padh\s*(?:ke|kar)?\s*sunao|read\s+(?:it\s+)?(?:out|aloud)|bol\s*ke\s*sunao|padho)\b""", RegexOption.IGNORE_CASE)
+    private val usageAsk = Regex("""\b(screen\s*time|phone\s+(?:kitna|kitni\s+der)|kitna\s+(?:phone|time)|sabse\s+zyada\s+(?:kaunsa|kaun\s+sa)\s+app|app\s+usage|usage\s+report|kitni\s+der\s+(?:chalaya|use\s+kiya)|kitna\s+chalaya)\b""", RegexOption.IGNORE_CASE)
+
     suspend fun handle(prompt: String, language: String): Reply? {
         val p = prompt.trim().trimEnd('?', '.', '!')
+        if (usageAsk.containsMatchIn(p)) return usage(p)
+        if (readScreen.containsMatchIn(p)) return readAloud()
+        if (explainScreen.containsMatchIn(p)) return explain(p)
+        if (recallAsk.containsMatchIn(p) && ScreenRecall.enabled(app)) return recall(p)
         webAgent.find(p)?.let { return startUi(it.groupValues[1], "web", language) }
         screenAgent.find(p)?.let { return startUi(it.groupValues[1], "screen", language) }
         if (mailSend.containsMatchIn(p)) return sendMail(p)
@@ -107,5 +116,38 @@ class AgenticCommands(context: Context) {
         if (!ok) return Reply("Mail nahi bheja.")
         return runCatching { GmailSkill.send(app, email, subject, body) }
             .fold({ Reply("Mail $email ko bhej diya: \"$subject\".") }, { Reply("Mail send fail: ${it.message?.take(120)}", false) })
+    }
+
+    private suspend fun explain(p: String): Reply {
+        val svc = MarcusAccessibilityService.instance
+            ?: return Reply("Screen padhne ke liye Accessibility on karo: Settings → Connections → Device access.", false)
+        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { svc.screenText() }
+        if (text.isBlank()) return Reply("Is screen pe padhne layak text nahi mila.", false)
+        val answer = runCatching { api.askWithContext(p, text, "screen").optString("answer") }.getOrNull()
+        return if (answer.isNullOrBlank()) Reply("Brain se jawab nahi aaya, connection check karo.", false) else Reply(answer)
+    }
+
+    private suspend fun readAloud(): Reply {
+        val svc = MarcusAccessibilityService.instance
+            ?: return Reply("Screen padhne ke liye Accessibility on karo: Settings → Connections → Device access.", false)
+        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { svc.screenText(2500) }
+        return if (text.isBlank()) Reply("Is screen pe padhne layak text nahi mila.", false)
+        else Reply(text.lines().filter { it.length > 2 }.joinToString(". "))
+    }
+
+    private suspend fun recall(p: String): Reply {
+        val hits = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ScreenRecall.search(app, p) }
+        if (hits.isBlank()) return Reply("Recall me iske baare me kuch nahi mila. (Recall sirf tab se yaad rakhta hai jab se on kiya hai, 7 din tak.)")
+        val answer = runCatching { api.askWithContext(p, hits, "recall").optString("answer") }.getOrNull()
+        return Reply(answer?.takeIf { it.isNotBlank() } ?: hits.lines().take(3).joinToString("\n"))
+    }
+
+    private suspend fun usage(p: String): Reply {
+        if (!UsageCoach.hasAccess(app)) return Reply("Screen time dekhne ke liye Settings → Connections → Device access → Usage access on karo.", false)
+        val week = Regex("""week|hafte|7\s*din""", RegexOption.IGNORE_CASE).containsMatchIn(p)
+        val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { UsageCoach.report(app, week) }
+        if (report.isBlank()) return Reply("Abhi tak koi usage record nahi hua.")
+        val answer = runCatching { api.askWithContext(p, report, "usage").optString("answer") }.getOrNull()
+        return Reply(answer?.takeIf { it.isNotBlank() } ?: report)
     }
 }

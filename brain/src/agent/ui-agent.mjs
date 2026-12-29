@@ -157,3 +157,34 @@ export async function draftMail({ instruction = "", store = null, sessionId = nu
     body: String(data.body || "").slice(0, 4000)
   };
 }
+
+/**
+ * Answer a question using context the phone gathered on-device:
+ *  kind = "screen" (text of the current screen), "recall" (past screen
+ *  snippets with time + app), or "usage" (today's app usage minutes).
+ */
+export async function answerWithContext({ question = "", context = "", kind = "screen", store = null, sessionId = null }) {
+  const q = String(question || "").trim().slice(0, 500);
+  if (!q) {
+    const err = new Error("question required");
+    err.status = 400;
+    throw err;
+  }
+  const guide = {
+    screen: "The context is the visible text of the user's phone screen. Explain, summarise or answer about it.",
+    recall: "The context is a list of things the user saw on their phone earlier (time · app · text). Answer what they are trying to remember; mention when and in which app. If it is not there, say so honestly.",
+    usage: "The context is the user's phone app usage. Give a short, honest, kind coaching answer with the key numbers. No lecturing."
+  }[kind] || "Answer using the context.";
+  const result = await llmComplete({
+    task: "chat",
+    store,
+    sessionId,
+    route: "phone-context",
+    maxTokens: 450,
+    messages: [
+      { role: "system", content: `You are Marcus, the user's personal phone assistant. Reply in short, friendly Hinglish (match the user's language). ${guide} Never repeat OTPs, passwords, card or account numbers.` },
+      { role: "user", content: `Question: ${q}\n\nContext:\n${String(context || "(empty)").slice(0, 14000)}` }
+    ]
+  });
+  return String(result.content || "").trim();
+}

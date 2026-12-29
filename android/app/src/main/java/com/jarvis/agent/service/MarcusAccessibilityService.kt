@@ -34,9 +34,18 @@ class MarcusAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // Only window-state transitions change the foreground app; content and
         // click events fire constantly and must not churn this volatile field.
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString()
-        if (!pkg.isNullOrBlank()) lastForegroundPackage = pkg
+        val type = event?.eventType ?: return
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = event.packageName?.toString()
+            if (!pkg.isNullOrBlank()) lastForegroundPackage = pkg
+        }
+        // Screen Recall (opt-in, on-device). Throttled inside ScreenRecall.
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            val pkg = event.packageName?.toString().orEmpty()
+            if (pkg.isNotBlank() && com.jarvis.agent.agentic.ScreenRecall.enabled(this)) {
+                runCatching { com.jarvis.agent.agentic.ScreenRecall.maybeCapture(this, pkg, rootInActiveWindow) }
+            }
+        }
     }
 
     override fun onInterrupt() {
@@ -225,6 +234,23 @@ class MarcusAccessibilityService : AccessibilityService() {
         }
         visit(root, 0)
         return if (lines.isEmpty()) "(no readable elements)" else lines.joinToString("\n")
+    }
+
+    /** Plain visible text of the current screen, skipping password fields. */
+    fun screenText(max: Int = 6000): String {
+        val root = rootInActiveWindow ?: return ""
+        val parts = mutableListOf<String>()
+        fun visit(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 40) return
+            if (n.isPassword) return
+            if (n.isVisibleToUser) {
+                val t = n.text?.toString()?.trim().orEmpty().ifEmpty { n.contentDescription?.toString()?.trim().orEmpty() }
+                if (t.isNotEmpty()) parts.add(t)
+            }
+            for (i in 0 until n.childCount) visit(n.getChild(i), depth + 1)
+        }
+        visit(root, 0)
+        return parts.distinct().joinToString("\n").take(max)
     }
 
     fun snapshotLine(index: Int): String {
