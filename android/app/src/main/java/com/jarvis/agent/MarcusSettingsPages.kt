@@ -909,6 +909,7 @@ internal fun ConnectionsPage(
             }
         }
             item { DeviceAccessSection(phoneState, onRequestPermissions, onStatus, context) }
+            item { HarnessCard(context, onStatus) }
             item { AgentAbilitiesCard() }
             item { ScreenRecallCard(context, onStatus) }
             item { AutoReplyCard(context, onStatus) }
@@ -1445,5 +1446,37 @@ private fun ExpenseCard(context: Context, onStatus: (String, Boolean) -> Unit) {
             count = 0
             onStatus("Kharcha history deleted.", false)
         }, enabled = count > 0)
+    }
+}
+
+
+/** Marcus Harness: the full tool-calling agent on the Brain. */
+@Composable
+private fun HarnessCard(context: Context, onStatus: (String, Boolean) -> Unit) {
+    var on by remember { mutableStateOf(com.jarvis.agent.agentic.HarnessAgent.enabled(context)) }
+    var status by remember { mutableStateOf("Checking Brain…") }
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        status = runCatching {
+            val r = com.jarvis.agent.data.MarcusApiClient(com.jarvis.agent.data.MarcusConfig(context)).harnessStatus()
+            val list = r.optJSONArray("providers")
+            ready = r.optBoolean("configured")
+            if (list == null || list.length() == 0) "Brain par koi agent model set nahi hai — Vercel me ANTHROPIC_API_KEY + ANTHROPIC_MODEL (ya OpenAI) daalo."
+            else "Models: " + (0 until list.length()).joinToString(" → ") { i -> list.getJSONObject(i).let { "${it.optString("provider")} (${it.optString("model")})" } }
+        }.getOrElse { "Brain se status nahi mila (Brain update/pairing check karo)." }
+    }
+    MarcusCard {
+        PreferenceRow(
+            "Marcus Harness (full agent)",
+            "Har baat Marcus ke agent loop se jaati hai: plan banata hai, web search, memory, 40 tools, phone pe khud tap/type karke verify karta hai, fail ho to doosra raasta. Bhejna/call/pay se pehle Allow maangta hai.",
+            on
+        ) {
+            on = it
+            com.jarvis.agent.agentic.HarnessAgent.setEnabled(context, it)
+            if (!it) com.jarvis.agent.agentic.HarnessAgent.reset()
+            onStatus(if (it) "Harness on." else "Harness off — classic chat.", false)
+        }
+        Text(status, color = if (ready) MarcusColors.current.text else MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp)
+        Text("Try: \"Kal Patna me baarish hogi? Agar haan to mummy ko WhatsApp karo chhata le jaayein\" · \"YouTube pe aaj ka top tech video dhundo aur summary do\" · \"Mere unread mails padh ke important wale ka reply draft karo\"", color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp)
     }
 }

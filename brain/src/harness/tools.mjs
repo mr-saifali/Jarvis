@@ -1,0 +1,106 @@
+/**
+ * MARCUS Harness tool catalogue.
+ *  - server tools run here on the Brain (web, memory, utilities, planning).
+ *  - phone tools are sent back to the Android app, which runs them on the
+ *    phone (with an Allow prompt for anything sensitive) and posts results.
+ */
+import { webSearch, readWebPage } from "../skills/web-skills.mjs";
+import {
+  getWeather, getNews, translate, convertUnit, solveMath, convertCurrency,
+  getStockPrice, getWikipediaSummary, getYoutubeTranscript
+} from "../skills/utility-skills.mjs";
+import { MemoryEngine } from "../memory/memory-engine.mjs";
+
+const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
+const S = (description) => ({ type: "string", description });
+const I = (description) => ({ type: "integer", description });
+const B = (description) => ({ type: "boolean", description });
+
+export const SERVER_TOOLS = [
+  { name: "web_search", description: "Search the live web. Use for anything current, factual or that you are unsure about.", parameters: obj({ query: S("Search query"), count: I("Results 1-8") }, ["query"]) },
+  { name: "read_web_page", description: "Fetch a public web page and return its readable text.", parameters: obj({ url: S("https URL") }, ["url"]) },
+  { name: "weather", description: "Current weather and forecast for a city.", parameters: obj({ city: S("City name") }, ["city"]) },
+  { name: "news", description: "Top news headlines.", parameters: obj({ category: S("general|business|technology|sports|entertainment|science|health"), country: S("2-letter country code, default in") }) },
+  { name: "wikipedia", description: "Wikipedia summary of a topic.", parameters: obj({ query: S("Topic") }, ["query"]) },
+  { name: "youtube_transcript", description: "Transcript of a YouTube video, to summarise or answer questions about it.", parameters: obj({ url: S("YouTube URL") }, ["url"]) },
+  { name: "stock_price", description: "Latest stock price (use NSE suffix .NS for Indian stocks, e.g. RELIANCE.NS).", parameters: obj({ symbol: S("Ticker") }, ["symbol"]) },
+  { name: "convert_currency", description: "Convert money between currencies at the latest rate.", parameters: obj({ amount: { type: "number" }, from: S("ISO code"), to: S("ISO code") }, ["amount", "from", "to"]) },
+  { name: "convert_unit", description: "Convert units (length, weight, temperature, …).", parameters: obj({ value: { type: "number" }, from: S("unit"), to: S("unit") }, ["value", "from", "to"]) },
+  { name: "calculate", description: "Evaluate a math expression exactly. Always use this instead of mental arithmetic.", parameters: obj({ expression: S("e.g. (2450*12)/7") }, ["expression"]) },
+  { name: "translate", description: "Translate text.", parameters: obj({ text: S("Text"), to: S("Target language code e.g. hi, en") }, ["text", "to"]) },
+  { name: "remember", description: "Save a lasting fact about the user (preference, relation, routine, goal) to long-term memory. Never save passwords, OTPs, card or bank numbers.", parameters: obj({ fact: S("One clear sentence"), importance: I("1-5") }, ["fact"]) },
+  { name: "recall_memory", description: "Search long-term memory about the user.", parameters: obj({ query: S("What to look for") }, ["query"]) },
+  { name: "update_plan", description: "Write or update your step-by-step plan for a multi-step task. Call it first for any task with 3+ steps, then tick steps off as you go.", parameters: obj({ steps: { type: "array", items: { type: "string" } }, done: I("How many steps are finished") }, ["steps"]) },
+  { name: "current_time", description: "Current date and time in India (IST).", parameters: obj({}) }
+];
+
+export const PHONE_TOOLS = [
+  { name: "phone_action", description: "Run a quick device action. action: flashlight_on|flashlight_off|volume_up|volume_down|volume_set|mute|dnd_on|dnd_off|brightness|wifi_settings|bluetooth_settings|battery_settings|lock_screen|screenshot|media_play_pause|media_next|media_previous|set_alarm|set_timer|set_reminder.", parameters: obj({ action: S("One of the listed actions"), value: S("Level 0-100, HH:MM for alarm, seconds for timer, reminder text, etc."), when: S("For set_reminder: natural time like 'in 20 minutes' or '7 pm'") }, ["action"]) },
+  { name: "open_app", description: "Open an installed app by name.", parameters: obj({ app: S("App name e.g. WhatsApp, YouTube, Zomato") }, ["app"]) },
+  { name: "open_url", description: "Open a URL or deep link on the phone.", parameters: obj({ url: S("https URL or deep link") }, ["url"]) },
+  { name: "read_screen", description: "Get a numbered list of what is on the phone screen right now (needs Accessibility). Use before tap/type.", parameters: obj({}) },
+  { name: "tap", description: "Tap element number N from the latest read_screen.", parameters: obj({ index: I("Element number"), label: S("What you are tapping") }, ["index", "label"]) },
+  { name: "type_text", description: "Type text into element N from the latest read_screen. Never type passwords, OTPs or PINs.", parameters: obj({ index: I("Element number"), text: S("Text") }, ["index", "text"]) },
+  { name: "scroll", description: "Scroll the screen.", parameters: obj({ direction: S("up|down") }, ["direction"]) },
+  { name: "navigate", description: "System navigation.", parameters: obj({ action: S("back|home|recents|notifications") }, ["action"]) },
+  { name: "wait", description: "Wait for the screen to load.", parameters: obj({ seconds: I("1-8") }, ["seconds"]) },
+  { name: "call_contact", description: "Phone call a contact or number. Asks the user to Allow.", parameters: obj({ who: S("Contact name or number") }, ["who"]) },
+  { name: "send_sms", description: "Send an SMS. Asks the user to Allow.", parameters: obj({ who: S("Contact name or number"), text: S("Message") }, ["who", "text"]) },
+  { name: "send_whatsapp", description: "Send a WhatsApp message. Asks the user to Allow.", parameters: obj({ who: S("Contact name"), text: S("Message") }, ["who", "text"]) },
+  { name: "schedule_message", description: "Schedule an SMS or WhatsApp for later. Asks the user to Allow.", parameters: obj({ who: S("Contact"), text: S("Message"), channel: S("sms|whatsapp"), when: S("Natural time, e.g. 'raat 12 baje', 'kal subah 9 baje', '10 minute baad'") }, ["who", "text", "channel", "when"]) },
+  { name: "read_notifications", description: "Recent notifications on the phone (sensitive ones are redacted).", parameters: obj({ limit: I("1-15") }) },
+  { name: "reply_notification", description: "Reply to a chat notification via its reply button. Asks the user to Allow.", parameters: obj({ app: S("App, e.g. WhatsApp"), sender: S("Sender name as shown"), text: S("Reply") }, ["app", "sender", "text"]) },
+  { name: "get_location", description: "The phone's current location with address and a maps link.", parameters: obj({}) },
+  { name: "find_nearby", description: "Open Maps showing nearby places.", parameters: obj({ what: S("e.g. petrol pump, cafe") }, ["what"]) },
+  { name: "gmail_read", description: "Read emails from the user's Gmail.", parameters: obj({ unread_only: B("Only unread"), query: S("Sender or subject filter, optional"), limit: I("1-10") }) },
+  { name: "gmail_send", description: "Send an email from the user's Gmail. Asks the user to Allow.", parameters: obj({ to: S("Email address"), subject: S("Subject"), body: S("Body") }, ["to", "subject", "body"]) },
+  { name: "screen_recall", description: "Search what the user saw on their screen in the last 7 days (only if Screen Recall is on).", parameters: obj({ query: S("What to look for") }, ["query"]) },
+  { name: "screen_time", description: "App usage / screen time report.", parameters: obj({ period: S("today|week") }) },
+  { name: "expenses", description: "Spending summary from payment notifications (if Kharcha tracker is on).", parameters: obj({ period: S("today|yesterday|week|month") }) },
+  { name: "phone_health", description: "Battery, temperature, storage, RAM and uptime with tips.", parameters: obj({}) },
+  { name: "auto_reply", description: "Turn auto-reply mode on or off.", parameters: obj({ on: B("on/off"), mode: S("driving|busy|sleep|meeting|gym"), minutes: I("Optional duration") }, ["on"]) },
+  { name: "ask_user", description: "Ask the user a short question when you truly cannot continue without their answer (e.g. which of two contacts). Ends this run; their reply continues it.", parameters: obj({ question: S("Question") }, ["question"]) }
+];
+
+export const PHONE_TOOL_NAMES = new Set(PHONE_TOOLS.map((t) => t.name));
+export const ALL_TOOLS = [...SERVER_TOOLS, ...PHONE_TOOLS];
+
+const clip = (v, n = 6000) => {
+  const s = typeof v === "string" ? v : JSON.stringify(v);
+  return s.length > n ? `${s.slice(0, n)}… [cut]` : s;
+};
+const SECRET_RE = /\b(otp|password|passcode|pin|cvv|\d{12,19})\b/i;
+
+export async function runServerTool(name, args = {}, { store, deviceId, state } = {}) {
+  switch (name) {
+    case "web_search": return clip(await webSearch({ query: String(args.query || ""), count: Math.min(8, Math.max(1, args.count || 5)) }));
+    case "read_web_page": return clip(await readWebPage({ url: String(args.url || ""), maxLength: 7000 }), 8000);
+    case "weather": return clip(await getWeather({ city: args.city || "Patna" }));
+    case "news": return clip(await getNews({ category: args.category || "general", country: args.country || "in", count: 6 }));
+    case "wikipedia": return clip(await getWikipediaSummary({ query: String(args.query || "") }));
+    case "youtube_transcript": return clip(await getYoutubeTranscript({ url: String(args.url || "") }), 9000);
+    case "stock_price": return clip(await getStockPrice({ symbol: String(args.symbol || "") }));
+    case "convert_currency": return clip(await convertCurrency({ amount: Number(args.amount), from: args.from, to: args.to }));
+    case "convert_unit": return clip(convertUnit({ value: Number(args.value), from: args.from, to: args.to }));
+    case "calculate": return clip(solveMath({ expression: String(args.expression || "") }));
+    case "translate": return clip(await translate({ text: String(args.text || ""), to: args.to || "en" }));
+    case "current_time": return new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "full", timeStyle: "short" });
+    case "update_plan": {
+      state.plan = { steps: (args.steps || []).slice(0, 15).map(String), done: Number(args.done || 0) };
+      return `Plan saved (${state.plan.done}/${state.plan.steps.length} done).`;
+    }
+    case "remember": {
+      const fact = String(args.fact || "").trim();
+      if (!fact || SECRET_RE.test(fact)) return "Not saved: empty or looks like a secret.";
+      const mem = new MemoryEngine(store);
+      await mem.remember({ content: fact.slice(0, 400), importance: Math.min(5, Math.max(1, args.importance || 3)), deviceId, source: "agent", tags: ["harness"] });
+      return "Saved to long-term memory.";
+    }
+    case "recall_memory": {
+      const mem = new MemoryEngine(store);
+      const rows = await mem.recall(String(args.query || ""), { limit: 8, deviceId });
+      return rows?.length ? rows.map((m) => `- ${m.content}`).join("\n") : "Nothing in memory about that.";
+    }
+    default: return `Unknown tool ${name}`;
+  }
+}

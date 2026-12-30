@@ -522,7 +522,7 @@ export function createApiHandler(
         error: "Authorization required",
         code: deviceAuthFailureCode(req)
       });
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/ui-step", "/api/agent/mail/summarize", "/api/agent/mail/draft", "/api/agent/ask-context", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/ui-step", "/api/agent/mail/summarize", "/api/agent/mail/draft", "/api/agent/ask-context", "/api/agent/run", "/api/agent/harness/status", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
       const identityCommandAction = /^\/api\/commands\/[^/]+\/(approve|cancel)$/.test(pathname);
       const identityAutomationAction = /^\/api\/agent\/automations\/[^/]+(?:\/toggle)?$/.test(pathname);
       const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction || identityAutomationAction;
@@ -1284,6 +1284,35 @@ export function createApiHandler(
       }
 
       // ---------------- UI step agent (screen + web) and mail helpers ----------------
+      // ---------------- Marcus Harness: full tool-calling agent ----------------
+      if (method === "GET" && pathname === "/api/agent/harness/status") {
+        const { harnessStatus } = await import("../src/harness/index.mjs");
+        const providers = harnessStatus();
+        return sendJson(res, 200, { ok: true, configured: providers.length > 0, providers });
+      }
+      if (method === "POST" && pathname === "/api/agent/run") {
+        const { runHarness } = await import("../src/harness/index.mjs");
+        const body = await readBody(req, 600_000);
+        try {
+          const result = await runHarness({
+            goal: body.goal,
+            transcript: body.transcript,
+            state: body.state,
+            toolResults: body.toolResults,
+            phone: body.phone,
+            language: body.language,
+            store,
+            deviceId: identity || body.deviceId || "auto"
+          });
+          return sendJson(res, 200, { ok: true, ...result });
+        } catch (err) {
+          if (err.code === "HARNESS_NOT_CONFIGURED") {
+            return sendJson(res, 503, { ok: false, code: "HARNESS_NOT_CONFIGURED", error: "No agent model configured on the Brain (set ANTHROPIC_API_KEY + ANTHROPIC_MODEL, or OPENAI_API_KEY + OPENAI_MODEL)." });
+          }
+          return sendJson(res, err.status && err.status < 500 ? 400 : 503, { ok: false, code: err.code || "HARNESS_ERROR", error: String(err.message || err).slice(0, 400) });
+        }
+      }
+
       if (method === "POST" && (pathname === "/api/agent/ui-step" || pathname === "/api/agent/mail/summarize" || pathname === "/api/agent/mail/draft" || pathname === "/api/agent/ask-context")) {
         const { planUiStep, summarizeMail, draftMail, answerWithContext } = await import("../src/agent/ui-agent.mjs");
         const body = await readBody(req, 200_000);
