@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
+import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -561,7 +562,7 @@ private fun createBrowserWebView(
     webChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView?, newProgress: Int) = onProgress(newProgress)
         override fun onPermissionRequest(request: PermissionRequest) = request.deny()
-        override fun onConsoleMessage(msg: WebChromeClient.ConsoleMessage): Boolean {
+        override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
             BrowserInspectStore.addConsole(msg.messageLevel().name, "${msg.sourceId()}:${msg.lineNumber()} ${msg.message()}")
             return true
         }
