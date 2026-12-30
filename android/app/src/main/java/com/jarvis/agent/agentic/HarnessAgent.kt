@@ -7,6 +7,8 @@ import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
 import com.jarvis.agent.service.MarcusAccessibilityService
 import com.jarvis.agent.service.MarcusNotificationService
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,6 +31,7 @@ object HarnessAgent {
     private var state = JSONObject()
     private var askId: String? = null
     private var lastActive = 0L
+    private val lock = Mutex()
 
     fun enabled(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on", true)
     fun setEnabled(c: Context, on: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply()
@@ -45,8 +48,9 @@ object HarnessAgent {
         .put("screen_recall", ScreenRecall.enabled(c))
         .put("kharcha_tracker", ExpenseTracker.enabled(c))
 
-    @Synchronized
-    suspend fun run(context: Context, prompt: String, language: String): Result {
+    suspend fun run(context: Context, prompt: String, language: String): Result = lock.withLock { runLocked(context, prompt, language) }
+
+    private suspend fun runLocked(context: Context, prompt: String, language: String): Result {
         val app = context.applicationContext
         val api = MarcusApiClient(MarcusConfig(app))
         val runner = PhoneToolRunner(app)
