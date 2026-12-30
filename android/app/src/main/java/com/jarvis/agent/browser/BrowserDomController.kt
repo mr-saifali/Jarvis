@@ -143,7 +143,7 @@ object BrowserDomController {
                 override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
                     result.cancel(); return true
                 }
-                override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?, result: JsResult): Boolean {
+                override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String, result: android.webkit.JsPromptResult): Boolean {
                     result.cancel(); return true
                 }
                 override fun onPermissionRequest(request: android.webkit.PermissionRequest) = request.deny()
@@ -191,8 +191,9 @@ object BrowserDomController {
     }
 
     private suspend fun readyView(context: Context): Pair<WebView, JSONObject>? {
-        val v = if (preferVisible && visible != null) visible else (ensureBackground(context) ?: page())
-            ?: return null
+        val chosen: WebView? = if (preferVisible && visible != null) visible else (ensureBackground(context) ?: page())
+        if (chosen == null) return null
+        val v = chosen
         val url = withContext(Dispatchers.Main) { v.url.orEmpty() }
         if (!url.startsWith("https://")) {
             return v to JSONObject().put("ok", false).put("error", "Refused: only HTTPS pages are controllable.")
@@ -237,7 +238,9 @@ object BrowserDomController {
             val label = e.optString("label", "")
             if (q.isNotBlank() && !label.lowercase().contains(q) && !e.optString("tag", "").lowercase().contains(q)) return@mapNotNull null
             val extra = e.optString("href").takeIf { it.isNotBlank() }?.let { " [$it]" } ?: ""
-            val opts = e.optJSONArray("options")?.let { if (it.length() > 0) " options=${it.joinToString("|")}" else "" } ?: ""
+            val opts = e.optJSONArray("options")?.let { arr ->
+                if (arr.length() > 0) " options=" + (0 until arr.length()).joinToString("|") { i -> arr.optString(i) } else ""
+            } ?: ""
             "#${e.optInt("i")} ${e.optString("tag")}${e.optString("type").takeIf { it.isNotBlank() }?.let { ":$it" } ?: ""} $label$extra$opts"
         }
         return "URL: $url\nTitle: ${r.optString("title")}\nElements (${lines.size}):\n" +
