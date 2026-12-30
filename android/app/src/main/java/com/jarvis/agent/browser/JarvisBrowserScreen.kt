@@ -238,6 +238,7 @@ fun JarvisBrowserScreen(
     DisposableEffect(activeTab) {
         onDispose {
             webViewRef.value?.let { tabStates[activeTab] = Bundle().also { state -> it.saveState(state) } }
+            webViewRef.value?.let { BrowserDomController.detach(it) }
         }
     }
 
@@ -557,6 +558,7 @@ private fun createBrowserWebView(
         }
     }
     webViewRef.value = this
+    BrowserDomController.attach(this)
     val saved = tabStates[tabId]
     if (saved != null && saved.containsKey("webview")) {
         restoreState(saved)

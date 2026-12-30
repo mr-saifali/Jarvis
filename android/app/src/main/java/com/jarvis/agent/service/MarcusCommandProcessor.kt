@@ -258,6 +258,31 @@ class MarcusCommandProcessor(context: Context) {
             return finish(CommandOutcome(status.chatSummary(), CommandState.LOCAL_ANSWER, profile), speakResponse)
         }
 
+        val goalMatch = Regex("""^(?:agent goal|persistent goal|long goal)\s*[:\-]?\s*(.+)$""", RegexOption.IGNORE_CASE).matchEntire(prompt)
+        val resumeGoal = Regex("""^(?:goal resume karo|goal continue karo|resume goal)$""", RegexOption.IGNORE_CASE).matches(prompt)
+        val listGoals = Regex("""^(?:goals? (?:status|list|dikhao)|active goals?)$""", RegexOption.IGNORE_CASE).matches(prompt)
+        val pauseGoal = Regex("""^(?:goal pause karo|pause goal|goal rok do)$""", RegexOption.IGNORE_CASE).matches(prompt)
+        if (goalMatch != null || resumeGoal || listGoals || pauseGoal) {
+            val text = withContext(Dispatchers.IO) {
+                when {
+                    pauseGoal -> com.jarvis.agent.agentic.AgentRuns.pause(appContext, apiClient)
+                    listGoals -> com.jarvis.agent.agentic.AgentRuns.status(appContext, apiClient)
+                    resumeGoal -> {
+                        val saved = com.jarvis.agent.agentic.AgentRuns.activeId(appContext)
+                        if (saved.isNullOrBlank()) "Resume karne ke liye koi saved goal nahi hai. 'agent goal: ...' se naya banao."
+                        else com.jarvis.agent.agentic.AgentRuns.drive(appContext, apiClient, "", profile.language, saved)
+                    }
+                    else -> com.jarvis.agent.agentic.AgentRuns.drive(
+                        appContext, apiClient,
+                        goalMatch?.groupValues?.get(1).orEmpty(),
+                        profile.language,
+                        null
+                    )
+                }
+            }
+            return finish(CommandOutcome(text, CommandState.BRAIN_ANSWER, profile), speakResponse)
+        }
+
         val browserTarget = JarvisBrowserResolver.browserCommand(prompt)
         if (browserTarget != null) {
             val url = JarvisBrowserResolver.resolve(browserTarget)

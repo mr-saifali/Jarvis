@@ -241,6 +241,17 @@ class MarcusApiClient(private val config: MarcusConfig) {
         requestWithoutBody("GET", "/api/agent/harness/status")
     }
 
+    /** Persistent long-horizon Marcus Genius runs (checkpointed on the Brain). */
+    suspend fun agentRunRequest(
+        method: String,
+        path: String,
+        body: JSONObject? = null,
+        readTimeoutMs: Int = 70_000
+    ): JSONObject = withContext(Dispatchers.IO) {
+        if (method.equals("GET", ignoreCase = true)) requestWithoutBody("GET", path)
+        else postJson(path, body ?: JSONObject(), readTimeoutMs = readTimeoutMs)
+    }
+
     suspend fun draftMail(instruction: String): JSONObject = withContext(Dispatchers.IO) {
         postJson("/api/agent/mail/draft", JSONObject().put("instruction", instruction.take(1000)), readTimeoutMs = 45_000)
     }

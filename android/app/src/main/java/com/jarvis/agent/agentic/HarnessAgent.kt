@@ -47,6 +47,7 @@ object HarnessAgent {
         .put("location", LocationSkill.hasPermission(c))
         .put("screen_recall", ScreenRecall.enabled(c))
         .put("kharcha_tracker", ExpenseTracker.enabled(c))
+        .put("browser_open", com.jarvis.agent.browser.BrowserDomController.hasPage())
 
     suspend fun run(context: Context, prompt: String, language: String): Result = lock.withLock { runLocked(context, prompt, language) }
 
@@ -133,6 +134,11 @@ object HarnessAgent {
         "gmail_read" -> "Mail check kar raha hoon"
         "gmail_send" -> "Mail bhej raha hoon"
         "get_location" -> "Location dekh raha hoon"
+        "browser_navigate" -> "Browser me page khol raha hoon"
+        "browser_read_dom", "browser_page_text" -> "Page padh raha hoon"
+        "browser_click" -> "Page pe click kar raha hoon"
+        "browser_fill" -> "Page me likh raha hoon"
+        "browser_scroll" -> "Page scroll kar raha hoon"
         else -> name.replace('_', ' ')
     }
 }

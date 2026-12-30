@@ -522,10 +522,11 @@ export function createApiHandler(
         error: "Authorization required",
         code: deviceAuthFailureCode(req)
       });
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/ui-step", "/api/agent/mail/summarize", "/api/agent/mail/draft", "/api/agent/ask-context", "/api/agent/run", "/api/agent/harness/status", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/ui-step", "/api/agent/mail/summarize", "/api/agent/mail/draft", "/api/agent/ask-context", "/api/agent/run", "/api/agent/harness/status", "/api/agent/runs", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
       const identityCommandAction = /^\/api\/commands\/[^/]+\/(approve|cancel)$/.test(pathname);
       const identityAutomationAction = /^\/api\/agent\/automations\/[^/]+(?:\/toggle)?$/.test(pathname);
-      const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction || identityAutomationAction;
+      const identityRunAction = /^\/api\/agent\/runs\/[^/]+(?:\/(step|pause))?$/.test(pathname);
+      const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction || identityAutomationAction || identityRunAction;
       if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityRouteAllowed)) {
         return deviceRoutes.has(pathname) ? deviceDenied() : denied();
       }
@@ -1286,9 +1287,52 @@ export function createApiHandler(
       // ---------------- UI step agent (screen + web) and mail helpers ----------------
       // ---------------- Marcus Harness: full tool-calling agent ----------------
       if (method === "GET" && pathname === "/api/agent/harness/status") {
-        const { harnessStatus } = await import("../src/harness/index.mjs");
+        const { harnessStatus, harnessConfig } = await import("../src/harness/index.mjs");
         const providers = harnessStatus();
-        return sendJson(res, 200, { ok: true, configured: providers.length > 0, providers });
+        return sendJson(res, 200, { ok: true, configured: providers.length > 0, providers, config: harnessConfig() });
+      }
+      if (pathname === "/api/agent/runs" || /^\/api\/agent\/runs\/[^/]+(?:\/(step|pause))?$/.test(pathname)) {
+        const { createAgentRun, advanceAgentRun, pauseAgentRun } = await import("../src/harness/runs.mjs");
+        const parts = pathname.split("/").filter(Boolean); // api, agent, runs, id?, action?
+        const runId = parts[3] ? decodeURIComponent(parts[3]) : null;
+        const action = parts[4] || null;
+        try {
+          if (method === "GET" && !runId) {
+            const runs = await store.listAgentRuns(30, identity || null);
+            return sendJson(res, 200, { ok: true, runs });
+          }
+          if (method === "GET" && runId && !action) {
+            const run = await store.getAgentRun(runId);
+            return run ? sendJson(res, 200, { ok: true, run }) : sendJson(res, 404, { ok: false, error: "Run not found" });
+          }
+          if (method === "POST" && !runId) {
+            const body = await readBody(req, 200_000);
+            const run = await createAgentRun(store, {
+              title: body.title, goal: body.goal, deviceId: identity || body.deviceId || "auto",
+              phone: body.phone, language: body.language
+            });
+            return sendJson(res, 201, { ok: true, run });
+          }
+          if (method === "POST" && runId && action === "step") {
+            const body = await readBody(req, 600_000);
+            const out = await advanceAgentRun(store, {
+              id: runId, toolResults: body.toolResults, goal: body.goal,
+              phone: body.phone, language: body.language || "Hinglish"
+            });
+            if (!out) return sendJson(res, 404, { ok: false, error: "Run not found" });
+            return sendJson(res, 200, { ok: true, ...out });
+          }
+          if (method === "POST" && runId && action === "pause") {
+            const run = await pauseAgentRun(store, runId);
+            return run ? sendJson(res, 200, { ok: true, run }) : sendJson(res, 404, { ok: false, error: "Run not found" });
+          }
+          return sendJson(res, 405, { ok: false, error: "Method not allowed" });
+        } catch (err) {
+          if (err.code === "HARNESS_NOT_CONFIGURED") {
+            return sendJson(res, 503, { ok: false, code: "HARNESS_NOT_CONFIGURED", error: "No agent model configured on the Brain." });
+          }
+          return sendJson(res, err.status && err.status < 500 ? 400 : 503, { ok: false, code: err.code || "RUN_ERROR", error: String(err.message || err).slice(0, 400) });
+        }
       }
       if (method === "POST" && pathname === "/api/agent/run") {
         const { runHarness } = await import("../src/harness/index.mjs");

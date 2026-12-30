@@ -1,7 +1,9 @@
-# Marcus Harness — setup
+# Marcus Harness & Genius — setup
 
-The Harness is Marcus's full agent loop (`POST /api/agent/run`): plan → tools → verify → answer,
-with Claude / OpenAI / Hugging Face and automatic fallback between them.
+The Harness is Marcus's full agent loop (`POST /api/agent/run`): plan → tools →
+self-repair → verify → answer, with Claude / OpenAI / Hugging Face and automatic
+fallback between them. Marcus Genius v4.1 adds frontier presets, an optional
+critic pass, browser DOM computer-use, and persistent resumable runs.
 
 ## Vercel → Project → Settings → Environment Variables
 
@@ -10,12 +12,33 @@ Models (set at least one pair; keys stay on Vercel, never in the app or repo):
 | Name | Example |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | your Anthropic key |
-| `ANTHROPIC_MODEL` | a Claude model ID from your Anthropic console |
+| `ANTHROPIC_MODEL` | e.g. `claude-opus-5-6` (Opus 5.6) |
 | `OPENAI_API_KEY` | your OpenAI key |
-| `OPENAI_MODEL` | an OpenAI model ID from your OpenAI dashboard |
+| `OPENAI_MODEL` | e.g. `gpt-6.3-astra` (GPT-6.3 Astra / Codex flagship) |
 | `HF_TOKEN` | your Hugging Face token (optional) |
 | `HF_MODEL` | e.g. a tool-calling model on HF Inference Providers (optional) |
 | `JARVIS_AGENT_PROVIDERS` | order, default `anthropic,openai,huggingface` |
+
+### Frontier presets (optional convenience, never a key or spending bypass)
+
+`JARVIS_AGENT_PRESET` fills in a default explicit model + reasoning effort when
+`*_MODEL` is unset; an explicit `ANTHROPIC_MODEL` / `OPENAI_MODEL` always wins.
+
+| Preset | Default model | Reasoning effort | Default provider order |
+| --- | --- | --- | --- |
+| `astra` | `gpt-6.3-astra` (OpenAI GPT-6 Astra family) | `high` | `openai,anthropic,huggingface` |
+| `codex` | `gpt-6.3-astra` (Codex flagship) | `xhigh` | `openai,anthropic,huggingface` |
+| `opus` | `claude-opus-5-6` | provider adaptive | `anthropic,openai,huggingface` |
+| `balanced` | `claude-sonnet-5-5` | provider adaptive | `anthropic,openai,huggingface` |
+
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `JARVIS_AGENT_REASONING_EFFORT` | preset effort or off | `low\|medium\|high\|xhigh\|max`, sent only to reasoning-family OpenAI-compatible models |
+| `JARVIS_AGENT_PERSISTENT_MODE` | `false` | raises step budget 40 → 120 and enables checkpointed resumable goals (`jarvis_agent_runs`) |
+| `JARVIS_AGENT_CRITIC` | `false` | optional second model pass that audits the draft reply against real tool results |
+| `JARVIS_AGENT_TIMEOUT_MS` | `40000` (`90000` persistent) | per model turn timeout, clamped to 8–180 s |
+| `JARVIS_AGENT_RUN_MAX_STEPS` | `120` | max checkpoint steps for a persistent run |
+| `JARVIS_AGENT_RUN_TTL_HOURS` | `24` | expiry for an unfinished run |
 
 Spending guard (remote calls are blocked until these are set):
 
@@ -26,6 +49,41 @@ Spending guard (remote calls are blocked until these are set):
 | `JARVIS_REMOTE_TOKEN_LIMIT_DAY` / `_MONTH` | `250000` / `2000000` |
 | `JARVIS_REMOTE_USD_LIMIT_REQUEST` / `_DAY` / `_MONTH` | `1` / `5` / `50` |
 
-Cost caps use the price table in `src/llm/models.mjs`; a model missing from it is counted as $0,
-so add its price there for the USD caps to bite. Redeploy after changing variables.
-Check: `GET /api/agent/harness/status` (the app's Settings shows it too).
+Cost caps use the price table in `src/llm/models.mjs` (Astra 6.2/6.3 and Opus
+5.6 are priced there); a model missing from it is counted as $0, so add its
+price there for the USD caps to bite. Redeploy after changing variables.
+Check: `GET /api/agent/harness/status` (returns configured providers + preset,
+effort, persistent mode, critic flag; the app's Settings shows providers too).
+
+## What v4.1 actually adds
+
+- **Frontier fallback chain:** rate limits, outages, timeouts *and* unavailable
+  model IDs (404 / `model_not_found`) fall through to the next configured
+  provider; errors carry an `attempts` diagnostic list. Spending denials never
+  fall through.
+- **Deterministic self-verification:** every final reply is checked against
+  successful tool results; unsupported "bhej diya / sent / called" claims get an
+  honest caveat, and OTP/card-like secrets are redacted. Optional critic pass
+  (`JARVIS_AGENT_CRITIC=true`) audits with the same spending guard and fails
+  open to the deterministic check.
+- **Self-repair:** failed tool calls return a repair hint (change approach, read
+  screen/DOM first, use deep link or web), and a tool is disabled after 3
+  consecutive failures so the agent cannot loop blindly.
+- **Browser computer-use:** `browser_navigate`, `browser_read_dom`,
+  `browser_click`, `browser_fill`, `browser_scroll`, `browser_page_text` operate
+  on the in-app WebView / hidden Arena WebView over HTTPS, refuse password/OTP
+  fields, and ask for Allow on send/pay/confirm/delete clicks.
+- **Persistent runs:** `GET|POST /api/agent/runs`,
+  `GET /api/agent/runs/:id`, `POST /api/agent/runs/:id/step`,
+  `POST /api/agent/runs/:id/pause` (device-authenticated). Phone chat commands:
+  `agent goal: <goal>`, `goal resume karo`, `goals dikhao`, `goal pause karo`.
+  Each `/step` is bounded by the 42 s server budget; progress is checkpointed so
+  a run can resume later. Nothing runs invisibly in the background, and
+  sensitive phone actions still require Allow.
+
+### Honest limits
+
+No code here trains or replaces a frontier model: raw reasoning quality is the
+configured model's. Marcus's edge is orchestration (tools, verification,
+repair, memory, checkpoints) plus real phone control. Live provider calls,
+Arena DOM selectors, and physical-device behaviour are not verified in CI.

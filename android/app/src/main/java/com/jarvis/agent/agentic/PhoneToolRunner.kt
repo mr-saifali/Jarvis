@@ -1,6 +1,7 @@
 package com.jarvis.agent.agentic
 
 import android.content.Context
+import com.jarvis.agent.browser.BrowserDomController
 import com.jarvis.agent.service.DeviceActionExecutor
 import com.jarvis.agent.service.MarcusAccessibilityService
 import com.jarvis.agent.service.MarcusNotificationService
@@ -76,6 +77,12 @@ class PhoneToolRunner(context: Context) {
             if (ok) "Done." else "Navigation failed."
         } ?: needAcc()
         "wait" -> { delay(a.optInt("seconds", 2).coerceIn(1, 8) * 1000L); "Waited." }
+        "browser_navigate" -> BrowserDomController.navigate(a.optString("url"))
+        "browser_read_dom" -> BrowserDomController.readDom()
+        "browser_click" -> BrowserDomController.click(a.optInt("index", -1), a.optString("label"))
+        "browser_fill" -> BrowserDomController.fill(a.optInt("index", -1), a.optString("text"))
+        "browser_scroll" -> BrowserDomController.scroll(a.optString("direction", "down"))
+        "browser_page_text" -> BrowserDomController.pageText()
         "call_contact" -> {
             val (num, label) = resolveNumber(a.optString("who"))
             if (num == null) label
