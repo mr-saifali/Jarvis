@@ -232,6 +232,15 @@ class MarcusApiClient(private val config: MarcusConfig) {
         )
     }
 
+    /** One step of the Marcus Harness agent loop (may run tools on the Brain for up to ~45s). */
+    suspend fun agentRun(body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        postJson("/api/agent/run", body, readTimeoutMs = 70_000)
+    }
+
+    suspend fun harnessStatus(): JSONObject = withContext(Dispatchers.IO) {
+        requestWithoutBody("GET", "/api/agent/harness/status")
+    }
+
     suspend fun draftMail(instruction: String): JSONObject = withContext(Dispatchers.IO) {
         postJson("/api/agent/mail/draft", JSONObject().put("instruction", instruction.take(1000)), readTimeoutMs = 45_000)
     }

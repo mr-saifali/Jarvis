@@ -323,6 +323,23 @@ class MarcusCommandProcessor(context: Context) {
                 profile
             ), speakResponse)
         }
+        if (com.jarvis.agent.agentic.HarnessAgent.enabled(appContext) && !config.pairingPaused) {
+            try {
+                val h = com.jarvis.agent.agentic.HarnessAgent.run(appContext, prompt, profile.language)
+                if (!h.notConfigured) {
+                    MarcusLogStore.append("Harness: ${h.text.take(160)}")
+                    return finish(
+                        CommandOutcome(h.text, if (h.ok) CommandState.BRAIN_ANSWER else CommandState.FAILED, profile),
+                        speakResponse
+                    )
+                }
+                MarcusLogStore.append("Harness not configured on Brain; using classic chat")
+            } catch (_: PairingRequired) {
+                // fall through to the classic path, which explains pairing
+            } catch (e: Exception) {
+                MarcusLogStore.append("Harness unavailable (${e.message?.take(100)}); using classic chat")
+            }
+        }
         return try {
             val response = apiClient.sendChatMessage(prompt, profile)
             val receipted = chatOutcome(response, profile)
