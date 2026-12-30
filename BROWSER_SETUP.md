@@ -43,6 +43,32 @@ paired, natural-language queries optionally call the read-only Brain
 `/api/agent/browser/resolve` endpoint for NCERT/book/app deep links and fall
 back to the on-device resolver offline.
 
+### Marcus background browser (v4.2.0 — full human-like control)
+Marcus can now drive the in-app browser **in the background** without taking
+over the screen or focus: hidden 1×1 WebView tabs (up to 6) live on the same
+`TYPE_APPLICATION_OVERLAY` / `FLAG_NOT_FOCUSABLE` root used by the island and
+Arena bridge, and share the visible browser's cookie profile (one login works
+in both).
+
+- Trigger from chat: `background me Amazon pe earphone dhoondo`, or any agent
+  prompt that needs a web page. `browser dikhao` brings the current background
+  page to the visible Jarvis Browser; `browser background me jao` hides it again.
+- 19 browser tools: `browser_navigate`, `browser_wait`, `browser_read_dom`,
+  `browser_click` (by index / visible text / selector), `browser_fill`,
+  `browser_press`, `browser_select`, `browser_check`, `browser_hover`,
+  `browser_scroll` (amount / to element / bottom), `browser_page_text`,
+  `browser_find`, `browser_extract` (links / forms / headings / tables / text),
+  `browser_back`, `browser_forward`, `browser_reload`, `browser_tabs`
+  (list / new / switch / close), `browser_show`, `browser_hide`.
+- Safety: HTTPS-only, no password/OTP/PIN/card typing, no file uploads,
+  heads-up Allow for send/pay/submit/delete clicks, no hidden dialogs or
+  permissions. CAPTCHA, file upload and login walls require the user in the
+  visible browser (`browser dikhao`). Background visits are recorded in local
+  browser history so the user can audit them.
+- Honest limits: no visual screenshot/OCR of hidden tabs (verification is
+  text/DOM based); dynamic JS-heavy sites, Arena DOM and OAuth flows need
+  real-device tuning. Nothing is claimed as done until a read tool confirms it.
+
 ### Arena AI background bridge (optional, no extra APK weight)
 The visible Jarvis browser and the hidden background WebView share the same
 Android WebView cookie profile, so **log into `arena.ai` with GitHub once**

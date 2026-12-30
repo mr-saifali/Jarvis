@@ -112,7 +112,7 @@ test("browser computer-use tools are exposed to the model", () => {
     assert.ok(PHONE_TOOL_NAMES.has(n), `${n} missing`);
   }
   assert.ok(names.length >= 31);
-  assert.equal(PHONE_TOOLS.find((t) => t.name === "browser_click").parameters.required.includes("index"), true);
+  assert.equal(PHONE_TOOLS.find((t) => t.name === "browser_click").parameters.required.includes("label"), true);
 });
 
 test("harness self-repair adds a hint and disables a tool after 3 failures", async () => {

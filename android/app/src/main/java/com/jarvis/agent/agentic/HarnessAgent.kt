@@ -134,11 +134,15 @@ object HarnessAgent {
         "gmail_read" -> "Mail check kar raha hoon"
         "gmail_send" -> "Mail bhej raha hoon"
         "get_location" -> "Location dekh raha hoon"
-        "browser_navigate" -> "Browser me page khol raha hoon"
-        "browser_read_dom", "browser_page_text" -> "Page padh raha hoon"
-        "browser_click" -> "Page pe click kar raha hoon"
+        "browser_navigate" -> "Background browser me page khol raha hoon"
+        "browser_read_dom", "browser_page_text", "browser_extract", "browser_find" -> "Page padh raha hoon"
+        "browser_click", "browser_check", "browser_hover", "browser_select", "browser_press" -> "Page pe ${name.removePrefix("browser_")} kar raha hoon"
         "browser_fill" -> "Page me likh raha hoon"
         "browser_scroll" -> "Page scroll kar raha hoon"
+        "browser_wait" -> "Page ka intezaar kar raha hoon"
+        "browser_tabs" -> "Background tabs sambhal raha hoon"
+        "browser_show" -> "Browser screen pe la raha hoon"
+        "browser_hide" -> "Browser wapas background me le ja raha hoon"
         else -> name.replace('_', ' ')
     }
 }

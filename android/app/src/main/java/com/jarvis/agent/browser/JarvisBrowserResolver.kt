@@ -78,6 +78,8 @@ object JarvisBrowserResolver {
      * Detects a command meant for the in-app browser and returns the search/text
      * to load ("" means "just open the browser"). Non-browser prompts return null.
      */
+    private val backgroundHint = Regex("""\b(background|chupke|bina screen|screen free|hidden)\b""", RegexOption.IGNORE_CASE)
+
     fun browserCommand(prompt: String): String? {
         val text = prompt.trim()
         if (!browserIntent.containsMatchIn(text)) return null
@@ -85,6 +87,10 @@ object JarvisBrowserResolver {
         val rest = chromeWords.replaceFirst(text, "").trim()
         return trailingVerb.replace(rest, "").trim()
     }
+
+    /** Background browser tasks go to the agent loop instead of taking over the screen. */
+    fun isBackgroundBrowserCommand(prompt: String): Boolean =
+        browserCommand(prompt) != null && backgroundHint.containsMatchIn(prompt)
 
     /** Converts a URL, domain or Hinglish request into a safe HTTPS URL. */
     fun resolve(input: String): String {

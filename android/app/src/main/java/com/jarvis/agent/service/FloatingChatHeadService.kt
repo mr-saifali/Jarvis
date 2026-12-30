@@ -2374,6 +2374,7 @@ class FloatingChatHeadService : Service() {
         scope.cancel()
         overlayRootRef = null
         com.jarvis.agent.browser.ArenaBackgroundBridge.detach()
+        com.jarvis.agent.browser.BrowserDomController.detachAll()
         if (::windowManager.isInitialized && ::rootView.isInitialized) {
             runCatching { windowManager.removeView(rootView) }
         }
