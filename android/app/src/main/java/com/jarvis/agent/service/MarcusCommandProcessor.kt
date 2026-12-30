@@ -258,6 +258,31 @@ class MarcusCommandProcessor(context: Context) {
             return finish(CommandOutcome(status.chatSummary(), CommandState.LOCAL_ANSWER, profile), speakResponse)
         }
 
+        // Solo founder / developer command center — deterministic, works offline.
+        val founder = com.jarvis.agent.agentic.FounderDesk
+        val focus = com.jarvis.agent.agentic.FocusMode
+        val focusMinutes = focus.startMinutes(prompt)
+        if (focusMinutes != null || focus.looksLikeStop(prompt) || focus.looksLikeStatus(prompt)) {
+            val text = withContext(Dispatchers.IO) {
+                when {
+                    focus.looksLikeStop(prompt) -> focus.end(appContext)
+                    focus.looksLikeStatus(prompt) -> focus.status(appContext)
+                    else -> focus.start(appContext, focusMinutes ?: 45)
+                }
+            }
+            return finish(CommandOutcome(text, CommandState.LOCAL_EXECUTED, profile), speakResponse)
+        }
+        val founderText = when {
+            founder.looksLikeCapture(prompt) -> founder.capture(appContext, prompt)
+            founder.looksLikeBoard(prompt) -> founder.board(appContext)
+            founder.looksLikeWrap(prompt) -> founder.wrap(appContext)
+            founder.looksLikeDone(prompt) -> founder.done(appContext, prompt)
+            else -> null
+        }
+        if (founderText != null) {
+            return finish(CommandOutcome(founderText, CommandState.LOCAL_EXECUTED, profile), speakResponse)
+        }
+
         val goalMatch = Regex("""^(?:agent goal|persistent goal|long goal)\s*[:\-]?\s*(.+)$""", RegexOption.IGNORE_CASE).matchEntire(prompt)
         val resumeGoal = Regex("""^(?:goal resume karo|goal continue karo|resume goal)$""", RegexOption.IGNORE_CASE).matches(prompt)
         val listGoals = Regex("""^(?:goals? (?:status|list|dikhao)|active goals?)$""", RegexOption.IGNORE_CASE).matches(prompt)

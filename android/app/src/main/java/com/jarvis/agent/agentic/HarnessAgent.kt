@@ -143,6 +143,9 @@ object HarnessAgent {
         "browser_tabs" -> "Background tabs sambhal raha hoon"
         "browser_show" -> "Browser screen pe la raha hoon"
         "browser_hide" -> "Browser wapas background me le ja raha hoon"
+        "browser_inspect" -> "Inspect snapshot padh raha hoon"
+        "code_search" -> "Code me search kar raha hoon"
+        "dev_sandbox" -> "Sandbox me command chala raha hoon"
         else -> name.replace('_', ' ')
     }
 }

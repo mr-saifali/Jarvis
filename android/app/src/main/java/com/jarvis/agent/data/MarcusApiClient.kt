@@ -252,6 +252,15 @@ class MarcusApiClient(private val config: MarcusConfig) {
         else postJson(path, body ?: JSONObject(), readTimeoutMs = readTimeoutMs)
     }
 
+    /** Read-only code search on the Brain (explicit READ_CODE confirmation). */
+    suspend fun codeSearch(query: String, path: String = ""): JSONObject = withContext(Dispatchers.IO) {
+        postJson(
+            "/api/code/search",
+            JSONObject().put("confirm", "READ_CODE").put("query", query.take(300)).put("path", path.take(200)),
+            readTimeoutMs = 45_000
+        )
+    }
+
     suspend fun draftMail(instruction: String): JSONObject = withContext(Dispatchers.IO) {
         postJson("/api/agent/mail/draft", JSONObject().put("instruction", instruction.take(1000)), readTimeoutMs = 45_000)
     }

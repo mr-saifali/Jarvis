@@ -244,13 +244,21 @@ inference. No local model weights are bundled or verified by this repository.
   action or a silent provider fallback.
 
 ### Marcus Genius / Harness (v4.0 – v4.1)
-- `POST /api/agent/run` multi-provider native tool-calling loop with 15 server + 44 phone tools (incl. 19 background in-app browser tools).
+- `POST /api/agent/run` multi-provider native tool-calling loop with 18 server + 44 phone tools (incl. 19 background in-app browser tools and founder-board tools).
 - Frontier presets (`JARVIS_AGENT_PRESET=astra|codex|opus|balanced`), reasoning effort,
   automatic provider/model fallback, deterministic self-verification, optional critic pass,
   tool-failure self-repair, HTTPS in-app browser DOM control, and persistent resumable goals
   (`/api/agent/runs`; chat: `agent goal: …`, `goal resume karo`, `goals dikhao`, `goal pause karo`).
 - Keys and spending opt-in stay on the server; nothing is embedded in the APK.
   Full setup and honest limits: [`brain/HARNESS.md`](brain/HARNESS.md).
+- **Solo Founder / Developer Pack (v4.3, laptop-free):** one-line quick capture
+  (`todo:`, `followup:`, `bug:`, `idea:`, `decision:`, `lead:`, `invoice:`,
+  `meeting:`, `note:`), overdue/today/top-3 board, daily wrap, `focus mode 90`
+  deep work (DND + busy auto-reply + timer), phone-driven `code_search` +
+  `dev_sandbox` (Allow-gated), persistent goals, and an in-app browser
+  **Inspect / DevTools** panel (Elements, Console, JS Eval, HTML →
+  `browser_inspect`). Deterministic core works offline with no API key.
+  Guide: [`brain/FOUNDER.md`](brain/FOUNDER.md).
 
 ### Tests
 ```bash

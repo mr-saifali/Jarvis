@@ -31,7 +31,10 @@ export const SERVER_TOOLS = [
   { name: "remember", description: "Save a lasting fact about the user (preference, relation, routine, goal) to long-term memory. Never save passwords, OTPs, card or bank numbers.", parameters: obj({ fact: S("One clear sentence"), importance: I("1-5") }, ["fact"]) },
   { name: "recall_memory", description: "Search long-term memory about the user.", parameters: obj({ query: S("What to look for") }, ["query"]) },
   { name: "update_plan", description: "Write or update your step-by-step plan for a multi-step task. Call it first for any task with 3+ steps, then tick steps off as you go.", parameters: obj({ steps: { type: "array", items: { type: "string" } }, done: I("How many steps are finished") }, ["steps"]) },
-  { name: "current_time", description: "Current date and time in India (IST).", parameters: obj({}) }
+  { name: "current_time", description: "Current date and time in India (IST).", parameters: obj({}) },
+  { name: "founder_capture", description: "Capture a quick thought, todo, follow-up, bug, idea, decision, lead, invoice or meeting into the founder board. Due hints like 'kal shaam 6' are parsed. Use this whenever the user says 'note:', 'todo:', 'followup:', 'bug:', 'idea:' etc.", parameters: obj({ text: S("Full line, e.g. 'followup: Ravi ko quote bhejna kal 6'"), type: S("Optional type: todo|followup|idea|bug|decision|lead|invoice|meeting|note") }, ["text"]) },
+  { name: "founder_board", description: "Read the founder board: overdue items, due today, upcoming, backlog and top 3 next actions.", parameters: obj({ filter: S("Optional type filter e.g. followup, bug, todo") }) },
+  { name: "founder_done", description: "Mark a founder board item done by its id or by matching text.", parameters: obj({ id: S("Item id"), text: S("Text to match") }) }
 ];
 
 export const PHONE_TOOLS = [
@@ -78,6 +81,9 @@ export const PHONE_TOOLS = [
   { name: "browser_tabs", description: "Manage background browser tabs (up to 6): list, new (optional url), switch (tab_id), close (tab_id).", parameters: obj({ action: S("list|new|switch|close"), tab_id: S("Tab id e.g. bg-2"), url: S("HTTPS URL for new tab") }, ["action"]) },
   { name: "browser_show", description: "Bring the current background browser page onto the phone screen in the visible Jarvis Browser (for login, CAPTCHA, file upload or user review).", parameters: obj({}) },
   { name: "browser_hide", description: "Return to the hidden background browser so the user's screen is free again.", parameters: obj({}) },
+  { name: "browser_inspect", description: "Read the latest Inspect / DevTools snapshot the user saved in Jarvis Browser (DOM elements, console logs, evaluated JS or page HTML).", parameters: obj({}) },
+  { name: "code_search", description: "Search the code repository configured on the Brain from the phone (read-only, explicit READ_CODE confirmation). No laptop needed.", parameters: obj({ query: S("Search query"), path: S("Optional relative path") }, ["query"]) },
+  { name: "dev_sandbox", description: "Run a short command in Marcus's approval-gated ephemeral cloud sandbox on the Brain — no laptop needed. Requires the user's Allow on the phone; returns real stdout/exit code or an honest setup error.", parameters: obj({ command: S("Shell command"), timeout_ms: I("1000-30000") }, ["command"]) },
   { name: "ask_user", description: "Ask the user a short question when you truly cannot continue without their answer (e.g. which of two contacts). Ends this run; their reply continues it.", parameters: obj({ question: S("Question") }, ["question"]) }
 ];
 
@@ -104,6 +110,20 @@ export async function runServerTool(name, args = {}, { store, deviceId, state } 
     case "calculate": return clip(solveMath({ expression: String(args.expression || "") }));
     case "translate": return clip(await translate({ text: String(args.text || ""), to: args.to || "en" }));
     case "current_time": return new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "full", timeStyle: "short" });
+    case "founder_capture": {
+      const { addCapture } = await import("../founder/board.mjs");
+      const item = await addCapture(store, { text: String(args.text || ""), type: args.type, deviceId });
+      return `Saved [${item.type}] ${item.text}${item.due_at ? ` (due ${new Date(item.due_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })})` : ""} · id=${item.id}`;
+    }
+    case "founder_board": {
+      const { founderBrief } = await import("../founder/board.mjs");
+      return clip((await founderBrief(store, { deviceId })).text, 5000);
+    }
+    case "founder_done": {
+      const { completeCapture } = await import("../founder/board.mjs");
+      const item = await completeCapture(store, { id: args.id, text: args.text, deviceId });
+      return item ? `Marked done: [${item.type}] ${item.text}` : "No open board item matched.";
+    }
     case "update_plan": {
       state.plan = { steps: (args.steps || []).slice(0, 15).map(String), done: Number(args.done || 0) };
       return `Plan saved (${state.plan.done}/${state.plan.steps.length} done).`;
