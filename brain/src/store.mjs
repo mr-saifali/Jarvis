@@ -98,6 +98,7 @@ function defaultLocalState() {
     memories: [],
     profiles: [],
     goals: [],
+    agent_runs: [],
     nudges: [],
     skills: [],
     sessions: [],
@@ -504,6 +505,36 @@ export class LocalJsonStore {
     db.goals = db.goals.filter((g) => g.id !== id);
     this._write(db);
     return true;
+  }
+
+  // ---------- Marcus Genius: persistent harness runs / checkpoints ----------
+  async createAgentRun(row) {
+    const db = this._read();
+    const now = new Date().toISOString();
+    const entry = { created_at: now, updated_at: now, status: "active", ...row };
+    db.agent_runs.unshift(entry);
+    db.agent_runs = db.agent_runs.slice(0, 100);
+    this._write(db);
+    return entry;
+  }
+
+  async listAgentRuns(limit = 30, deviceId = null) {
+    const rows = [...(this._read().agent_runs || [])]
+      .sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at));
+    return (deviceId ? rows.filter((r) => r.device_id === deviceId || r.device_id === "auto") : rows).slice(0, limit);
+  }
+
+  async getAgentRun(id) {
+    return (this._read().agent_runs || []).find((r) => r.id === id) || null;
+  }
+
+  async updateAgentRun(id, patch) {
+    const db = this._read();
+    const idx = (db.agent_runs || []).findIndex((r) => r.id === id);
+    if (idx < 0) return null;
+    db.agent_runs[idx] = { ...db.agent_runs[idx], ...patch, updated_at: new Date().toISOString() };
+    this._write(db);
+    return db.agent_runs[idx];
   }
 
   async createNudge(nudge) {
@@ -1094,6 +1125,35 @@ export class SupabaseRestStore {
       null
     );
     return true;
+  }
+
+  // ---------- Marcus Genius: persistent harness runs / checkpoints ----------
+  async createAgentRun(row) {
+    const rows = await this._safe(this._rest("jarvis_agent_runs", { method: "POST", body: row }), null);
+    return rows?.[0] || { status: "active", ...row };
+  }
+
+  async listAgentRuns(limit = 30, deviceId = null) {
+    let query = `order=updated_at.desc&limit=${limit}`;
+    if (deviceId) query += `&or=(device_id.eq.${encodeURIComponent(deviceId)},device_id.eq.auto)`;
+    const rows = await this._safe(this._rest("jarvis_agent_runs", { query }), []);
+    return rows || [];
+  }
+
+  async getAgentRun(id) {
+    const rows = await this._safe(
+      this._rest("jarvis_agent_runs", { query: `id=eq.${encodeURIComponent(id)}&limit=1` }),
+      []
+    );
+    return rows?.[0] || null;
+  }
+
+  async updateAgentRun(id, patch) {
+    const rows = await this._safe(
+      this._rest("jarvis_agent_runs", { method: "PATCH", query: `id=eq.${encodeURIComponent(id)}`, body: { ...patch, updated_at: new Date().toISOString() } }),
+      null
+    );
+    return rows?.[0] || null;
   }
 
   async createNudge(nudge) {

@@ -98,6 +98,7 @@ object ArenaBackgroundBridge {
             CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
             root.addView(view, view.layoutParams)
             webView = view
+            BrowserDomController.attachBackground(view)
             view.loadUrl(ARENA_URL)
         }.onFailure {
             MarcusLogStore.append("Arena background WebView attach failed: ${it.message}")
@@ -111,6 +112,7 @@ object ArenaBackgroundBridge {
         activeJob?.cancel()
         activeJob = null
         webView?.let { view ->
+            BrowserDomController.detach(view)
             runCatching {
                 (view.parent as? ViewGroup)?.removeView(view)
                 view.destroy()

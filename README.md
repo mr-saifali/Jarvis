@@ -243,9 +243,18 @@ inference. No local model weights are bundled or verified by this repository.
   Deterministic tools remain available, but a spending denial is never converted into an agent
   action or a silent provider fallback.
 
+### Marcus Genius / Harness (v4.0 – v4.1)
+- `POST /api/agent/run` multi-provider native tool-calling loop with 15 server + 31 phone tools.
+- Frontier presets (`JARVIS_AGENT_PRESET=astra|codex|opus|balanced`), reasoning effort,
+  automatic provider/model fallback, deterministic self-verification, optional critic pass,
+  tool-failure self-repair, HTTPS in-app browser DOM control, and persistent resumable goals
+  (`/api/agent/runs`; chat: `agent goal: …`, `goal resume karo`, `goals dikhao`, `goal pause karo`).
+- Keys and spending opt-in stay on the server; nothing is embedded in the APK.
+  Full setup and honest limits: [`brain/HARNESS.md`](brain/HARNESS.md).
+
 ### Tests
 ```bash
-cd brain && npm test   # llm, memory, agent, marcusx API suites included
+cd brain && npm test   # llm, memory, agent, marcusx, harness & genius suites included
 ```
 
 > Poori roadmap aur cost model: `docs/MARCUS_X_PLAN.md`.

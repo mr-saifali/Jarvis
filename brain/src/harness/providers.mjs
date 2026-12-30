@@ -3,6 +3,10 @@
  * Hugging Face (OpenAI-compatible router). Every request goes through the
  * existing fail-closed SpendingGuard before anything is sent.
  *
+ * Frontier presets (Astra 6 / Codex / Claude Opus) only choose explicit model
+ * IDs and reasoning effort. They never infer a provider, never embed a key,
+ * and never bypass the spending guard. Keys stay on the server.
+ *
  * Transcript format (provider-neutral, kept by the phone between calls):
  *   { role: "user", text }
  *   { role: "assistant", text, calls: [{ id, name, args }] }
@@ -10,22 +14,54 @@
  */
 import { getSpendingGuard, assertExplicitRoute } from "../llm/spending-guard.mjs";
 
+export const AGENT_PRESETS = {
+  astra: { provider: "openai", model: "gpt-6.3-astra", effort: "high", defaultOrder: "openai,anthropic,huggingface" },
+  codex: { provider: "openai", model: "gpt-6.3-astra", effort: "xhigh", defaultOrder: "openai,anthropic,huggingface" },
+  opus: { provider: "anthropic", model: "claude-opus-5-6", effort: "", defaultOrder: "anthropic,openai,huggingface" },
+  balanced: { provider: "anthropic", model: "claude-sonnet-5-5", effort: "", defaultOrder: "anthropic,openai,huggingface" }
+};
+
+export const REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
+const REASONING_MODEL_RE = /\b(gpt-[56]|o[134]|codex|astra|reason)/i;
+const MODEL_UNAVAILABLE_RE = /model_not_found|invalid_model|does not exist|unknown model|not available|model .* not found/i;
+
+export function agentPresetConfig(env = process.env) {
+  const presetName = String(env.JARVIS_AGENT_PRESET || "").trim().toLowerCase();
+  const preset = AGENT_PRESETS[presetName] || null;
+  const effortRaw = String(env.JARVIS_AGENT_REASONING_EFFORT || "").trim().toLowerCase();
+  const effort = REASONING_EFFORTS.has(effortRaw) ? effortRaw : (preset?.effort || "");
+  const persistentMode = String(env.JARVIS_AGENT_PERSISTENT_MODE || "").toLowerCase() === "true";
+  const rawTimeout = Number(env.JARVIS_AGENT_TIMEOUT_MS);
+  const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout >= 8_000
+    ? Math.min(180_000, Math.floor(rawTimeout))
+    : (persistentMode ? 90_000 : 40_000);
+  return { preset: presetName || null, presetInfo: preset, effort, persistentMode, timeoutMs };
+}
+
 export function configuredProviders(env = process.env) {
+  const cfg = agentPresetConfig(env);
+  const preset = cfg.presetInfo;
+  const anthropicModel = env.ANTHROPIC_MODEL || (preset?.provider === "anthropic" ? preset.model : "");
+  const openaiModel = env.OPENAI_MODEL || (preset?.provider === "openai" ? preset.model : "");
+  const effort = cfg.effort;
   const all = {
-    anthropic: env.ANTHROPIC_API_KEY && env.ANTHROPIC_MODEL ? {
-      name: "anthropic", apiKey: env.ANTHROPIC_API_KEY, model: env.ANTHROPIC_MODEL,
-      baseUrl: (env.ANTHROPIC_BASE_URL || "https://api.anthropic.com").replace(/\/+$/, "")
+    anthropic: env.ANTHROPIC_API_KEY && anthropicModel ? {
+      name: "anthropic", apiKey: env.ANTHROPIC_API_KEY, model: anthropicModel,
+      baseUrl: (env.ANTHROPIC_BASE_URL || "https://api.anthropic.com").replace(/\/+$/, ""),
+      effort: ""
     } : null,
-    openai: env.OPENAI_API_KEY && env.OPENAI_MODEL ? {
-      name: "openai", apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL,
-      baseUrl: (env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "")
+    openai: env.OPENAI_API_KEY && openaiModel ? {
+      name: "openai", apiKey: env.OPENAI_API_KEY, model: openaiModel,
+      baseUrl: (env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, ""),
+      effort: REASONING_MODEL_RE.test(openaiModel) ? effort : ""
     } : null,
     huggingface: (env.HF_TOKEN || env.HUGGINGFACE_API_KEY) && env.HF_MODEL ? {
       name: "huggingface", apiKey: env.HF_TOKEN || env.HUGGINGFACE_API_KEY, model: env.HF_MODEL,
-      baseUrl: (env.HF_BASE_URL || "https://router.huggingface.co/v1").replace(/\/+$/, "")
+      baseUrl: (env.HF_BASE_URL || "https://router.huggingface.co/v1").replace(/\/+$/, ""),
+      effort: REASONING_MODEL_RE.test(env.HF_MODEL) ? effort : ""
     } : null
   };
-  const order = String(env.JARVIS_AGENT_PROVIDERS || "anthropic,openai,huggingface")
+  const order = String(env.JARVIS_AGENT_PROVIDERS || preset?.defaultOrder || "anthropic,openai,huggingface")
     .split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   return order.map((n) => all[n]).filter(Boolean);
 }
@@ -95,7 +131,7 @@ async function callAnthropic(p, { system, transcript, tools, maxTokens, signal }
     })
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw providerError("anthropic", res.status, data?.error?.message || JSON.stringify(data).slice(0, 300));
+  if (!res.ok) throw providerError("anthropic", p.model, res.status, data?.error?.message || JSON.stringify(data).slice(0, 300));
   const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
   const calls = (data.content || []).filter((b) => b.type === "tool_use").map((b) => ({ id: b.id, name: b.name, args: b.input || {} }));
   return {
@@ -114,13 +150,16 @@ async function callOpenAICompatible(p, { system, transcript, tools, maxTokens, s
     body: JSON.stringify({
       model: p.model,
       messages: toOpenAI(system, transcript),
-      tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
-      tool_choice: "auto",
-      ...(isOpenAI ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens })
+      ...(tools.length ? {
+        tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
+        tool_choice: "auto"
+      } : {}),
+      ...(isOpenAI || !p.effort ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }),
+      ...(p.effort ? { reasoning_effort: p.effort } : {})
     })
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw providerError(p.name, res.status, data?.error?.message || JSON.stringify(data).slice(0, 300));
+  if (!res.ok) throw providerError(p.name, p.model, res.status, data?.error?.message || JSON.stringify(data).slice(0, 300));
   const msg = data.choices?.[0]?.message || {};
   const calls = (msg.tool_calls || []).map((c, i) => {
     let args = {};
@@ -134,27 +173,35 @@ async function callOpenAICompatible(p, { system, transcript, tools, maxTokens, s
   };
 }
 
-function providerError(name, status, message) {
-  const e = new Error(`${name} ${status}: ${String(message).slice(0, 240)}`);
+function providerError(name, model, status, message) {
+  const text = String(message || "");
+  const unavailable = status === 404 || status === 400 && MODEL_UNAVAILABLE_RE.test(text);
+  const e = new Error(`${name} ${status}: ${text.slice(0, 240)}`);
   e.status = status;
   e.provider = name;
-  e.retryable = status === 429 || status === 408 || status >= 500;
+  e.model = model;
+  e.code = unavailable ? "MODEL_UNAVAILABLE" : undefined;
+  e.retryable = status === 429 || status === 408 || status >= 500 || unavailable;
   return e;
 }
 
 /**
  * One turn with automatic fallback down the configured provider list
- * (only on rate-limit / outage / timeout, never on a spending-limit refusal).
+ * (on rate-limit / outage / timeout / unavailable model, never on a
+ * spending-limit refusal). Honest diagnostics list every attempt.
  */
-export async function modelTurn({ system, transcript, tools, maxTokens = 2048, env = process.env, timeoutMs = 40_000 }) {
+export async function modelTurn({ system, transcript, tools = [], maxTokens = 2048, env = process.env, timeoutMs = null }) {
   const providers = configuredProviders(env);
+  const cfg = agentPresetConfig(env);
   if (!providers.length) {
     const e = new Error("HARNESS_NOT_CONFIGURED");
     e.code = "HARNESS_NOT_CONFIGURED";
     throw e;
   }
   const guard = getSpendingGuard(env);
+  const budgetMs = timeoutMs || cfg.timeoutMs;
   let lastError = null;
+  const attempts = [];
   for (const p of providers) {
     assertExplicitRoute(p.name, p.model);
     const estimateMessages = [{ role: "system", content: system + JSON.stringify(tools) }, ...toOpenAI("", transcript).slice(1).map((m) => ({ role: m.role, content: typeof m.content === "string" ? m.content : JSON.stringify(m.content || m.tool_calls || "") }))];
@@ -162,17 +209,22 @@ export async function modelTurn({ system, transcript, tools, maxTokens = 2048, e
       messages: estimateMessages, maxTokens, task: "general",
       provider: p.name === "huggingface" ? "openai" : p.name, model: p.model, baseUrl: p.baseUrl
     });
-    const signal = AbortSignal.timeout(timeoutMs);
+    const signal = AbortSignal.timeout(Math.max(8_000, budgetMs - attempts.length * 1_000));
     try {
       const args = { system, transcript, tools, maxTokens: reservation.outputTokens || maxTokens, signal };
       const r = p.name === "anthropic" ? await callAnthropic(p, args) : await callOpenAICompatible(p, args);
       await reservation.complete(r.usage);
-      return { ...r, provider: p.name, model: p.model };
+      return { ...r, provider: p.name, model: p.model, attempts };
     } catch (err) {
       try { await reservation.fail(err); } catch { /* keep original */ }
+      attempts.push({ provider: p.name, model: p.model, status: err.status || 0, error: String(err.message || err).slice(0, 200) });
       lastError = err;
-      if (!(err.retryable || err.name === "TimeoutError" || err.name === "AbortError")) throw err;
+      if (!(err.retryable || err.name === "TimeoutError" || err.name === "AbortError")) {
+        err.attempts = attempts;
+        throw err;
+      }
     }
   }
+  if (lastError) lastError.attempts = attempts;
   throw lastError || new Error("All providers failed");
 }

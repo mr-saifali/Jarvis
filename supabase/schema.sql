@@ -193,6 +193,24 @@ CREATE TABLE IF NOT EXISTS public.jarvis_goals (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Marcus Genius: resumable long-horizon harness runs (checkpointed across calls).
+CREATE TABLE IF NOT EXISTS public.jarvis_agent_runs (
+  id text PRIMARY KEY,
+  device_id text NOT NULL DEFAULT 'auto',
+  title text NOT NULL,
+  status text NOT NULL DEFAULT 'active',
+  transcript jsonb NOT NULL DEFAULT '[]'::jsonb,
+  state jsonb NOT NULL DEFAULT '{}'::jsonb,
+  progress jsonb NOT NULL DEFAULT '[]'::jsonb,
+  pending_action jsonb,
+  last_reply text NOT NULL DEFAULT '',
+  steps integer NOT NULL DEFAULT 0,
+  max_steps integer NOT NULL DEFAULT 120,
+  expires_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS public.jarvis_nudges (
   id text PRIMARY KEY,
   kind text,
@@ -231,6 +249,7 @@ ALTER TABLE public.jarvis_memories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jarvis_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jarvis_traces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jarvis_goals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.jarvis_agent_runs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jarvis_nudges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jarvis_skills ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jarvis_sessions ENABLE ROW LEVEL SECURITY;

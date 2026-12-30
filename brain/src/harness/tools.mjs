@@ -59,6 +59,12 @@ export const PHONE_TOOLS = [
   { name: "expenses", description: "Spending summary from payment notifications (if Kharcha tracker is on).", parameters: obj({ period: S("today|yesterday|week|month") }) },
   { name: "phone_health", description: "Battery, temperature, storage, RAM and uptime with tips.", parameters: obj({}) },
   { name: "auto_reply", description: "Turn auto-reply mode on or off.", parameters: obj({ on: B("on/off"), mode: S("driving|busy|sleep|meeting|gym"), minutes: I("Optional duration") }, ["on"]) },
+  { name: "browser_navigate", description: "Open an HTTPS URL inside Marcus's in-app browser (not external Chrome). Use when the task needs a web page, not just a search result.", parameters: obj({ url: S("https URL") }, ["url"]) },
+  { name: "browser_read_dom", description: "Get a numbered list of visible clickable/typeable elements on the current in-app browser page (including Arena). Use before browser_click or browser_fill. Password fields are listed as blocked.", parameters: obj({}) },
+  { name: "browser_click", description: "Click element number N from the latest browser_read_dom. Sending/paying/submitting buttons ask the user for Allow first. Call browser_page_text or browser_read_dom afterwards to verify.", parameters: obj({ index: I("Element number"), label: S("What you are clicking") }, ["index", "label"]) },
+  { name: "browser_fill", description: "Type text into element number N from the latest browser_read_dom. Never type passwords, OTPs, PINs or card numbers.", parameters: obj({ index: I("Element number"), text: S("Text to type") }, ["index", "text"]) },
+  { name: "browser_scroll", description: "Scroll the in-app browser page.", parameters: obj({ direction: S("up|down") }) },
+  { name: "browser_page_text", description: "Read visible text of the current in-app browser page to verify what happened (or extract a fact).", parameters: obj({}) },
   { name: "ask_user", description: "Ask the user a short question when you truly cannot continue without their answer (e.g. which of two contacts). Ends this run; their reply continues it.", parameters: obj({ question: S("Question") }, ["question"]) }
 ];
 

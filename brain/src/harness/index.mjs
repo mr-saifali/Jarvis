@@ -7,12 +7,13 @@
  * Stateless over HTTP (fits Vercel): the phone keeps `transcript` + `state`
  * and posts them back with the results of any phone tools it ran.
  */
-import { modelTurn, configuredProviders } from "./providers.mjs";
+import { modelTurn, configuredProviders, agentPresetConfig } from "./providers.mjs";
 import { ALL_TOOLS, PHONE_TOOL_NAMES, runServerTool } from "./tools.mjs";
+import { verifyReply, criticPass, repairHint } from "./verify.mjs";
 import { MemoryEngine } from "../memory/memory-engine.mjs";
 
 export const MAX_STEPS_PER_TASK = 40;
-const TIME_BUDGET_MS = 42_000;
+const TIME_BUDGET_MS = 42_000; // Vercel function maxDuration is 60s; long tasks resume via checkpoints.
 const MAX_TRANSCRIPT_CHARS = 90_000;
 
 function systemPrompt({ language, phone, memories, plan }) {
@@ -22,7 +23,7 @@ function systemPrompt({ language, phone, memories, plan }) {
 # How you work
 1. Understand the real goal. If it needs 3+ steps, call update_plan first, then work through it and update the plan as steps finish.
 2. Act with tools. Prefer doing over explaining. Chain tools until the goal is truly done — do not stop after one step.
-3. Observe every result. After any screen action (tap/type/scroll/open_app), call read_screen to verify it worked before moving on. If something failed, think why and try another way (different element, search inside the app, deep link, web) — up to 3 attempts per step.
+3. Observe every result. After any screen or browser action (tap/type/scroll/open_app/browser_click/browser_fill), call read_screen or browser_page_text to verify it worked before moving on. If something failed, read the repair hint carefully and change approach (different element, deep link, web search) instead of repeating the same failed call — max 3 attempts per step.
 4. Facts: use web_search / read_web_page for anything current or uncertain; never invent numbers, prices, times or news. Use calculate for arithmetic.
 5. Memory: recall_memory when the request depends on the user's people, places or preferences. When the user tells you something lasting about themselves, save it with remember.
 6. Ask only when blocked (ambiguous contact, missing key detail) using ask_user — one short question.
@@ -58,7 +59,24 @@ function compact(transcript) {
 }
 
 export function harnessStatus(env = process.env) {
-  return configuredProviders(env).map((p) => ({ provider: p.name, model: p.model }));
+  const cfg = agentPresetConfig(env);
+  return configuredProviders(env).map((p) => ({
+    provider: p.name, model: p.model,
+    effort: p.effort || undefined,
+    preset: cfg.preset || undefined,
+    persistentMode: cfg.persistentMode
+  }));
+}
+
+export function harnessConfig(env = process.env) {
+  const cfg = agentPresetConfig(env);
+  return {
+    preset: cfg.preset,
+    effort: cfg.effort || null,
+    persistentMode: cfg.persistentMode,
+    critic: String(env.JARVIS_AGENT_CRITIC || "").toLowerCase() === "true",
+    timeoutMs: cfg.timeoutMs
+  };
 }
 
 /**
@@ -71,8 +89,21 @@ export function harnessStatus(env = process.env) {
 export async function runHarness({ goal, transcript = [], state = {}, toolResults = [], phone = null, language = "Hinglish", store, deviceId, env = process.env }) {
   const started = Date.now();
   transcript = Array.isArray(transcript) ? transcript.slice(-80) : [];
-  state = { steps: 0, plan: null, pendingServer: [], pendingIds: [], ...(state || {}) };
+  state = { steps: 0, plan: null, pendingServer: [], pendingIds: [], failures: {}, repairs: 0, disabledTools: [], ...(state || {}) };
+  state.failures = state.failures && typeof state.failures === "object" ? state.failures : {};
+  state.disabledTools = Array.isArray(state.disabledTools) ? state.disabledTools : [];
+  const cfg = agentPresetConfig(env);
+  const maxSteps = cfg.persistentMode ? 120 : MAX_STEPS_PER_TASK;
   const events = [];
+  const noteFailure = (name, output) => {
+    if (!/^tool error:|^refused|^error:|^could not|^accessibility off|^not saved/i.test(String(output).trim())) return output;
+    state.failures[name] = Number(state.failures[name] || 0) + 1;
+    state.repairs = Number(state.repairs || 0) + 1;
+    const hint = repairHint(name, output, state.failures[name]);
+    if (state.failures[name] >= 3 && !state.disabledTools.includes(name)) state.disabledTools.push(name);
+    events.push({ type: "repair", tool: name, attempt: state.failures[name] });
+    return `${String(output).slice(0, 1200)}\n${hint}`;
+  };
 
   // 1) Close out pending tool calls with the phone's results.
   if (state.pendingIds?.length) {
@@ -80,7 +111,9 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
     const results = [...(state.pendingServer || [])];
     for (const id of state.pendingIds) {
       const r = byId.get(id);
-      results.push({ id, name: r?.name || "phone", output: r ? String(r.output ?? "").slice(0, 8000) : "Not run (no result from phone)." });
+      const name = r?.name || "phone";
+      const raw = r ? String(r.output ?? "").slice(0, 8000) : "Not run (no result from phone).";
+      results.push({ id, name, output: noteFailure(name, raw) });
     }
     transcript.push({ role: "tool", results });
     state.pendingIds = [];
@@ -103,8 +136,8 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
 
   // 3) Loop.
   while (Date.now() - started < TIME_BUDGET_MS) {
-    if (state.steps >= MAX_STEPS_PER_TASK) {
-      return { status: "done", reply: "Bahut steps ho gaye, yahin rok raha hoon. Jo hua wo upar hai — aage kya karun?", transcript, state, events };
+    if (state.steps >= maxSteps) {
+      return { status: "continue", reason: "STEP_BUDGET_REACHED", transcript, state, events, model: state.model };
     }
     const turn = await modelTurn({
       system: systemPrompt({ language, phone, memories, plan: state.plan }),
@@ -120,12 +153,27 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
     transcript.push({ role: "assistant", text: turn.text || "", calls });
 
     if (!calls.length) {
-      return { status: "done", reply: turn.text || "Ho gaya.", transcript, state, events, model: state.model };
+      const draft = turn.text || "Ho gaya.";
+      const critic = await criticPass({ draft, transcript, env, language });
+      const finalReply = critic.used ? critic.reply : draft;
+      const verification = verifyReply({ reply: finalReply, transcript, state });
+      return {
+        status: "done",
+        reply: verification.reply,
+        verification: { ...verification, critic },
+        transcript, state, events,
+        model: state.model,
+        attempts: turn.attempts
+      };
     }
 
     const serverResults = [];
     const phoneCalls = [];
     for (const c of calls) {
+      if (state.disabledTools.includes(c.name)) {
+        serverResults.push({ id: c.id, name: c.name, output: `Tool "${c.name}" was disabled after 3 failed attempts. Try another route and report honestly.` });
+        continue;
+      }
       if (c.name === "ask_user") {
         phoneCalls.push(c);
       } else if (PHONE_TOOL_NAMES.has(c.name)) {
@@ -134,6 +182,7 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
         let output;
         try { output = await runServerTool(c.name, c.args, { store, deviceId, state }); }
         catch (e) { output = `Tool error: ${e.message}`; }
+        output = noteFailure(c.name, output);
         serverResults.push({ id: c.id, name: c.name, output });
         events.push({ tool: c.name, say: turn.text?.slice(0, 160) || "" });
       }
