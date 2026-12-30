@@ -22,9 +22,19 @@ const CLAIM_GROUPS = [
     re: /\b(call lagaya|call kiya|call connect|called|dial kiya)\b/i
   },
   {
-    kind: "screen",
-    tools: new Set(["tap", "type_text", "scroll", "navigate", "browser_click", "browser_fill", "browser_scroll", "browser_navigate"]),
-    re: /\b(tap kiya|click kiya|type kiya|likh diya|scroll kiya|khol diya|opened|clicked|tapped)\b/i
+    kind: "click",
+    tools: new Set(["tap", "browser_click", "browser_check", "browser_press"]),
+    re: /\b(tap kiya|click kiya|clicked|tapped|button dabaya|select kiya|check kiya)\b/i
+  },
+  {
+    kind: "typed",
+    tools: new Set(["type_text", "browser_fill"]),
+    re: /\b(type kiya|likh diya|typed|filled)\b/i
+  },
+  {
+    kind: "navigated",
+    tools: new Set(["open_app", "open_url", "navigate", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_tabs"]),
+    re: /\b(khol diya|khola|opened|navigated|back kiya|reload kiya)\b/i
   },
   {
     kind: "memory",
@@ -82,7 +92,7 @@ export function verifyReply({ reply = "", transcript = [], state = {} } = {}) {
   }
 
   // Highest-risk claims (send/call) get an explicit honest caveat when unproven.
-  const risky = issues.filter((i) => i === "unverified_sent" || i === "unverified_call");
+  const risky = issues.filter((i) => i.startsWith("unverified_"));
   if (risky.length) {
     text = `${text}\n\nNote: is action ki confirmation tool se verify nahi ho paayi — phone par check kar lena.`;
   }

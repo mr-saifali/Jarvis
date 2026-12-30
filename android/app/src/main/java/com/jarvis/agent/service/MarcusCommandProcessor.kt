@@ -283,7 +283,8 @@ class MarcusCommandProcessor(context: Context) {
             return finish(CommandOutcome(text, CommandState.BRAIN_ANSWER, profile), speakResponse)
         }
 
-        val browserTarget = JarvisBrowserResolver.browserCommand(prompt)
+        val browserTarget = if (JarvisBrowserResolver.isBackgroundBrowserCommand(prompt)) null
+        else JarvisBrowserResolver.browserCommand(prompt)
         if (browserTarget != null) {
             val url = JarvisBrowserResolver.resolve(browserTarget)
             JarvisBrowserBridge.open(browserTarget)

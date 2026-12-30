@@ -244,7 +244,7 @@ inference. No local model weights are bundled or verified by this repository.
   action or a silent provider fallback.
 
 ### Marcus Genius / Harness (v4.0 – v4.1)
-- `POST /api/agent/run` multi-provider native tool-calling loop with 15 server + 31 phone tools.
+- `POST /api/agent/run` multi-provider native tool-calling loop with 15 server + 44 phone tools (incl. 19 background in-app browser tools).
 - Frontier presets (`JARVIS_AGENT_PRESET=astra|codex|opus|balanced`), reasoning effort,
   automatic provider/model fallback, deterministic self-verification, optional critic pass,
   tool-failure self-repair, HTTPS in-app browser DOM control, and persistent resumable goals

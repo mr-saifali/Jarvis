@@ -49,7 +49,9 @@ class PhoneToolRunner(context: Context) {
     suspend fun run(name: String, a: JSONObject): String = runCatching { runInner(name, a) }
         .getOrElse { "Error: ${it.message?.take(160)}" }
 
-    private suspend fun runInner(name: String, a: JSONObject): String = when (name) {
+    private suspend fun runInner(name: String, a: JSONObject): String {
+        if (name.startsWith("browser_")) BrowserDomController.bind(app)
+        return when (name) {
         "phone_action" -> phoneAction(a.optString("action"), a.optString("value"), a.optString("when"))
         "open_app" -> if (exec.openApp(a.optString("app"))) "Opened ${a.optString("app")}." else "Could not open ${a.optString("app")} (not installed?)."
         "open_url" -> if (exec.openUrl(a.optString("url"))) "Opened ${a.optString("url")}." else "Could not open URL."
@@ -77,12 +79,28 @@ class PhoneToolRunner(context: Context) {
             if (ok) "Done." else "Navigation failed."
         } ?: needAcc()
         "wait" -> { delay(a.optInt("seconds", 2).coerceIn(1, 8) * 1000L); "Waited." }
-        "browser_navigate" -> BrowserDomController.navigate(a.optString("url"))
-        "browser_read_dom" -> BrowserDomController.readDom()
-        "browser_click" -> BrowserDomController.click(a.optInt("index", -1), a.optString("label"))
-        "browser_fill" -> BrowserDomController.fill(a.optInt("index", -1), a.optString("text"))
-        "browser_scroll" -> BrowserDomController.scroll(a.optString("direction", "down"))
-        "browser_page_text" -> BrowserDomController.pageText()
+        "browser_navigate" -> BrowserDomController.navigate(app, a.optString("url"), a.optBoolean("show", false))
+        "browser_read_dom" -> BrowserDomController.readDom(app, a.optString("query", ""))
+        "browser_click" -> BrowserDomController.click(app, a.optInt("index", -1), a.optString("selector", ""), a.optString("text", ""), a.optString("label", ""))
+        "browser_fill" -> BrowserDomController.fill(app, a.optInt("index", -1), a.optString("selector", ""), a.optString("text", ""))
+        "browser_press" -> BrowserDomController.press(app, a.optString("key", "Enter"))
+        "browser_select" -> BrowserDomController.select(app, a.optInt("index", -1), a.optString("selector", ""), a.optString("value", ""))
+        "browser_check" -> BrowserDomController.check(app, a.optInt("index", -1), a.optString("selector", ""), a.optBoolean("checked", true))
+        "browser_hover" -> BrowserDomController.hover(app, a.optInt("index", -1), a.optString("selector", ""))
+        "browser_scroll" -> BrowserDomController.scroll(
+            app, a.optString("direction", "down"), a.optInt("amount", 700),
+            a.optInt("to_index", -1), a.optBoolean("to_bottom", false)
+        )
+        "browser_wait" -> BrowserDomController.waitFor(app, a.optInt("ms", 3000), a.optString("until_text", ""))
+        "browser_page_text" -> BrowserDomController.pageText(app, a.optInt("max_chars", 8000))
+        "browser_find" -> BrowserDomController.find(app, a.optString("text", ""))
+        "browser_extract" -> BrowserDomController.extract(app, a.optString("kind", "links"))
+        "browser_back" -> BrowserDomController.historyNav(app, "back")
+        "browser_forward" -> BrowserDomController.historyNav(app, "forward")
+        "browser_reload" -> BrowserDomController.historyNav(app, "reload")
+        "browser_tabs" -> BrowserDomController.tabs(app, a.optString("action", "list"), a.optString("tab_id", ""), a.optString("url", ""))
+        "browser_show" -> BrowserDomController.show(app)
+        "browser_hide" -> BrowserDomController.hide(app)
         "call_contact" -> {
             val (num, label) = resolveNumber(a.optString("who"))
             if (num == null) label
@@ -153,6 +171,7 @@ class PhoneToolRunner(context: Context) {
             "Auto-reply off. Messages while away: ${missed.joinToString().ifBlank { "none" }}"
         }
         else -> "Unknown phone tool $name"
+        }
     }
 
     private suspend fun phoneAction(action: String, value: String, `when`: String): String {

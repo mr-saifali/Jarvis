@@ -1,10 +1,23 @@
 package com.jarvis.agent.browser
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import com.jarvis.agent.agentic.AgentApprovals
+import com.jarvis.agent.data.MarcusLogStore
+import com.jarvis.agent.service.FloatingChatHeadService
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -13,19 +26,38 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Real DOM computer-use for Jarvis's in-app WebView (and the hidden Arena
- * WebView). Numbered elements come from browser_read_dom; click/fill act on
- * that same index in the same page. HTTPS-only, password/OTP inputs refused,
- * and anything that sends/pays/submits/deletes asks for heads-up Allow.
+ * Marcus's full human-like browser computer-use engine, running in the
+ * BACKGROUND by default.
  *
- * Results are honest hand-offs ("Clicked #N") — the caller must verify with
- * browser_page_text / browser_read_dom before claiming an action succeeded.
+ * Hidden WebView tabs live on Jarvis's existing overlay window (1×1, alpha 0,
+ * non-focusable, non-clickable) — the phone screen and the user's current app
+ * stay free. Cookies are shared with the visible Jarvis personal browser, so
+ * one login works in both. Actions use the same cues a human uses (element
+ * index, visible text, role, CSS selector), wait for real page state, and
+ * never claim success until verified with browser_page_text / browser_read_dom.
+ *
+ * Hard safety: HTTPS-only, no password / OTP / PIN typing, no file uploads,
+ * no dialogs or permissions from hidden views, and heads-up Allow for anything
+ * that sends, pays, submits or deletes. CAPTCHA / login walls need the user in
+ * the visible browser ('browser dikhao').
  */
 object BrowserDomController {
+    private const val HOME_URL = "https://www.google.com"
+    private const val MAX_TABS = 6
+    private const val USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    @Volatile private var appContext: Context? = null
     @Volatile private var visible: WebView? = null
-    @Volatile private var background: WebView? = null
+    @Volatile private var arenaView: WebView? = null
+    @Volatile private var preferVisible = false
     @Volatile private var lastElements: JSONArray = JSONArray()
     @Volatile private var lastUrl: String = ""
+    @Volatile private var lastView: WebView? = null
+    private val hiddenTabs = LinkedHashMap<String, WebView>()
+    private var activeTab = "bg-1"
+    private var tabCounter = 1
     private val handler = Handler(Looper.getMainLooper())
     private val sensitive = Regex(
         """\b(send|bhej|pay|payment|upi|buy|order|checkout|book|confirm|submit|post|publish|delete|remove|transfer|subscribe|purchase|donate|apply|call)\b""",
@@ -33,18 +65,120 @@ object BrowserDomController {
     )
     private val secretWord = Regex("""\b(password|passcode|otp|pin|cvv|card number)\b""", RegexOption.IGNORE_CASE)
 
+    fun bind(context: Context) { appContext = context.applicationContext }
     fun attach(view: WebView) { visible = view }
-    fun attachBackground(view: WebView) { background = view }
+    fun attachBackground(view: WebView) { arenaView = view }
+
     fun detach(view: WebView) {
         if (visible === view) visible = null
-        if (background === view) background = null
-        if (visible == null && background == null) { lastElements = JSONArray(); lastUrl = "" }
+        if (arenaView === view) arenaView = null
+        if (lastView === view) { lastElements = JSONArray(); lastUrl = ""; lastView = null }
     }
 
-    private fun page(): WebView? = visible ?: background
+    /** Called by FloatingChatHeadService.onDestroy before the overlay window goes away. */
+    fun detachAll() {
+        synchronized(hiddenTabs) {
+            for (view in hiddenTabs.values) destroyView(view)
+            hiddenTabs.clear()
+        }
+        activeTab = "bg-1"
+        tabCounter = 1
+        preferVisible = false
+        visible = null
+        arenaView = null
+        lastElements = JSONArray()
+        lastUrl = ""
+        lastView = null
+    }
+
     fun hasPage(): Boolean = page() != null
 
+    private fun page(): WebView? {
+        if (preferVisible && visible != null) return visible
+        return synchronized(hiddenTabs) { hiddenTabs[activeTab] } ?: visible ?: arenaView
+    }
+
+    private fun destroyView(view: WebView) {
+        runCatching {
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
+    private fun createHiddenWebView(context: Context, root: FrameLayout): WebView {
+        val app = context.applicationContext
+        return WebView(app).apply {
+            alpha = 0f
+            isFocusable = false
+            isClickable = false
+            layoutParams = FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START)
+            setBackgroundColor(Color.TRANSPARENT)
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = true
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                allowFileAccess = false
+                allowContentAccess = false
+                setGeolocationEnabled(false)
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) safeBrowsingEnabled = true
+                userAgentString = USER_AGENT
+            }
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    return request.url.scheme != "https"
+                }
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (!url.startsWith("https://")) return
+                    JarvisBrowserStore.recordHistory(app, view.title.orEmpty(), url, false)
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
+                    result.cancel(); return true
+                }
+                override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
+                    result.cancel(); return true
+                }
+                override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String, result: android.webkit.JsPromptResult): Boolean {
+                    result.cancel(); return true
+                }
+                override fun onPermissionRequest(request: android.webkit.PermissionRequest) = request.deny()
+            }
+            setDownloadListener { url, _, _, _, _ ->
+                MarcusLogStore.append("Background browser download handed to Android: ${url.take(120)}")
+                runCatching {
+                    app.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            runCatching { CookieManager.getInstance().setAcceptThirdPartyCookies(this, true) }
+            root.addView(this, layoutParams)
+        }
+    }
+
+    private suspend fun ensureBackground(context: Context): WebView? = withContext(Dispatchers.Main) {
+        bind(context)
+        val existing = synchronized(hiddenTabs) { hiddenTabs[activeTab] }
+        if (existing != null) return@withContext existing
+        val root = FloatingChatHeadService.overlayRoot()
+            ?: return@withContext null
+        val view = runCatching {
+            synchronized(hiddenTabs) {
+                if (hiddenTabs.size >= MAX_TABS) {
+                    val oldest = hiddenTabs.keys.first()
+                    hiddenTabs.remove(oldest)?.let { destroyView(it) }
+                }
+                createHiddenWebView(context, root).also { hiddenTabs[activeTab] = it }
+            }
+        }.getOrNull() ?: return@withContext null
+        view.loadUrl(HOME_URL)
+        view
+    }
+
     private suspend fun evaluate(view: WebView, script: String): JSONObject = withContext(Dispatchers.Main) {
         val deferred = CompletableDeferred<String>()
         handler.post {
@@ -56,8 +190,10 @@ object BrowserDomController {
             .getOrDefault(JSONObject().put("ok", false).put("error", "Page did not return a readable result."))
     }
 
-    private suspend fun readyView(): Pair<WebView, JSONObject>? {
-        val v = page() ?: return null
+    private suspend fun readyView(context: Context): Pair<WebView, JSONObject>? {
+        val chosen: WebView? = if (preferVisible && visible != null) visible else (ensureBackground(context) ?: page())
+        if (chosen == null) return null
+        val v = chosen
         val url = withContext(Dispatchers.Main) { v.url.orEmpty() }
         if (!url.startsWith("https://")) {
             return v to JSONObject().put("ok", false).put("error", "Refused: only HTTPS pages are controllable.")
@@ -65,161 +201,475 @@ object BrowserDomController {
         return v to JSONObject()
     }
 
-    suspend fun navigate(url: String): String {
+    suspend fun navigate(context: Context, url: String, show: Boolean = false): String {
         val clean = url.trim()
         if (!clean.startsWith("https://")) return "Refused: only HTTPS URLs are allowed in Jarvis Browser."
-        if (visible == null) {
+        if (show) {
+            preferVisible = true
             JarvisBrowserBridge.open(clean)
             repeat(12) {
                 if (visible != null) return@repeat
                 delay(300)
             }
+            val v = visible ?: return "Jarvis Browser did not open — try 'browser kholo' first."
+            withContext(Dispatchers.Main) { v.loadUrl(clean) }
+            return "Opening $clean in the visible Jarvis Browser. Verify with browser_page_text."
         }
-        val v = visible ?: return "Jarvis Browser did not open — try 'browser kholo' first."
+        preferVisible = false
+        val v = ensureBackground(context)
+            ?: return "Background browser start nahi ho paaya — Marcus overlay band hai. Pehle Marcus on karo ya 'browser kholo'."
         withContext(Dispatchers.Main) { v.loadUrl(clean) }
-        delay(900)
-        return "Opened $clean in Jarvis Browser. Call browser_page_text to verify."
+        lastElements = JSONArray(); lastUrl = ""; lastView = null
+        return "Loading $clean in Marcus's background browser (screen free). Call browser_wait or browser_page_text to verify."
     }
 
-    suspend fun readDom(): String {
-        val pair = readyView() ?: return "Browser open nahi hai — pehle 'browser kholo' ya 'browser me ...' bolo."
+    suspend fun readDom(context: Context, query: String = ""): String {
+        val pair = readyView(context) ?: return "Background browser ready nahi hai — Marcus on karo ya 'browser kholo'."
         if (pair.second.has("error")) return pair.second.optString("error")
         val r = evaluate(pair.first, JS_READ_DOM)
         if (!r.optBoolean("ok", false)) return "Could not read page elements: ${r.optString("error", "unknown")}"
         val url = r.optString("url", "")
-        if (url != lastUrl) lastElements = JSONArray()
+        if (url != lastUrl || lastView !== pair.first) { lastElements = JSONArray(); lastView = pair.first }
         lastUrl = url
         lastElements = r.optJSONArray("elements") ?: JSONArray()
-        val lines = (0 until lastElements.length()).map { i ->
-            val e = lastElements.optJSONObject(i) ?: return@map ""
-            "#${e.optInt("i")} ${e.optString("tag")} ${e.optString("label")}${e.optString("href").takeIf { it.isNotBlank() }?.let { " [$it]" } ?: ""}"
-        }.filter { it.isNotBlank() }
+        val q = query.trim().lowercase()
+        val lines = (0 until lastElements.length()).mapNotNull { i ->
+            val e = lastElements.optJSONObject(i) ?: return@mapNotNull null
+            val label = e.optString("label", "")
+            if (q.isNotBlank() && !label.lowercase().contains(q) && !e.optString("tag", "").lowercase().contains(q)) return@mapNotNull null
+            val extra = e.optString("href").takeIf { it.isNotBlank() }?.let { " [$it]" } ?: ""
+            val opts = e.optJSONArray("options")?.let { arr ->
+                if (arr.length() > 0) " options=" + (0 until arr.length()).joinToString("|") { i -> arr.optString(i) } else ""
+            } ?: ""
+            "#${e.optInt("i")} ${e.optString("tag")}${e.optString("type").takeIf { it.isNotBlank() }?.let { ":$it" } ?: ""} $label$extra$opts"
+        }
         return "URL: $url\nTitle: ${r.optString("title")}\nElements (${lines.size}):\n" +
-            (lines.joinToString("\n").take(7000).ifBlank { "(no visible interactive elements)" })
+            (lines.joinToString("\n").take(9000).ifBlank { "(no matching visible interactive elements)" })
     }
 
-    private suspend fun labelAt(index: Int): String {
-        if (index < 1 || index > lastElements.length()) return ""
-        return lastElements.optJSONObject(index - 1)?.optString("label", "").orEmpty()
-    }
-
-    suspend fun click(index: Int, label: String): String {
-        val pair = readyView() ?: return "Browser open nahi hai."
+    private suspend fun act(context: Context, payload: JSONObject): String {
+        val pair = readyView(context) ?: return "Background browser ready nahi hai."
         if (pair.second.has("error")) return pair.second.optString("error")
-        if (index < 1 || index > lastElements.length()) {
-            return "Index #$index not found — call browser_read_dom first (${lastElements.length()} elements)."
+        val index = payload.optInt("index", -1)
+        val labelFromIndex = if (index in 1..lastElements.length())
+            lastElements.optJSONObject(index - 1)?.optString("label", "").orEmpty() else ""
+        val label = listOf(payload.optString("label"), labelFromIndex).filter { it.isNotBlank() }.joinToString(" ").take(200)
+        val action = payload.optString("action")
+        if (payload.has("index") && lastView !== pair.first) {
+            return "Element list is from a different page — call browser_read_dom again before using an index."
         }
-        val elLabel = labelAt(index)
-        if (elLabel.contains("[password")) return "Refused: that is a password field."
-        val text = "$label $elLabel".take(200)
-        if (sensitive.containsMatchIn(text) &&
+        val needsAllow = action == "click" || action == "fill" || (action == "press" && payload.optString("key").equals("Enter", true))
+        if (needsAllow && sensitive.containsMatchIn("$label ${payload.optString("text")}") &&
             !AgentApprovals.ask(
                 pair.first.context.applicationContext,
-                "Marcus click kare?",
-                "\"${text.trim()}\" pe click — ye kuch bhej/confirm kar sakta hai."
+                "Marcus browser me kare?",
+                "\"${label.ifBlank { action }}\" — ye kuch bhej/confirm/pay kar sakta hai."
             )
-        ) return "User did not allow this click."
-        val r = evaluate(pair.first, JS_CLICK.replace("__INDEX__", (index - 1).toString()))
-        return if (r.optBoolean("ok", false)) "Clicked #$index ($text). Call browser_page_text to verify."
-        else "Click #$index failed: ${r.optString("error", "element unavailable")}"
-    }
+        ) return "User did not allow this browser action."
 
-    suspend fun fill(index: Int, text: String): String {
-        val pair = readyView() ?: return "Browser open nahi hai."
-        if (pair.second.has("error")) return pair.second.optString("error")
-        if (index < 1 || index > lastElements.length()) {
-            return "Index #$index not found — call browser_read_dom first (${lastElements.length()} elements)."
+        val r = evaluate(pair.first, JS_ACT.replace("__PAYLOAD__", payload.toString()))
+        if (!r.optBoolean("ok", false)) return r.optString("error", "Browser action failed.")
+        val verb = when (action) {
+            "click" -> "Clicked"; "fill" -> "Typed into"; "select" -> "Selected in"
+            "check" -> "Set checkbox"; "hover" -> "Hovered"; "press" -> "Pressed"
+            "scroll" -> "Scrolled"; else -> "Did"
         }
-        val elLabel = labelAt(index)
-        if (elLabel.contains("[password") || secretWord.containsMatchIn(elLabel) || secretWord.containsMatchIn(text)) {
-            return "Refused: password/OTP/PIN fields and secrets are never typed."
+        val target = r.optString("label").ifBlank { label }.take(120)
+        return "$verb ${r.optString("key").ifBlank { r.optString("value").ifBlank { target } }} " +
+            "(${r.optString("action", action)}). Call browser_page_text to verify."
+    }
+
+    suspend fun click(context: Context, index: Int, selector: String, text: String, label: String): String {
+        val p = JSONObject().put("action", "click").put("label", label)
+        if (index > 0) p.put("index", index)
+        if (selector.isNotBlank()) p.put("selector", selector.take(300))
+        if (text.isNotBlank()) p.put("text", text.take(200))
+        if (index <= 0 && selector.isBlank() && text.isBlank()) return "Give index, selector or text to click."
+        return act(context, p)
+    }
+
+    suspend fun fill(context: Context, index: Int, selector: String, text: String): String {
+        if (secretWord.containsMatchIn(text)) return "Refused: password/OTP/PIN/card values are never typed."
+        val p = JSONObject().put("action", "fill").put("text", text.take(4000))
+        if (index > 0) p.put("index", index)
+        if (selector.isNotBlank()) p.put("selector", selector.take(300))
+        if (index <= 0 && selector.isBlank()) return "Give index or selector to fill."
+        return act(context, p)
+    }
+
+    suspend fun press(context: Context, key: String): String {
+        val clean = key.trim().replaceFirstChar { it.uppercase() }
+        if (clean !in setOf("Enter", "Tab", "Escape", "Backspace", "ArrowDown", "ArrowUp", "Space")) {
+            return "Unsupported key '$key'. Use Enter, Tab, Escape, Backspace, ArrowDown, ArrowUp or Space."
         }
-        if (sensitive.containsMatchIn(elLabel) &&
-            !AgentApprovals.ask(
-                pair.first.context.applicationContext,
-                "Marcus type kare?",
-                "\"${elLabel.take(140)}\" me likhna — ye kuch bhej/submit kar sakta hai."
-            )
-        ) return "User did not allow this input."
-        val payload = JSONObject().put("index", index - 1).put("text", text.take(4000)).toString()
-        val r = evaluate(pair.first, JS_FILL.replace("__PAYLOAD__", payload))
-        return if (r.optBoolean("ok", false)) "Typed into #$index. Call browser_page_text to verify."
-        else "Typing into #$index failed: ${r.optString("error", "element unavailable")}"
+        return act(context, JSONObject().put("action", "press").put("key", if (clean == "Space") " " else clean))
     }
 
-    suspend fun scroll(direction: String): String {
-        val pair = readyView() ?: return "Browser open nahi hai."
+    suspend fun select(context: Context, index: Int, selector: String, value: String): String {
+        val p = JSONObject().put("action", "select").put("value", value.take(300))
+        if (index > 0) p.put("index", index)
+        if (selector.isNotBlank()) p.put("selector", selector.take(300))
+        if (index <= 0 && selector.isBlank()) return "Give index or selector for the dropdown."
+        return act(context, p)
+    }
+
+    suspend fun check(context: Context, index: Int, selector: String, checked: Boolean): String {
+        val p = JSONObject().put("action", "check").put("checked", checked)
+        if (index > 0) p.put("index", index)
+        if (selector.isNotBlank()) p.put("selector", selector.take(300))
+        if (index <= 0 && selector.isBlank()) return "Give index or selector for the checkbox."
+        return act(context, p)
+    }
+
+    suspend fun hover(context: Context, index: Int, selector: String): String {
+        val p = JSONObject().put("action", "hover")
+        if (index > 0) p.put("index", index)
+        if (selector.isNotBlank()) p.put("selector", selector.take(300))
+        if (index <= 0 && selector.isBlank()) return "Give index or selector to hover."
+        return act(context, p)
+    }
+
+    suspend fun scroll(context: Context, direction: String, amount: Int, toIndex: Int, toBottom: Boolean): String {
+        if (toIndex > 0) return act(context, JSONObject().put("action", "scroll").put("index", toIndex))
+        val pair = readyView(context) ?: return "Background browser ready nahi hai."
         if (pair.second.has("error")) return pair.second.optString("error")
-        evaluate(pair.first, JS_SCROLL.replace("__DELTA__", if (direction.equals("up", true)) "-700" else "700"))
-        return "Scrolled $direction. Call browser_page_text to verify."
+        val p = JSONObject().put("action", "scroll")
+            .put("direction", direction.lowercase())
+            .put("amount", amount.coerceIn(100, 3000))
+            .put("toBottom", toBottom)
+        val r = evaluate(pair.first, JS_ACT.replace("__PAYLOAD__", p.toString()))
+        return if (r.optBoolean("ok", false)) "Scrolled. Call browser_page_text to verify."
+        else r.optString("error", "Scroll failed.")
     }
 
-    suspend fun pageText(): String {
-        val pair = readyView() ?: return "Browser open nahi hai."
+    suspend fun waitFor(context: Context, ms: Int, untilText: String): String {
+        val pair = readyView(context) ?: return "Background browser ready nahi hai."
+        if (pair.second.has("error")) return pair.second.optString("error")
+        val limit = ms.coerceIn(200, 15_000)
+        val deadline = System.currentTimeMillis() + limit
+        if (untilText.isBlank()) {
+            while (System.currentTimeMillis() < deadline) {
+                val r = evaluate(pair.first, JS_STATE)
+                if (r.optString("readyState") == "complete") {
+                    return "Page load complete: ${r.optString("url")} — ${r.optString("title")}. Call browser_page_text or browser_read_dom."
+                }
+                delay(300)
+            }
+            return "Timeout: page ${limit}ms me load complete nahi hui. Check browser_page_text for what actually loaded."
+        }
+        val p = JSONObject().put("text", untilText.take(200)).toString()
+        while (System.currentTimeMillis() < deadline) {
+            val r = evaluate(pair.first, JS_HAS_TEXT.replace("__PAYLOAD__", p))
+            if (r.optBoolean("ok", false)) return "Found \"$untilText\" on ${r.optString("url")}: ${r.optString("snippet").take(240)}"
+            delay(300)
+        }
+        return "Timeout: \"$untilText\" ${limit}ms me nahi mila. Page badal gaya ho sakta hai — browser_page_text se check karo."
+    }
+
+    suspend fun pageText(context: Context, maxChars: Int = 8000): String {
+        val pair = readyView(context) ?: return "Background browser ready nahi hai."
         if (pair.second.has("error")) return pair.second.optString("error")
         val r = evaluate(pair.first, JS_PAGE_TEXT)
         if (!r.optBoolean("ok", false)) return "Could not read page text."
-        return "URL: ${r.optString("url")}\nTitle: ${r.optString("title")}\nText:\n${r.optString("text").take(8000)}"
+        return "URL: ${r.optString("url")}\nTitle: ${r.optString("title")}\nReady: ${r.optString("readyState")}\nText:\n" +
+            r.optString("text").take(maxChars.coerceIn(500, 16_000))
+    }
+
+    suspend fun find(context: Context, text: String): String {
+        if (text.isBlank()) return "Search text required."
+        val pair = readyView(context) ?: return "Background browser ready nahi hai."
+        if (pair.second.has("error")) return pair.second.optString("error")
+        val p = JSONObject().put("text", text.take(200)).toString()
+        val r = evaluate(pair.first, JS_FIND.replace("__PAYLOAD__", p))
+        val snippets = r.optJSONArray("snippets")?.let { (0 until it.length()).joinToString("\n") { i -> "- ${it.optString(i)}" } }.orEmpty()
+        return "URL: ${r.optString("url")}\nMatches for \"$text\": ${r.optInt("count")}\n$snippets"
+    }
+
+    suspend fun extract(context: Context, kind: String): String {
+        val pair = readyView(context) ?: return "Background browser ready nahi hai."
+        if (pair.second.has("error")) return pair.second.optString("error")
+        val p = JSONObject().put("kind", kind.lowercase()).toString()
+        val r = evaluate(pair.first, JS_EXTRACT.replace("__PAYLOAD__", p))
+        return r.optString("data").take(10_000).ifBlank { "Nothing extracted for kind '$kind'." }
+    }
+
+    suspend fun historyNav(context: Context, action: String): String {
+        val pair = readyView(context) ?: return "Background browser ready nahi hai."
+        if (pair.second.has("error")) return pair.second.optString("error")
+        val ok = withContext(Dispatchers.Main) {
+            when (action) {
+                "back" -> pair.first.canGoBack().also { if (it) pair.first.goBack() }
+                "forward" -> pair.first.canGoForward().also { if (it) pair.first.goForward() }
+                "reload" -> { pair.first.reload(); true }
+                else -> false
+            }
+        }
+        if (!ok) return "Cannot go $action (no such history entry)."
+        delay(500)
+        return "${action.replaceFirstChar { it.uppercase() }} requested. Call browser_page_text to verify."
+    }
+
+    suspend fun tabs(context: Context, action: String, tabId: String, url: String): String {
+        val app = context.applicationContext
+        bind(app)
+        when (action.lowercase()) {
+            "list" -> {
+                val snapshot = synchronized(hiddenTabs) {
+                    hiddenTabs.map { (id, v) ->
+                        val u = runCatching { v.url.orEmpty() }.getOrDefault("")
+                        "- $id${if (id == activeTab && !preferVisible) " (active)" else ""}: $u"
+                    }
+                }
+                return "Background browser tabs (${snapshot.size}):\n" + snapshot.joinToString("\n")
+            }
+            "new" -> {
+                val root = FloatingChatHeadService.overlayRoot()
+                    ?: return "Background browser tab nahi bana sakta — Marcus overlay band hai."
+                val id = synchronized(hiddenTabs) {
+                    if (hiddenTabs.size >= MAX_TABS) return "Max $MAX_TABS background tabs already open; close one first."
+                    tabCounter++
+                    "bg-$tabCounter"
+                }
+                activeTab = id
+                preferVisible = false
+                withContext(Dispatchers.Main) {
+                    val view = runCatching { createHiddenWebView(app, root) }.getOrNull()
+                        ?: return@withContext
+                    synchronized(hiddenTabs) { hiddenTabs[id] = view }
+                    val target = if (url.startsWith("https://")) url else HOME_URL
+                    view.loadUrl(target)
+                }
+                lastElements = JSONArray(); lastUrl = ""; lastView = null
+                return "Opened background tab $id. Call browser_wait or browser_page_text to verify."
+            }
+            "switch" -> {
+                val exists = synchronized(hiddenTabs) { hiddenTabs.containsKey(tabId) }
+                if (!exists) return "Tab '$tabId' not found. Call browser_tabs with action=list."
+                activeTab = tabId
+                preferVisible = false
+                lastElements = JSONArray(); lastUrl = ""; lastView = null
+                return "Switched to background tab $tabId."
+            }
+            "close" -> {
+                val target = tabId.ifBlank { activeTab }
+                synchronized(hiddenTabs) {
+                    if (!hiddenTabs.containsKey(target)) return "Tab '$target' not found."
+                    if (hiddenTabs.size == 1) return "Last tab cannot be closed; open a new tab first."
+                    destroyView(hiddenTabs.remove(target)!!)
+                }
+                if (activeTab == target) activeTab = synchronized(hiddenTabs) { hiddenTabs.keys.last() }
+                preferVisible = false
+                lastElements = JSONArray(); lastUrl = ""; lastView = null
+                return "Closed background tab $target. Active tab: $activeTab."
+            }
+            else -> return "Unknown tabs action '$action'. Use list, new, switch or close."
+        }
+    }
+
+    suspend fun show(context: Context): String {
+        val v = page() ?: return "Koi browser page open nahi hai."
+        val url = withContext(Dispatchers.Main) { v.url.orEmpty() }
+        if (!url.startsWith("https://")) return "Abhi koi HTTPS page open nahi hai."
+        preferVisible = true
+        JarvisBrowserBridge.open(url)
+        return "Background browser ka page screen par khul raha hai: $url. Ab aap dekh/continue kar sakte hain."
+    }
+
+    suspend fun hide(context: Context): String {
+        preferVisible = false
+        val v = ensureBackground(context)
+            ?: return "Background browser start nahi ho paaya."
+        val url = withContext(Dispatchers.Main) { v.url.orEmpty() }
+        return "Marcus wapas background browser me hai (screen free): $url"
     }
 
     private val JS_READ_DOM = """
         (function(){
-          var sel = 'a[href],button,[role="button"],input,textarea,select,[contenteditable="true"],[role="textbox"]';
+          var sel = 'a[href],button,[role="button"],input,textarea,select,[contenteditable="true"],[role="textbox"],summary,label,[tabindex]';
           var nodes = Array.from(document.querySelectorAll(sel)).filter(function(el){
             var r = el.getBoundingClientRect(), st = getComputedStyle(el);
             return r.width > 4 && r.height > 4 && st.visibility !== 'hidden' && st.display !== 'none';
-          }).slice(0, 80);
+          }).slice(0, 100);
           window.__marcusNodes = nodes;
           var list = nodes.map(function(el, i){
             var t = (el.tagName||'').toLowerCase();
-            var isPass = t === 'input' && ((el.getAttribute('type')||'text').toLowerCase() === 'password' ||
-              (el.getAttribute('autocomplete')||'').toLowerCase().indexOf('password') >= 0);
-            var label = ((el.getAttribute('aria-label')||'') + ' ' + (el.innerText || el.value || el.getAttribute('placeholder') || '')).trim().replace(/\s+/g,' ').slice(0,120);
-            return { i:i+1, tag:t, label: isPass ? '[password field — blocked]' : label, href:(el.getAttribute('href')||'').slice(0,180) };
+            var type = (el.getAttribute('type')||'').toLowerCase();
+            var isPass = t === 'input' && (type === 'password' || (el.getAttribute('autocomplete')||'').toLowerCase().indexOf('password') >= 0);
+            var isFile = t === 'input' && type === 'file';
+            var raw = ((el.getAttribute('aria-label')||'') + ' ' + (el.innerText || el.value || el.getAttribute('placeholder') || '')).trim().replace(/\s+/g,' ').slice(0,120);
+            var label = isPass ? '[password field — blocked]' : (isFile ? '[file upload — user required]' : raw);
+            var opts = t === 'select' ? Array.from(el.options || []).slice(0,20).map(function(o){return o.value + ':' + o.text;}) : [];
+            return { i:i+1, tag:t, type:type, label:label, href:(el.getAttribute('href')||'').slice(0,180), options:opts };
           });
           return JSON.stringify({ok:true, url:location.href, title:document.title, elements:list});
         })()
     """.trimIndent()
 
-    private val JS_CLICK = """
+    private val JS_ACT = """
         (function(){
-          var el = (window.__marcusNodes || [])[__INDEX__];
-          if (!el) return JSON.stringify({ok:false, error:'Element list changed; call browser_read_dom again'});
-          el.click();
-          return JSON.stringify({ok:true});
-        })()
-    """.trimIndent()
-
-    private val JS_FILL = """
-        (function(){
-          var payload = __PAYLOAD__;
-          var el = (window.__marcusNodes || [])[payload.index];
-          if (!el) return JSON.stringify({ok:false, error:'Element list changed; call browser_read_dom again'});
-          if (el.tagName === 'INPUT' && (el.getAttribute('type')||'').toLowerCase() === 'password')
-            return JSON.stringify({ok:false, error:'Password field blocked'});
-          el.focus();
-          if (el.isContentEditable) {
-            document.execCommand('selectAll', false, null);
-            document.execCommand('insertText', false, payload.text);
-          } else {
-            var proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-            var setter = Object.getOwnPropertyDescriptor(proto, 'value');
-            if (setter) setter.set.call(el, payload.text); else el.value = payload.text;
+          var p = __PAYLOAD__;
+          var nodes = window.__marcusNodes || [];
+          function visible(el){
+            if (!el) return false;
+            var r = el.getBoundingClientRect(), st = getComputedStyle(el);
+            return r.width > 2 && r.height > 2 && st.visibility !== 'hidden' && st.display !== 'none';
+          }
+          function findNode(){
+            if (p.selector) {
+              try { var s = document.querySelector(p.selector); if (visible(s)) return s; } catch(e) {}
+              return null;
+            }
+            if (p.index && p.index > 0) return nodes[p.index - 1] || null;
+            if (p.text) {
+              var q = String(p.text).toLowerCase().trim();
+              var all = Array.from(document.querySelectorAll('a[href],button,[role="button"],input,textarea,select,[contenteditable="true"],[role="textbox"],summary,label,[tabindex]')).filter(visible);
+              var exact = all.find(function(el){ return ((el.getAttribute('aria-label')||'')+' '+(el.innerText||el.value||'')).trim().toLowerCase() === q; });
+              if (exact) return exact;
+              return all.find(function(el){ return ((el.getAttribute('aria-label')||'')+' '+(el.innerText||el.value||el.getAttribute('placeholder')||'')).trim().toLowerCase().indexOf(q) >= 0; }) || null;
+            }
+            return null;
+          }
+          var el = findNode();
+          var act = p.action || '';
+          var label = el ? ((el.getAttribute('aria-label')||'')+' '+(el.innerText||el.getAttribute('placeholder')||'')).trim().slice(0,140) : '';
+          function blocked(el){
+            if (!el) return '';
+            var t = (el.tagName||'').toLowerCase(), type = (el.getAttribute('type')||'').toLowerCase();
+            if (t === 'input' && type === 'password') return 'Refused: password field blocked.';
+            if (t === 'input' && type === 'file') return 'File upload needs the user in the visible browser (browser dikhao).';
+            return '';
+          }
+          if (act === 'scroll' && !el) {
+            if (p.toBottom) window.scrollTo(0, document.body.scrollHeight);
+            else window.scrollBy(0, (p.amount || 600) * (p.direction === 'up' ? -1 : 1));
+            return JSON.stringify({ok:true, action:'scroll', y:window.scrollY});
+          }
+          if (act === 'press') {
+            var target = document.activeElement || document.body;
+            var key = p.key || 'Enter';
+            var codes = {Enter:13, Tab:9, Escape:27, Backspace:8, ArrowDown:40, ArrowUp:38, ' ':32};
+            var kc = codes[key] || 13;
+            ['keydown','keypress','keyup'].forEach(function(ev){
+              target.dispatchEvent(new KeyboardEvent(ev, {key:key, code:key, keyCode:kc, which:kc, bubbles:true, cancelable:true}));
+            });
+            if (key === 'Enter' && target.form && typeof target.form.requestSubmit === 'function') {
+              try { target.form.requestSubmit(); } catch(e) {}
+            }
+            return JSON.stringify({ok:true, action:'press', key:key, label:label});
+          }
+          if (!el) return JSON.stringify({ok:false, error:'Element not found. Call browser_read_dom first or check selector/text.'});
+          var b = blocked(el);
+          if (b) return JSON.stringify({ok:false, error:b});
+          if (act === 'click') { el.focus(); el.click(); return JSON.stringify({ok:true, action:'click', label:label}); }
+          if (act === 'fill') {
+            if (/(otp|password|passcode|cvv|pin|card number)/i.test(String(p.text||'') + ' ' + label))
+              return JSON.stringify({ok:false, error:'Refused: looks like a password/OTP/PIN/card number.'});
+            el.focus();
+            if (el.isContentEditable) {
+              document.execCommand('selectAll', false, null);
+              document.execCommand('insertText', false, String(p.text||''));
+            } else {
+              var proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+              var setter = Object.getOwnPropertyDescriptor(proto, 'value');
+              if (setter) setter.set.call(el, String(p.text||'')); else el.value = String(p.text||'');
+              el.dispatchEvent(new Event('input', {bubbles:true}));
+              el.dispatchEvent(new Event('change', {bubbles:true}));
+            }
+            return JSON.stringify({ok:true, action:'fill', label:label});
+          }
+          if (act === 'select') {
+            var val = String(p.value || '');
+            var opt = Array.from(el.options || []).find(function(o){ return o.value === val || o.text.toLowerCase() === val.toLowerCase(); });
+            if (!opt) return JSON.stringify({ok:false, error:'Option not found: ' + val});
+            el.value = opt.value;
             el.dispatchEvent(new Event('input', {bubbles:true}));
             el.dispatchEvent(new Event('change', {bubbles:true}));
+            return JSON.stringify({ok:true, action:'select', value:opt.value, label:label});
           }
-          return JSON.stringify({ok:true});
+          if (act === 'check') {
+            var want = p.checked !== false;
+            if (el.checked !== want) el.click();
+            return JSON.stringify({ok:true, action:'check', checked:!!el.checked, label:label});
+          }
+          if (act === 'hover') {
+            el.focus();
+            ['mouseover','mouseenter','mousemove','focus'].forEach(function(ev){ el.dispatchEvent(new MouseEvent(ev, {bubbles:true})); });
+            return JSON.stringify({ok:true, action:'hover', label:label});
+          }
+          if (act === 'scroll') {
+            el.scrollIntoView({block:'center'});
+            return JSON.stringify({ok:true, action:'scroll', label:label, y:window.scrollY});
+          }
+          return JSON.stringify({ok:false, error:'Unknown action: ' + act});
         })()
     """.trimIndent()
 
-    private val JS_SCROLL = """
-        (function(){ window.scrollBy(0, __DELTA__); return JSON.stringify({ok:true}); })()
+    private val JS_STATE = """
+        (function(){ return JSON.stringify({ok:true, readyState:document.readyState, url:location.href, title:document.title}); })()
+    """.trimIndent()
+
+    private val JS_HAS_TEXT = """
+        (function(){
+          var p = __PAYLOAD__;
+          var body = (document.querySelector('main') || document.body || document.documentElement);
+          var text = (body.innerText || '').replace(/\s+/g,' ').trim();
+          var i = text.toLowerCase().indexOf(String(p.text||'').toLowerCase());
+          if (i < 0) return JSON.stringify({ok:false, url:location.href});
+          return JSON.stringify({ok:true, url:location.href, snippet:text.slice(Math.max(0, i-80), i+180)});
+        })()
     """.trimIndent()
 
     private val JS_PAGE_TEXT = """
         (function(){
-          var root = document.querySelector('main') || document.body;
-          return JSON.stringify({ok:true, url:location.href, title:document.title, text:((root && root.innerText) || '').trim().slice(-12000)});
+          var root = document.querySelector('main') || document.body || document.documentElement;
+          return JSON.stringify({ok:true, url:location.href, title:document.title,
+            readyState:document.readyState, text:((root && root.innerText) || '').trim().slice(-16000)});
+        })()
+    """.trimIndent()
+
+    private val JS_FIND = """
+        (function(){
+          var p = __PAYLOAD__;
+          var q = String(p.text||'').toLowerCase();
+          var text = ((document.querySelector('main') || document.body || document.documentElement).innerText || '').replace(/\s+/g,' ').trim();
+          var snippets = [], idx = text.toLowerCase().indexOf(q), count = 0;
+          while (idx >= 0 && count < 8) {
+            snippets.push(text.slice(Math.max(0, idx-90), idx+q.length+140));
+            count++;
+            idx = text.toLowerCase().indexOf(q, idx + Math.max(1, q.length));
+          }
+          return JSON.stringify({ok:true, url:location.href, count:count, snippets:snippets});
+        })()
+    """.trimIndent()
+
+    private val JS_EXTRACT = """
+        (function(){
+          var p = __PAYLOAD__, k = p.kind || 'links', out = [];
+          if (k === 'links') {
+            out = Array.from(document.querySelectorAll('a[href]')).slice(0,60)
+              .map(function(a){ return (a.innerText||a.getAttribute('aria-label')||'').trim().slice(0,80) + ' -> ' + a.href; });
+          } else if (k === 'headings') {
+            out = Array.from(document.querySelectorAll('h1,h2,h3')).slice(0,50)
+              .map(function(h){ return h.tagName + ': ' + (h.innerText||'').trim().slice(0,160); });
+          } else if (k === 'forms') {
+            out = Array.from(document.querySelectorAll('form')).slice(0,20).map(function(f, i){
+              var fields = Array.from(f.querySelectorAll('input,textarea,select')).slice(0,25).map(function(el){
+                return (el.tagName||'').toLowerCase() + ':' + (el.getAttribute('name')||el.getAttribute('id')||el.getAttribute('placeholder')||'') +
+                  '[' + (el.getAttribute('type')||el.tagName||'') + ']';
+              });
+              return 'Form #' + (i+1) + ' action=' + (f.getAttribute('action')||'') + ' fields=' + fields.join(', ');
+            });
+          } else if (k === 'tables') {
+            out = Array.from(document.querySelectorAll('table')).slice(0,10).map(function(t, i){
+              var rows = Array.from(t.querySelectorAll('tr')).slice(0,12).map(function(r){
+                return Array.from(r.querySelectorAll('th,td')).map(function(c){return (c.innerText||'').trim().slice(0,60);}).join(' | ');
+              });
+              return 'Table #' + (i+1) + ':\n' + rows.join('\n');
+            });
+          } else {
+            out = [((document.querySelector('main') || document.body || document.documentElement).innerText || '').trim().slice(0,12000)];
+          }
+          return JSON.stringify({ok:true, data:out.join('\n').slice(0,16000)});
         })()
     """.trimIndent()
 }

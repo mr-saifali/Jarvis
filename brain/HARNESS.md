@@ -69,10 +69,15 @@ effort, persistent mode, critic flag; the app's Settings shows providers too).
 - **Self-repair:** failed tool calls return a repair hint (change approach, read
   screen/DOM first, use deep link or web), and a tool is disabled after 3
   consecutive failures so the agent cannot loop blindly.
-- **Browser computer-use:** `browser_navigate`, `browser_read_dom`,
-  `browser_click`, `browser_fill`, `browser_scroll`, `browser_page_text` operate
-  on the in-app WebView / hidden Arena WebView over HTTPS, refuse password/OTP
-  fields, and ask for Allow on send/pay/confirm/delete clicks.
+- **Background browser computer-use (v4.2):** 19 human-like tools on hidden
+  WebView tabs (up to 6) on the existing overlay root — HTTPS-only, shared
+  cookies with the visible browser, navigate/wait/read_dom/click(by index,
+  visible text or selector)/fill/press/select/check/hover/scroll/page_text/
+  find/extract/back/forward/reload/tabs/show/hide. Password/OTP/PIN and file
+  inputs are refused; send/pay/submit/delete asks Allow. CAPTCHA or login walls
+  need `browser_show` and human completion. No visual OCR of hidden tabs —
+  verification is text/DOM based, and nothing is claimed done until a read tool
+  confirms it.
 - **Persistent runs:** `GET|POST /api/agent/runs`,
   `GET /api/agent/runs/:id`, `POST /api/agent/runs/:id/step`,
   `POST /api/agent/runs/:id/pause` (device-authenticated). Phone chat commands:
