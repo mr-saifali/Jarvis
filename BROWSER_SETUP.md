@@ -69,6 +69,19 @@ in both).
   text/DOM based); dynamic JS-heavy sites, Arena DOM and OAuth flows need
   real-device tuning. Nothing is claimed as done until a read tool confirms it.
 
+### Inspect / DevTools panel in the in-app browser (v4.3.0)
+The browser toolbar now has a **Code / Inspect** button. It opens a local
+user-triggered DevTools sheet with:
+- **Elements** — visible DOM tree (tag, id, classes, ARIA/data attributes, text), tap a line to inspect it;
+- **Console** — live `WebChromeClient` console messages, page errors and failed loads;
+- **Eval** — run any JavaScript expression on the current HTTPS page and see the result;
+- **HTML** — current `outerHTML` (up to 24k chars).
+
+Tap **"Marcus ko bhej"** to save the current snapshot on-device; in chat say
+`"inspect report dekho"` and Marcus reads it with the `browser_inspect` tool
+(no third-party upload). Inspector is never auto-run by the AI and is
+HTTPS-only.
+
 ### Arena AI background bridge (optional, no extra APK weight)
 The visible Jarvis browser and the hidden background WebView share the same
 Android WebView cookie profile, so **log into `arena.ai` with GitHub once**

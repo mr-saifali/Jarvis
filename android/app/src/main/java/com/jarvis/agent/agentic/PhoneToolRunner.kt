@@ -2,6 +2,9 @@ package com.jarvis.agent.agentic
 
 import android.content.Context
 import com.jarvis.agent.browser.BrowserDomController
+import com.jarvis.agent.browser.BrowserInspectStore
+import com.jarvis.agent.data.MarcusApiClient
+import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.service.DeviceActionExecutor
 import com.jarvis.agent.service.MarcusAccessibilityService
 import com.jarvis.agent.service.MarcusNotificationService
@@ -20,6 +23,7 @@ class PhoneToolRunner(context: Context) {
     private val app = context.applicationContext
     private val exec by lazy { DeviceActionExecutor(app) }
     private val contacts by lazy { ContactResolver(app) }
+    private val api by lazy { MarcusApiClient(MarcusConfig(app)) }
 
     private val sensitiveTap = Regex("""\b(send|bhej|pay|payment|upi|buy|order|place order|checkout|book|confirm|submit|post|publish|delete|remove|transfer|subscribe|install|purchase|donate|apply|call)\b""", RegexOption.IGNORE_CASE)
 
@@ -101,6 +105,29 @@ class PhoneToolRunner(context: Context) {
         "browser_tabs" -> BrowserDomController.tabs(app, a.optString("action", "list"), a.optString("tab_id", ""), a.optString("url", ""))
         "browser_show" -> BrowserDomController.show(app)
         "browser_hide" -> BrowserDomController.hide(app)
+        "browser_inspect" -> BrowserInspectStore.lastSnapshot(app)
+            ?.let { "${it.first}:\n${it.second.take(8000)}" }
+            ?: "Koi inspect snapshot nahi hai — browser me Inspect kholkar 'Marcus ko bhej' dabao."
+        "code_search" -> {
+            val q = a.optString("query").trim()
+            if (q.isBlank()) "Search query required."
+            else if (!allow("Marcus code padhe?", "Brain par repo me \"${q.take(160)}\" search karun?")) "User did not allow code read."
+            else runCatching {
+                val r = api.codeSearch(q, a.optString("path", ""))
+                if (!r.optBoolean("ok", false)) "Code search unavailable: ${r.optString("error", "unknown").take(200)}"
+                else r.toString().take(6000)
+            }.getOrElse { "Code search failed: ${it.message?.take(160)}" }
+        }
+        "dev_sandbox" -> {
+            val cmd = a.optString("command").trim()
+            if (cmd.isBlank()) "Command required."
+            else if (!allow("Sandbox command chale?", cmd.take(240))) "User did not allow sandbox command."
+            else runCatching {
+                val r = api.runSandboxTerminal(cmd, a.optInt("timeout_ms", 20_000).coerceIn(1_000, 30_000))
+                if (!r.optBoolean("ok", false)) "Sandbox unavailable: ${r.optString("error", "unknown").take(200)}"
+                else r.toString().take(8000)
+            }.getOrElse { "Sandbox failed: ${it.message?.take(160)}" }
+        }
         "call_contact" -> {
             val (num, label) = resolveNumber(a.optString("who"))
             if (num == null) label

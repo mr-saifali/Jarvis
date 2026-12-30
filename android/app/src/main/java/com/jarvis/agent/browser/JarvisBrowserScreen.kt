@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
@@ -122,6 +123,7 @@ fun JarvisBrowserScreen(
     var privateMode by rememberSaveable { mutableStateOf(false) }
     val privateModeState = remember { mutableStateOf(privateMode) }.apply { value = privateMode }
     var showLibrary by remember { mutableStateOf(false) }
+    var showInspect by remember { mutableStateOf(false) }
     var libraryTab by remember { mutableIntStateOf(0) }
     var libraryTick by remember { mutableIntStateOf(0) }
     var bookmarked by remember { mutableStateOf(false) }
@@ -303,6 +305,9 @@ fun JarvisBrowserScreen(
                 showLibrary = !showLibrary
                 libraryTick++
             }
+            BrowserIconButton(Icons.Filled.Code, "Inspect page (DevTools)") {
+                showInspect = !showInspect
+            }
             BrowserIconButton(Icons.Filled.Share, "Share this page") {
                 runCatching {
                     context.startActivity(
@@ -386,6 +391,10 @@ fun JarvisBrowserScreen(
                         Text("Go to Google", color = palette.text)
                     }
                 }
+            }
+
+            if (showInspect) {
+                BrowserInspectSheet(webView = webViewRef.value, onClose = { showInspect = false })
             }
 
             if (showLibrary) {
@@ -513,6 +522,7 @@ private fun createBrowserWebView(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
         userAgentString = "${settings.userAgentString} JarvisPersonalBrowser/1.0"
     }
+    BrowserInspectStore.AppHolder.context = context.applicationContext
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
@@ -544,12 +554,17 @@ private fun createBrowserWebView(
             if (!request.isForMainFrame) return
             val detail = error.description?.toString().orEmpty()
             MarcusLogStore.append("Jarvis browser page error ${error.errorCode}: $detail")
+            BrowserInspectStore.addConsole("error", "HTTP ${error.errorCode}: $detail")
             onError(detail.ifBlank { "Check your internet connection and try again." })
         }
     }
     webChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView?, newProgress: Int) = onProgress(newProgress)
         override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+        override fun onConsoleMessage(msg: WebChromeClient.ConsoleMessage): Boolean {
+            BrowserInspectStore.addConsole(msg.messageLevel().name, "${msg.sourceId()}:${msg.lineNumber()} ${msg.message()}")
+            return true
+        }
     }
     setDownloadListener { url, _, _, _, _ ->
         // Never claim the file was saved; hand the download URL to Android.

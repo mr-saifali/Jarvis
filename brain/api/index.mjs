@@ -522,11 +522,13 @@ export function createApiHandler(
         error: "Authorization required",
         code: deviceAuthFailureCode(req)
       });
-      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/ui-step", "/api/agent/mail/summarize", "/api/agent/mail/draft", "/api/agent/ask-context", "/api/agent/run", "/api/agent/harness/status", "/api/agent/runs", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
+      const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/ui-step", "/api/agent/mail/summarize", "/api/agent/mail/draft", "/api/agent/ask-context", "/api/agent/run", "/api/agent/harness/status", "/api/agent/runs",
+"/api/founder/brief", "/api/founder/board", "/api/founder/capture", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
       const identityCommandAction = /^\/api\/commands\/[^/]+\/(approve|cancel)$/.test(pathname);
       const identityAutomationAction = /^\/api\/agent\/automations\/[^/]+(?:\/toggle)?$/.test(pathname);
       const identityRunAction = /^\/api\/agent\/runs\/[^/]+(?:\/(step|pause))?$/.test(pathname);
-      const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction || identityAutomationAction || identityRunAction;
+      const identityFounderAction = /^\/api\/founder\/capture\/[^/]+\/done$/.test(pathname);
+      const identityRouteAllowed = identityAllowed.includes(pathname) || identityCommandAction || identityAutomationAction || identityRunAction || identityFounderAction;
       if (deviceRoutes.has(pathname) ? !identity : !authenticated && !cron && !(identity && identityRouteAllowed)) {
         return deviceRoutes.has(pathname) ? deviceDenied() : denied();
       }
@@ -1354,6 +1356,36 @@ export function createApiHandler(
             return sendJson(res, 503, { ok: false, code: "HARNESS_NOT_CONFIGURED", error: "No agent model configured on the Brain (set ANTHROPIC_API_KEY + ANTHROPIC_MODEL, or OPENAI_API_KEY + OPENAI_MODEL)." });
           }
           return sendJson(res, err.status && err.status < 500 ? 400 : 503, { ok: false, code: err.code || "HARNESS_ERROR", error: String(err.message || err).slice(0, 400) });
+        }
+      }
+
+      // ---------------- Solo founder / developer command center ----------------
+      if (pathname.startsWith("/api/founder/")) {
+        const { addCapture, completeCapture, founderBoard, founderBrief } = await import("../src/founder/board.mjs");
+        const deviceId = identity || "auto";
+        try {
+          if (method === "GET" && (pathname === "/api/founder/brief" || pathname === "/api/founder/board")) {
+            const mode = String(new URL(req.url, "http://localhost").searchParams.get("mode") || "today");
+            return sendJson(res, 200, {
+              ok: true,
+              ...(pathname === "/api/founder/brief"
+                ? await founderBrief(store, { deviceId, mode: mode === "wrap" ? "wrap" : "today" })
+                : await founderBoard(store, { deviceId }))
+            });
+          }
+          if (method === "POST" && pathname === "/api/founder/capture") {
+            const body = await readBody(req, 50_000);
+            const item = await addCapture(store, { text: body.text, type: body.type, deviceId });
+            return sendJson(res, 201, { ok: true, item });
+          }
+          const doneMatch = pathname.match(/^\/api\/founder\/capture\/([^/]+)\/done$/);
+          if (method === "POST" && doneMatch) {
+            const item = await completeCapture(store, { id: decodeURIComponent(doneMatch[1]), deviceId });
+            return item ? sendJson(res, 200, { ok: true, item }) : sendJson(res, 404, { ok: false, error: "Open capture not found" });
+          }
+          return sendJson(res, 405, { ok: false, error: "Method not allowed" });
+        } catch (err) {
+          return sendJson(res, err.status && err.status < 500 ? 400 : 503, { ok: false, error: String(err.message || err).slice(0, 300) });
         }
       }
 

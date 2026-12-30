@@ -190,6 +190,21 @@ object BrowserDomController {
             .getOrDefault(JSONObject().put("ok", false).put("error", "Page did not return a readable result."))
     }
 
+    /** Raw JS evaluation for the user-triggered in-app Inspect panel (never called by the AI). */
+    suspend fun evaluateRaw(view: WebView, script: String): String = withContext(Dispatchers.Main) {
+        val deferred = CompletableDeferred<String>()
+        handler.post {
+            runCatching { view.evaluateJavascript(script) { deferred.complete(it ?: "null") } }
+                .onFailure { deferred.complete("null") }
+        }
+        val raw = deferred.await().trim()
+        if (raw.isEmpty() || raw == "null") return@withContext ""
+        runCatching {
+            val parsed = org.json.JSONTokener(raw).nextValue()
+            if (parsed is String) parsed else raw
+        }.getOrDefault(raw)
+    }
+
     private suspend fun readyView(context: Context): Pair<WebView, JSONObject>? {
         val chosen: WebView? = if (preferVisible && visible != null) visible else (ensureBackground(context) ?: page())
         if (chosen == null) return null

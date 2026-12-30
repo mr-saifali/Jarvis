@@ -99,6 +99,7 @@ function defaultLocalState() {
     profiles: [],
     goals: [],
     agent_runs: [],
+    capture_items: [],
     nudges: [],
     skills: [],
     sessions: [],
@@ -535,6 +536,36 @@ export class LocalJsonStore {
     db.agent_runs[idx] = { ...db.agent_runs[idx], ...patch, updated_at: new Date().toISOString() };
     this._write(db);
     return db.agent_runs[idx];
+  }
+
+  // ---------- Solo founder / developer quick-capture board ----------
+  async createCapture(row) {
+    const db = this._read();
+    const now = new Date().toISOString();
+    const entry = { created_at: now, status: "open", ...row };
+    db.capture_items.unshift(entry);
+    db.capture_items = db.capture_items.slice(0, 300);
+    this._write(db);
+    return entry;
+  }
+
+  async listCaptures(limit = 200, deviceId = null) {
+    const rows = [...(this._read().capture_items || [])]
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return (deviceId ? rows.filter((r) => r.device_id === deviceId || r.device_id === "auto") : rows).slice(0, limit);
+  }
+
+  async getCapture(id) {
+    return (this._read().capture_items || []).find((r) => r.id === id) || null;
+  }
+
+  async updateCapture(id, patch) {
+    const db = this._read();
+    const idx = (db.capture_items || []).findIndex((r) => r.id === id);
+    if (idx < 0) return null;
+    db.capture_items[idx] = { ...db.capture_items[idx], ...patch };
+    this._write(db);
+    return db.capture_items[idx];
   }
 
   async createNudge(nudge) {
@@ -1151,6 +1182,35 @@ export class SupabaseRestStore {
   async updateAgentRun(id, patch) {
     const rows = await this._safe(
       this._rest("jarvis_agent_runs", { method: "PATCH", query: `id=eq.${encodeURIComponent(id)}`, body: { ...patch, updated_at: new Date().toISOString() } }),
+      null
+    );
+    return rows?.[0] || null;
+  }
+
+  // ---------- Solo founder / developer quick-capture board ----------
+  async createCapture(row) {
+    const rows = await this._safe(this._rest("jarvis_capture_items", { method: "POST", body: row }), null);
+    return rows?.[0] || { status: "open", ...row };
+  }
+
+  async listCaptures(limit = 200, deviceId = null) {
+    let query = `order=created_at.desc&limit=${limit}`;
+    if (deviceId) query += `&or=(device_id.eq.${encodeURIComponent(deviceId)},device_id.eq.auto)`;
+    const rows = await this._safe(this._rest("jarvis_capture_items", { query }), []);
+    return rows || [];
+  }
+
+  async getCapture(id) {
+    const rows = await this._safe(
+      this._rest("jarvis_capture_items", { query: `id=eq.${encodeURIComponent(id)}&limit=1` }),
+      []
+    );
+    return rows?.[0] || null;
+  }
+
+  async updateCapture(id, patch) {
+    const rows = await this._safe(
+      this._rest("jarvis_capture_items", { method: "PATCH", query: `id=eq.${encodeURIComponent(id)}`, body: patch }),
       null
     );
     return rows?.[0] || null;
