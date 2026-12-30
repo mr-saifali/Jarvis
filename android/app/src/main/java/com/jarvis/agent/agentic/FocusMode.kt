@@ -102,7 +102,7 @@ object FocusMode {
         if (!isActive(c)) return "Abhi koi focus session nahi chal raha. 'focus mode 45' se shuru karo."
         val left = ((p.getLong("until", 0L) - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0)
         val todaySessions = if (p.getString("day", "") == today()) p.getInt("sessions", 0) else 0
-        return "Focus active: $left min baaki · aaj $todaySessions session${if (todaySessions == 1) "" : "s"} · DND + auto-reply busy. 'focus band karo' se abhi khatam."
+        return "Focus active: $left min baaki · aaj $todaySessions session${if (todaySessions == 1) "" else "s"} · DND + auto-reply busy. 'focus band karo' se abhi khatam."
     }
 }
 

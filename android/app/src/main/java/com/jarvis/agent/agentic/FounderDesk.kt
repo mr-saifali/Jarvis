@@ -41,7 +41,7 @@ object FounderDesk {
         "note" to "note", "yaad dilana" to "todo", "yaad rakh" to "note"
     )
     private val prefixRx = Regex(
-        "^(" + types.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }) +
+        "^(" + types.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) } +
             """)\s*[:\-]\s*(.+)$""",
         RegexOption.IGNORE_CASE
     )
@@ -155,7 +155,7 @@ object FounderDesk {
             }
         }
         val dueText = due?.let { " · due ${fmt.format(Date(it))}" } ?: ""
-        return "Capture saved [$type.uppercase()] ${body.take(140)}$dueText. Board: 'founder board'."
+        return "Capture saved [${type.uppercase()}] ${body.take(140)}$dueText. Board: 'founder board'."
     }
 
     fun done(c: Context, prompt: String): String? {
