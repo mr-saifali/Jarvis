@@ -137,6 +137,17 @@ class MarcusNotificationService : NotificationListenerService() {
                 allowedPackages = config.notificationAllowedPackages
             )
         }
+        // Kharcha tracker (opt-in): keeps only amount + merchant + time, never the text.
+        runCatching { com.jarvis.agent.agentic.ExpenseTracker.record(applicationContext, title, text) }
+
+        // Auto-reply mode: one polite reply per person in 1:1 chats.
+        if (!sensitive && replyAction != null) {
+            val isGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+            if (com.jarvis.agent.agentic.AutoReplyMode.onMessage(applicationContext, sbn.packageName, appLabel, title, isGroup)) {
+                sendRemoteInput(this, replyAction, com.jarvis.agent.agentic.AutoReplyMode.message(applicationContext), "$appLabel ($title) auto-reply")
+            }
+        }
+
         if (sensitive) {
             MarcusLogStore.append("Sensitive notification redacted; not stored or forwarded")
             return

@@ -911,6 +911,8 @@ internal fun ConnectionsPage(
             item { DeviceAccessSection(phoneState, onRequestPermissions, onStatus, context) }
             item { AgentAbilitiesCard() }
             item { ScreenRecallCard(context, onStatus) }
+            item { AutoReplyCard(context, onStatus) }
+            item { ExpenseCard(context, onStatus) }
             item { GmailCard(context, onStatus) }
             item {
                 MarcusCard {
@@ -1307,7 +1309,11 @@ private fun AgentAbilitiesCard() {
             "Gmail" to "\"Unread mails padho\" · \"rahul@gmail.com ko mail bhejo ki meeting 5 baje\"",
             "Screen explain" to "\"Ye screen samjhao\" · \"Is chat ka reply suggest karo\" · \"Ye page padh ke sunao\"",
             "Screen Recall" to "\"Recall: kal kaunsa hotel dekha tha\" · \"Maine Amazon pe kaunsa phone dekha tha\"",
-            "Screen-time coach" to "\"Aaj kitna phone chalaya\" · \"Is hafte sabse zyada kaunsa app\""
+            "Screen-time coach" to "\"Aaj kitna phone chalaya\" · \"Is hafte sabse zyada kaunsa app\"",
+            "Auto-reply" to "\"Driving mode on\" · \"Busy mode 1 ghante\" · \"Driving mode off\"",
+            "Scheduled messages" to "\"Raat 12 baje Rahul ko WhatsApp karo happy birthday\" · \"10 minute baad Mummy ko SMS bhejo ki aa raha hoon\"",
+            "Kharcha" to "\"Aaj kitna kharcha hua\" · \"Is mahine paise kahan gaye\"",
+            "Phone health" to "\"Phone ki health batao\" · \"Phone garam kyun hai\""
         ).forEach { (title, example) ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, color = MarcusColors.current.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -1387,6 +1393,57 @@ private fun ScreenRecallCard(context: Context, onStatus: (String, Boolean) -> Un
             com.jarvis.agent.agentic.ScreenRecall.clear(context)
             count = 0
             onStatus("Screen Recall memory deleted from this phone.", false)
+        }, enabled = count > 0)
+    }
+}
+
+
+/** Driving / busy / sleep auto-reply. */
+@Composable
+private fun AutoReplyCard(context: Context, onStatus: (String, Boolean) -> Unit) {
+    var on by remember { mutableStateOf(com.jarvis.agent.agentic.AutoReplyMode.isActive(context)) }
+    var custom by remember { mutableStateOf(com.jarvis.agent.agentic.AutoReplyMode.customText(context)) }
+    MarcusCard {
+        PreferenceRow(
+            "Auto-reply mode",
+            "Bolo \"driving mode on\", \"busy mode 1 ghante\" ya \"sleep mode on\". Marcus 1:1 chats me har insaan ko ek baar reply karega aur baad me batayega kisne message kiya. Groups ko reply nahi.",
+            on
+        ) {
+            on = it
+            if (it) com.jarvis.agent.agentic.AutoReplyMode.start(context, "busy", null)
+            else com.jarvis.agent.agentic.AutoReplyMode.stop(context)
+            onStatus(if (it) "Busy auto-reply on." else "Auto-reply off.", false)
+        }
+        androidx.compose.material3.OutlinedTextField(
+            value = custom,
+            onValueChange = { custom = it.take(200); com.jarvis.agent.agentic.AutoReplyMode.setCustomText(context, custom) },
+            label = { Text("Apna reply message (khaali = Marcus ka default)") },
+            modifier = Modifier.fillMaxWidth(),
+            maxLines = 3
+        )
+    }
+}
+
+/** Opt-in spending tracker from payment notifications. */
+@Composable
+private fun ExpenseCard(context: Context, onStatus: (String, Boolean) -> Unit) {
+    var on by remember { mutableStateOf(com.jarvis.agent.agentic.ExpenseTracker.enabled(context)) }
+    var count by remember { mutableStateOf(com.jarvis.agent.agentic.ExpenseTracker.count(context)) }
+    MarcusCard {
+        PreferenceRow(
+            "Kharcha tracker",
+            "Bank/UPI payment notifications se sirf amount, dukaan ka naam aur time is phone par save hota hai — poora message, account number, balance ya OTP kabhi nahi. Poocho: \"is mahine kitna kharcha hua?\"",
+            on
+        ) {
+            on = it
+            com.jarvis.agent.agentic.ExpenseTracker.setEnabled(context, it)
+            onStatus(if (it) "Kharcha tracker on. Needs Notification access." else "Kharcha tracker off.", false)
+        }
+        Text("$count payments saved", color = MarcusColors.current.mutedText, fontSize = 11.sp)
+        MarcusButton("Delete kharcha history", {
+            com.jarvis.agent.agentic.ExpenseTracker.clear(context)
+            count = 0
+            onStatus("Kharcha history deleted.", false)
         }, enabled = count > 0)
     }
 }

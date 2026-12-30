@@ -37,8 +37,26 @@ class AgenticCommands(context: Context) {
     private val readScreen = Regex("""\b(ye|yeh|is|iss|this)?\s*(screen|page|message|article)\b.*\b(padh\s*(?:ke|kar)?\s*sunao|read\s+(?:it\s+)?(?:out|aloud)|bol\s*ke\s*sunao|padho)\b""", RegexOption.IGNORE_CASE)
     private val usageAsk = Regex("""\b(screen\s*time|phone\s+(?:kitna|kitni\s+der)|kitna\s+(?:phone|time)|sabse\s+zyada\s+(?:kaunsa|kaun\s+sa)\s+app|app\s+usage|usage\s+report|kitni\s+der\s+(?:chalaya|use\s+kiya)|kitna\s+chalaya)\b""", RegexOption.IGNORE_CASE)
 
+    private val autoOn = Regex("""\b(driving|drive|busy|meeting|sleep|sone|gym|auto[\s-]?reply)\s*(mode)?\s*(on|chalu|start|shuru|laga\s*do|kar\s*do|enable)\b|\b(main|mai)\s+(drive\s+kar\s+raha|so\s+raha|meeting\s+me|gym\s+me|busy)\b.*\b(reply|jawab)\b""", RegexOption.IGNORE_CASE)
+    private val autoOff = Regex("""\b(driving|drive|busy|meeting|sleep|gym|auto[\s-]?reply)\s*(mode)?\s*(off|band|stop|hatao|disable)\b|\bwapas\s+aa\s+gaya\b""", RegexOption.IGNORE_CASE)
+    private val forMinutes = Regex("""(\d+)\s*(min(?:ute)?s?|ghante?|ghanta|hours?|hrs?)""", RegexOption.IGNORE_CASE)
+    private val expenseAsk = Regex("""\b(kharch[ae]?|kharcha|expense|expenses|spend|spent|spending|paise\s+(?:kahan|kaha|kitne)\s+(?:gaye|udaye|lage))\b""", RegexOption.IGNORE_CASE)
+    private val healthAsk = Regex("""\b(phone|mobile|device)\s+(?:ki\s+)?(health|halat|haalat|checkup|check\s*up|garam|heat)\b|\b(battery|storage|ram)\s+(kitni|kitna|status|health|check|batao|btao)\b|\bphone\s+slow\b""", RegexOption.IGNORE_CASE)
+    private val schedList = Regex("""\b(scheduled|schedule)\s+(messages?|msgs?)\s*(dikhao|batao|list|kya|kaun)?\b""", RegexOption.IGNORE_CASE)
+    private val schedCancel = Regex("""\b(scheduled|schedule)\s+(messages?|msgs?)?\s*(cancel|hatao|band|delete)\b""", RegexOption.IGNORE_CASE)
+
     suspend fun handle(prompt: String, language: String): Reply? {
         val p = prompt.trim().trimEnd('?', '.', '!')
+        if (autoOff.containsMatchIn(p) && AutoReplyMode.isActive(app)) return autoReplyOff()
+        if (autoOn.containsMatchIn(p)) return autoReplyOn(p)
+        if (schedCancel.containsMatchIn(p)) return Reply("${ScheduledMessages.cancelAll(app)} scheduled message cancel kar diye.")
+        if (schedList.containsMatchIn(p)) return Reply(ScheduledMessages.pendingSummary(app))
+        if (ScheduledMessages.looksLikeSchedule(p)) scheduleMessage(p)?.let { return it }
+        if (healthAsk.containsMatchIn(p)) return Reply(PhoneHealth.report(app))
+        if (expenseAsk.containsMatchIn(p)) {
+            return if (!ExpenseTracker.enabled(app)) Reply("Kharcha tracker off hai. Settings → Connections → Kharcha tracker on karo (Notification access chahiye). Uske baad ke payments ginunga.", false)
+            else Reply(ExpenseTracker.summary(app, p))
+        }
         if (usageAsk.containsMatchIn(p)) return usage(p)
         if (readScreen.containsMatchIn(p)) return readAloud()
         if (explainScreen.containsMatchIn(p)) return explain(p)
@@ -149,5 +167,43 @@ class AgenticCommands(context: Context) {
         if (report.isBlank()) return Reply("Abhi tak koi usage record nahi hua.")
         val answer = runCatching { api.askWithContext(p, report, "usage").optString("answer") }.getOrNull()
         return Reply(answer?.takeIf { it.isNotBlank() } ?: report)
+    }
+
+    private fun autoReplyOn(p: String): Reply {
+        if (!com.jarvis.agent.service.MarcusNotificationService.isReady()) {
+            return Reply("Auto-reply ke liye Notification access chahiye: Settings → Connections → Device access.", false)
+        }
+        val l = p.lowercase()
+        val mode = when {
+            "driv" in l -> "driving"; "sleep" in l || "so raha" in l || "sone" in l -> "sleep"
+            "meeting" in l -> "meeting"; "gym" in l -> "gym"; else -> "busy"
+        }
+        val mins = forMinutes.find(p)?.let { m -> m.groupValues[1].toInt() * (if (m.groupValues[2].lowercase().startsWith("min")) 1 else 60) }
+            ?: if (mode == "sleep") 8 * 60 else null
+        AutoReplyMode.start(app, mode, mins)
+        return Reply("${mode.replaceFirstChar { it.uppercase() }} mode on${mins?.let { " ($it min)" } ?: ""}. WhatsApp/Telegram/SMS pe har insaan ko ek baar likhunga: \"${AutoReplyMode.message(app)}\". Band karne ke liye bolo \"$mode mode off\".")
+    }
+
+    private fun autoReplyOff(): Reply {
+        val missed = AutoReplyMode.stop(app)
+        return Reply(if (missed.isEmpty()) "Auto-reply band. Is beech kisi ka message nahi aaya."
+            else "Auto-reply band. Is beech inka message aaya: ${missed.take(8).joinToString(", ")}.")
+    }
+
+    private suspend fun scheduleMessage(p: String): Reply? {
+        val plan = ScheduledMessages.parse(p) ?: return null
+        var number: String? = null
+        if (plan.channel == "sms") {
+            when (val r = com.jarvis.agent.service.island.ContactResolver(app).resolve(plan.who)) {
+                is com.jarvis.agent.service.island.ContactResolver.Resolution.Found -> number = r.contact.number
+                is com.jarvis.agent.service.island.ContactResolver.Resolution.Multiple -> return Reply("${plan.who} naam ke ${r.contacts.size} contacts hain (${r.contacts.take(3).joinToString { it.displayName }}). Pura naam bolo.", false)
+                com.jarvis.agent.service.island.ContactResolver.Resolution.PermissionMissing -> return Reply("Contacts permission chahiye: Settings → Connections → Device access.", false)
+                com.jarvis.agent.service.island.ContactResolver.Resolution.NotFound -> return Reply("${plan.who} contacts me nahi mila.", false)
+            }
+        }
+        val ok = AgentApprovals.ask(app, "Message schedule karun?", ScheduledMessages.describe(plan))
+        if (!ok) return Reply("Theek hai, schedule nahi kiya.", false)
+        ScheduledMessages.schedule(app, plan, number)
+        return Reply("Done ✅ ${ScheduledMessages.describe(plan)}. Time aane pe khud bhej dunga${if (plan.channel == "whatsapp") " (phone unlocked hona chahiye)" else ""}.")
     }
 }
