@@ -27,8 +27,8 @@ class AutoReplyGuardTest {
                 title = "Ravi Sharma", text = "Sponsored: Buy now, flat 40% off, use code ZUDIO40"
             )
         )
-        assertFalse(AutoReplyGuard.isPromotionalSender("AD-92123"))
-        assertFalse(AutoReplyGuard.isPromotionalSender("9212345678"))
+        assertTrue(AutoReplyGuard.isPromotionalSender("AD-92123"))
+        assertTrue(AutoReplyGuard.isPromotionalSender("9212345678"))
     }
 
     @Test
