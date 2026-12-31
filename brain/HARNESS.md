@@ -111,6 +111,21 @@ effort, persistent mode, critic flag; the app's Settings shows providers too).
   a run can resume later. Nothing runs invisibly in the background, and
   sensitive phone actions still require Allow.
 
+### Data Packs (on-demand context + tools)
+
+Default ON (`JARVIS_DATA_PACKS=false` restores the legacy 79-tool full-prompt mode).
+Every prompt carries only a short persona/Marcus intro (~1 kB), the 19-pack id:topic
+catalog, and one tiny `fetch_packs` tool — instead of the full charter + memories +
+phone JSON + all 79 tool schemas (~41 kB, ~10,300 input tokens). Common intents are
+pre-matched deterministically before the first model call (`deterministicPackHints`),
+so simple prompts load just their small pack on turn 1 with no extra round trip.
+Otherwise the model calls `fetch_packs` with exact catalog ids; the Brain resolves
+those packs deterministically (0 Brain tokens, bounded to 2.4 kB each, max 6 loaded),
+returns their data, and unlocks only their tool schemas for the next turn.
+`state.loadedPacks` rides along in the phone's stateless `state` so follow-ups keep
+the same loaded packs. Measured on a basic weather goal: **10,345 → 726 input tokens**
+(14×), **$0.00316 → $0.00027**; generic first turn **373 tokens** (28×).
+
 ### Tier 1: outcome/ROI, evidence gate, 0-token wins, Arena balance guard
 
 - **Outcome & ROI ledger** (`src/harness/roi.mjs`): every harness run records goal,

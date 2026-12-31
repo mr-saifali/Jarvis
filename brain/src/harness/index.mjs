@@ -11,6 +11,7 @@ import { modelTurn, configuredProviders, agentPresetConfig } from "./providers.m
 import { ALL_TOOLS, PHONE_TOOL_NAMES, runServerTool } from "./tools.mjs";
 import { verifyReply, criticPass, repairHint } from "./verify.mjs";
 import { balanceGuard, recordModelUsage, recordRunOutcome } from "./roi.mjs";
+import { PACK_BY_ID, packSystem, activeToolsFor, deterministicPackHints, resolvePacks, MAX_LOADED_PACKS } from "./packs.mjs";
 import { MemoryEngine } from "../memory/memory-engine.mjs";
 import { MARCUS_CHARTER } from "../persona/saif-core.mjs";
 
@@ -100,6 +101,12 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
   state.disabledTools = Array.isArray(state.disabledTools) ? state.disabledTools : [];
   const cfg = agentPresetConfig(env);
   const maxSteps = cfg.persistentMode ? 120 : MAX_STEPS_PER_TASK;
+  const packMode = env.JARVIS_DATA_PACKS !== "false";
+  if (packMode) {
+    const hints = deterministicPackHints(goal || [...transcript].reverse().find((t) => t.role === "user")?.text || "");
+    state.loadedPacks = [...new Set([...(Array.isArray(state.loadedPacks) ? state.loadedPacks : []), ...hints])]
+      .filter((id) => PACK_BY_ID.has(id)).slice(0, MAX_LOADED_PACKS);
+  }
   const events = [];
   const noteFailure = (name, output) => {
     if (!/^tool error:|^refused|^error:|^could not|^accessibility off|^not saved/i.test(String(output).trim())) return output;
@@ -132,14 +139,17 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
   }
   if (!transcript.length) return { status: "error", error: "goal required" };
 
-  // 2) Long-term memory for this request (best effort).
+  // 2) Long-term memory for this request (best effort). In pack mode the
+  // `memory` pack handles recall on demand, so no eager read on every prompt.
   let memories = "";
-  try {
-    const lastUser = [...transcript].reverse().find((t) => t.role === "user")?.text || "";
-    // One owner across all his devices: recall Saif's memory, not one phone's.
-    const rows = await new MemoryEngine(store).recall(lastUser, { limit: 6 });
-    memories = (rows || []).map((m) => `- ${m.content}`).join("\n");
-  } catch { /* memory optional */ }
+  if (!packMode) {
+    try {
+      const lastUser = [...transcript].reverse().find((t) => t.role === "user")?.text || "";
+      // One owner across all his devices: recall Saif's memory, not one phone's.
+      const rows = await new MemoryEngine(store).recall(lastUser, { limit: 6 });
+      memories = (rows || []).map((m) => `- ${m.content}`).join("\n");
+    } catch { /* memory optional */ }
+  }
 
   // 3) Loop. Real Arena accounting hard stop: not just the local spending cap.
   let arenaGuard = null;
@@ -168,10 +178,14 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
     if (state.steps >= maxSteps) {
       return { status: "continue", reason: "STEP_BUDGET_REACHED", transcript, state, events, model: state.model };
     }
+    const activeSystem = packMode
+      ? packSystem({ language, loaded: state.loadedPacks, now: new Date() })
+      : systemPrompt({ language, phone, memories, plan: state.plan });
+    const activeTools = packMode ? activeToolsFor(state.loadedPacks) : ALL_TOOLS;
     const turn = await modelTurn({
-      system: systemPrompt({ language, phone, memories, plan: state.plan }),
+      system: activeSystem,
       transcript: compact(transcript),
-      tools: ALL_TOOLS,
+      tools: activeTools,
       maxTokens: 1024,
       env,
       timeoutMs: Math.max(8_000, TIME_BUDGET_MS - (Date.now() - started))
@@ -187,6 +201,29 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
     } catch { /* usage accounting must never break the reply */ }
     const calls = (turn.calls || []).filter((c) => c?.name).slice(0, 6).map((c) => ({ ...c, id: c.id || newId() }));
     transcript.push({ role: "assistant", text: turn.text || "", calls });
+
+    // Data-pack mode: fetch_packs is resolved on the Brain (0 Brain tokens) and
+    // unlocks only the requested pack data + tool schemas for the next turn.
+    const packCalls = packMode ? calls.filter((c) => c.name === "fetch_packs") : [];
+    if (packCalls.length) {
+      const results = [];
+      for (const c of packCalls) {
+        const resolved = await resolvePacks(c.args?.packs, {
+          store, env, phone, goal, deviceId, loaded: state.loadedPacks
+        });
+        state.loadedPacks = resolved.loaded;
+        events.push({ type: "packs_loaded", packs: resolved.packs.map((p) => p.id), unknown: resolved.unknown });
+        const body = resolved.packs.map((p) =>
+          `--- PACK ${p.id} ---\n${p.text}${p.tools.length ? `\n[unlocked tools: ${p.tools.join(", ")}]` : ""}`).join("\n\n");
+        const unknownNote = resolved.unknown.length ? `\nUnknown pack ids ignored: ${resolved.unknown.join(", ")}. Valid: ${Object.keys(PACK_BY_ID).join(", ")}.` : "";
+        results.push({
+          id: c.id, name: "fetch_packs",
+          output: `${body || "No valid pack requested."}${unknownNote}\nLoaded packs: ${state.loadedPacks.join(", ")}`
+        });
+      }
+      transcript.push({ role: "tool", results });
+      continue;
+    }
 
     if (!calls.length) {
       const draft = turn.text || "Ho gaya.";
