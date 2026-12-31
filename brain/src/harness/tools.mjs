@@ -137,7 +137,7 @@ export async function runServerTool(name, args = {}, { store, deviceId, state } 
     }
     case "recall_memory": {
       const mem = new MemoryEngine(store);
-      const rows = await mem.recall(String(args.query || ""), { limit: 8, deviceId });
+      const rows = await mem.recall(String(args.query || ""), { limit: 8 }); // owner-wide across Saif's devices
       return rows?.length ? rows.map((m) => `- ${m.content}`).join("\n") : "Nothing in memory about that.";
     }
     default: return `Unknown tool ${name}`;
