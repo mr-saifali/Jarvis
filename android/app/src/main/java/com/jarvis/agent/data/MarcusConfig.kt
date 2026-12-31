@@ -8,6 +8,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+enum class MarcusVoiceStyle { DOMINANT, SOFT }
+
 object MarcusLogStore {
     private val _logs = MutableStateFlow<List<String>>(emptyList())
     val logs: StateFlow<List<String>> = _logs
@@ -98,6 +100,23 @@ class MarcusConfig(context: Context) {
     var voiceFeedback: Boolean
         get() = prefs.getBoolean("voice_feedback", true)
         set(value) = prefs.edit().putBoolean("voice_feedback", value).apply()
+
+    /** Confident, deep and commanding by default; user can switch to Soft. */
+    var voiceStyle: MarcusVoiceStyle
+        get() = runCatching {
+            MarcusVoiceStyle.valueOf(prefs.getString("voice_style", null) ?: "DOMINANT")
+        }.getOrDefault(MarcusVoiceStyle.DOMINANT)
+        set(value) { prefs.edit().putString("voice_style", value.name).apply() }
+
+    /** Optional exact Android TTS voice name; blank = best available for the style. */
+    var voiceName: String
+        get() = prefs.getString("tts_voice_name", "")?.trim().orEmpty()
+        set(value) = prefs.edit().putString("tts_voice_name", value.trim()).apply()
+
+    /** Background Autopilot: notifications, due nudges, daily brief, watchlist, goals. */
+    var backgroundAutopilot: Boolean
+        get() = prefs.getBoolean("background_autopilot", true)
+        set(value) = prefs.edit().putBoolean("background_autopilot", value).apply()
 
     /** Safe, non-sensitive commands can execute directly on Android without a cloud round-trip. */
     var localFirst: Boolean

@@ -7,9 +7,35 @@ import com.jarvis.agent.service.CommandState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Test
 
 class ExecutionStoreTest {
+
+    @Test
+    fun phoneAckTurnsQueuedChatIntoHumanDone() {
+        ExecutionStore.clear()
+        val id = ExecutionStore.begin("45 gana chalao", AutonomyMode.AUTO, "Voice")
+        ExecutionStore.complete(
+            id,
+            CommandOutcome(
+                "Bss abhi krta hu sir… volume 45%, gaana play bhej diya.",
+                CommandState.QUEUED,
+                OperatorProfile(),
+                commandId = "ack-1"
+            )
+        )
+        val actions = JSONArray().put(JSONObject().put("type", "set_volume").put("level", 45))
+            .put(JSONObject().put("type", "media_control").put("command", "play"))
+        val reply = ExecutionStore.resolveCommandAck("ack-1", true, actions)
+        val updated = ExecutionStore.entries.value.first { it.id == id }
+        assertEquals(CommandState.COMPLETED, updated.outcome?.state)
+        assertEquals(reply, updated.outcome?.message)
+        assertTrue(reply!!.contains("volume 45%"))
+        assertTrue(reply.contains("gaana play"))
+        assertTrue(reply.matches(Regex("^(Done|Ho gaya|Perfect|Boss|Ji sir).*")))
+    }
     @Test
     fun sessionHistoryIsBoundedAndKeepsNewestFirst() {
         repeat(105) { index ->
@@ -50,16 +76,17 @@ class ExecutionStoreTest {
     }
 
     @Test
-    fun friendlyStatusLabelsStayHonest() {
-        assertEquals("Done", friendlyStatusLabel(CommandState.COMPLETED))
-        assertEquals("Done — ran on this phone", friendlyStatusLabel(CommandState.LOCAL_EXECUTED))
-        assertEquals("Answered", friendlyStatusLabel(CommandState.BRAIN_ANSWER))
-        assertEquals("Queued — not done yet", friendlyStatusLabel(CommandState.QUEUED))
-        assertEquals("Waiting for your approval", friendlyStatusLabel(CommandState.APPROVAL))
-        assertEquals("Cancelled", friendlyStatusLabel(CommandState.CANCELLED))
-        assertEquals("Not confirmed", friendlyStatusLabel(CommandState.ERROR))
-        assertEquals("Sandbox finished", friendlyStatusLabel(CommandState.SANDBOX_SUCCEEDED))
-        assertEquals("Sandbox failed", friendlyStatusLabel(CommandState.SANDBOX_FAILED))
+    fun friendlyStatusLabelsStayHonestAndHuman() {
+        assertEquals("Ho gaya", friendlyStatusLabel(CommandState.COMPLETED))
+        assertEquals("Ho gaya", friendlyStatusLabel(CommandState.LOCAL_EXECUTED))
+        assertEquals("Jawab mil gaya", friendlyStatusLabel(CommandState.BRAIN_ANSWER))
+        assertEquals("Bhej diya · abhi kar raha hu", friendlyStatusLabel(CommandState.QUEUED))
+        assertEquals("Approve ka intezaar", friendlyStatusLabel(CommandState.APPROVAL))
+        assertEquals("Cancel kar diya", friendlyStatusLabel(CommandState.CANCELLED))
+        assertEquals("Thoda issue aaya", friendlyStatusLabel(CommandState.ERROR))
+        assertEquals("Ho gaya", friendlyStatusLabel(CommandState.SANDBOX_SUCCEEDED))
+        assertEquals("Nahi chal paya", friendlyStatusLabel(CommandState.SANDBOX_FAILED))
+        assertTrue(friendlyStatusLabel(CommandState.QUEUED).contains("abhi kar raha hu"))
     }
 
     @Test

@@ -24,7 +24,7 @@ const PREFIX_MAP = {
 };
 const PREFIX_RE = new RegExp(`^(${Object.keys(PREFIX_MAP).sort((a, b) => b.length - a.length).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\s*[:\\-]\\s*(.+)$`, "i");
 
-const IST_DAY = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const IST_DAY = (now = new Date()) => now.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 function parseDue(text, now = new Date()) {
   const p = text.toLowerCase();
@@ -109,7 +109,7 @@ export async function addCapture(store, { text, type, deviceId = "auto", now = n
   });
 }
 
-export async function completeCapture(store, { id, text, deviceId = "auto" } = {}) {
+export async function completeCapture(store, { id, text, deviceId = "auto", now = new Date() } = {}) {
   let item = id ? await store.getCapture(String(id)) : null;
   if (!item && text) {
     const q = String(text).trim().toLowerCase().slice(0, 120);
@@ -118,13 +118,13 @@ export async function completeCapture(store, { id, text, deviceId = "auto" } = {
   }
   if (!item) return null;
   if (item.status === "done") return item;
-  return store.updateCapture(item.id, { status: "done", completed_at: new Date().toISOString() });
+  return store.updateCapture(item.id, { status: "done", completed_at: now.toISOString() });
 }
 
 /** Structured founder board with overdue / today / upcoming / backlog buckets. */
 export async function founderBoard(store, { deviceId = "auto", filter = "all", now = new Date() } = {}) {
   const rows = await store.listCaptures(200, deviceId);
-  const today = IST_DAY();
+  const today = IST_DAY(now);
   const open = rows.filter((r) => r.status !== "done");
   const dueOf = (r) => (r.due_at ? new Date(r.due_at).getTime() : Infinity);
   const overdue = open.filter((r) => dueOf(r) < now.getTime()).sort((a, b) => dueOf(a) - dueOf(b));

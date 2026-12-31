@@ -39,7 +39,7 @@ class MarcusForegroundService : Service() {
         private const val ASK = "com.jarvis.agent.ASK"
         private const val INPUT = "prompt"
         private const val NOTIF_ID = 101
-        private const val HEARTBEAT_MS = 15_000L
+        private const val HEARTBEAT_MS = 3_000L
         private const val PAUSED_POLL_MS = 15_000L
         private const val MAX_BACKOFF_MS = 60_000L
 
@@ -154,7 +154,8 @@ class MarcusForegroundService : Service() {
                     MarcusLogStore.append("Heartbeat error: ${e.message}")
                     delayMs = (delayMs * 2).coerceAtMost(MAX_BACKOFF_MS)
                 }
-                delay(delayMs)
+                // Chat se trigger milte hi turant execute karo; warna chhota interval.
+                BackgroundHeartbeat.waitForWake(delayMs)
             }
         }
     }

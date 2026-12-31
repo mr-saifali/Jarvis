@@ -13,10 +13,11 @@ class AndroidReceiptTest {
         val brain = CommandActionReceipt("Note", "save_to_vault", "done", source = "brain")
         val unknown = CommandActionReceipt("Legacy", "open_app", "done")
         val sandbox = CommandActionReceipt("Terminal", "sandbox_terminal", "done", source = "sandbox")
-        assertEquals("ANDROID ACCEPTED · NOT INDEPENDENTLY VERIFIED", android.receiptStatusLabel)
-        assertEquals("BRAIN REPORTED DONE", brain.receiptStatusLabel)
-        assertEquals("DONE · SOURCE NOT REPORTED", unknown.receiptStatusLabel)
-        assertEquals("EXTERNAL SANDBOX REPORTED EXIT 0", sandbox.receiptStatusLabel)
+        assertEquals("Phone ne accept kiya", android.receiptStatusLabel)
+        assertEquals("Ho gaya", brain.receiptStatusLabel)
+        assertEquals("Ho gaya", unknown.receiptStatusLabel)
+        assertEquals("Sandbox me chal gaya", sandbox.receiptStatusLabel)
+        assertEquals("Bheja hai · jawab baaki", CommandActionReceipt("Volume", "set_volume", "queued").receiptStatusLabel)
     }
 
     @Test

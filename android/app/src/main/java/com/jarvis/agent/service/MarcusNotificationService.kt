@@ -137,16 +137,20 @@ class MarcusNotificationService : NotificationListenerService() {
                 allowedPackages = config.notificationAllowedPackages
             )
         }
+        // Background Autopilot: "todo: ..." / "followup: ..." wale notifications
+        // seedha founder board me save, bina kisi bahar ke message bheje.
+        if (!sensitive) {
+            runCatching {
+                com.jarvis.agent.service.BackgroundAutopilot.autoCaptureNotification(
+                    applicationContext, appLabel, title, text, sbn.key
+                )
+            }
+        }
+
         // Kharcha tracker (opt-in): keeps only amount + merchant + time, never the text.
         runCatching { com.jarvis.agent.agentic.ExpenseTracker.record(applicationContext, title, text) }
 
-        // Auto-reply mode: one polite reply per person in 1:1 chats.
-        if (!sensitive && replyAction != null) {
-            val isGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
-            if (com.jarvis.agent.agentic.AutoReplyMode.onMessage(applicationContext, sbn.packageName, appLabel, title, isGroup)) {
-                sendRemoteInput(this, replyAction, com.jarvis.agent.agentic.AutoReplyMode.message(applicationContext), "$appLabel ($title) auto-reply")
-            }
-        }
+        if (!sensitive) handleAutoReplyFlow(sbn, extras, appLabel, title, text, replyAction)
 
         if (sensitive) {
             MarcusLogStore.append("Sensitive notification redacted; not stored or forwarded")
@@ -158,6 +162,9 @@ class MarcusNotificationService : NotificationListenerService() {
         if (replyAction != null) {
             cacheReplyAction(sbn.key, "${appLabel.lowercase()}::${title.lowercase()}", replyAction)
         }
+
+        // Personal 1:1 chats never leave the phone — on-device memory + auto-reply only.
+        if (sbn.packageName in com.jarvis.agent.agentic.AutoReplyGuard.PERSONAL_MESSAGING_PACKAGES) return
 
         // System and Spotify status noise stays on the phone.
         if (config.pairingPaused || sbn.packageName in UNFORWARDED_PACKAGES) return
@@ -172,6 +179,125 @@ class MarcusNotificationService : NotificationListenerService() {
                 MarcusLogStore.append("Notification forward error: ${e.message}")
             }
         }
+    }
+
+    /**
+     * On-device contextual auto-reply: guard → learn → compose → send.
+     * Location and schedule signals are read locally; personal chats never leave the phone.
+     */
+    private fun handleAutoReplyFlow(
+        sbn: StatusBarNotification,
+        extras: Bundle,
+        appLabel: String,
+        title: String,
+        text: String,
+        replyAction: Notification.Action?
+    ) {
+        val isGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+        val sender = title.ifBlank { appLabel }
+        val allowed = com.jarvis.agent.agentic.AutoReplyMode.allowed(applicationContext).toSet()
+        val blocked = com.jarvis.agent.agentic.AutoReplyMode.blocked(applicationContext).toSet()
+        val allowedByGuard = com.jarvis.agent.agentic.AutoReplyGuard.shouldAutoReply(
+            sbn.packageName, sender, isGroup, title, text, allowed, blocked
+        )
+        val active = com.jarvis.agent.agentic.AutoReplyMode.isActive(applicationContext)
+        val first = com.jarvis.agent.agentic.AutoReplyBrain.decide(
+            sender, text,
+            com.jarvis.agent.agentic.AutoReplyMode.customText(applicationContext),
+            com.jarvis.agent.agentic.AutoReplyMode.mode(applicationContext)
+        )
+        if (first.urgent && allowedByGuard && active) {
+            AutopilotLog.record(
+                applicationContext, "notifications",
+                "URGENT: $title ($appLabel) — ${text.take(120)}", false
+            )
+            com.jarvis.agent.agentic.AgentApprovals.result(
+                applicationContext, "URGENT message · $title",
+                "${text.take(200)} (${appLabel})"
+            )
+        }
+        if (!active || !allowedByGuard || replyAction == null) {
+            if (first.hold && !first.urgent && active) {
+                AutopilotLog.record(
+                    applicationContext, "notifications",
+                    "Auto-reply roka ($title): ${first.reason}", false
+                )
+            }
+            return
+        }
+        // Claim this sender once before any async location lookup to prevent double replies.
+        if (!com.jarvis.agent.agentic.AutoReplyMode.onMessage(
+                applicationContext, sbn.packageName, appLabel, title, isGroup, title, text
+            )) return
+        com.jarvis.agent.agentic.OnDeviceMemory.observeIncoming(applicationContext, sender, text)
+        val base = com.jarvis.agent.agentic.AutoReplyBrain.PersonalContext(
+            senderAddress = com.jarvis.agent.agentic.OnDeviceMemory.addressFor(applicationContext, sender),
+            founderName = com.jarvis.agent.agentic.OnDeviceMemory.founderName(applicationContext),
+            customText = com.jarvis.agent.agentic.AutoReplyMode.customText(applicationContext),
+            mode = com.jarvis.agent.agentic.AutoReplyMode.mode(applicationContext)
+        )
+
+        // "Saif kahan ho?" → live on-device GPS + founder's own saved place name (exact).
+        if (first.topic == com.jarvis.agent.agentic.AutoReplyBrain.Topic.LOCATION_ETA &&
+            com.jarvis.agent.agentic.AutoReplyBrain.isLocationQuestion(title, text) &&
+            com.jarvis.agent.agentic.OnDeviceMemory.shareLocationWith(applicationContext, sender, allowed)
+        ) {
+            scope.launch {
+                val loc = com.jarvis.agent.agentic.LocationSkill.current(applicationContext)
+                val saved = loc?.let {
+                    com.jarvis.agent.agentic.OnDeviceMemory.nearestPlace(applicationContext, it.latitude, it.longitude)
+                }
+                // System Geocoder can hit a network service → opt-in only, default off.
+                val geocoded = if (saved == null && loc != null &&
+                    com.jarvis.agent.agentic.OnDeviceMemory.systemGeocodeEnabled(applicationContext)
+                ) {
+                    com.jarvis.agent.agentic.LocationSkill.describe(applicationContext, loc)
+                        .takeIf { !Regex("""^-?\d+\.\d+,\s*-?\d+\.\d+$""").matches(it.trim()) }
+                } else null
+                val link = if (saved == null && geocoded == null && loc != null) {
+                    com.jarvis.agent.agentic.LocationSkill.mapsLink(loc)
+                } else null
+                deliverAutoReply(
+                    sender, text, appLabel, replyAction,
+                    base.copy(placeName = saved?.name ?: geocoded, liveLocationLink = link, locationDenied = loc == null),
+                    "live-location"
+                )
+            }
+            return
+        }
+
+        val load = runCatching { com.jarvis.agent.agentic.FounderDesk.todayLoad(applicationContext) }.getOrDefault(0)
+        val personal = base.copy(scheduleTight = load >= 2, scheduleCount = load)
+        if (first.topic == com.jarvis.agent.agentic.AutoReplyBrain.Topic.AVAILABILITY_PLAN &&
+            com.jarvis.agent.agentic.AutoReplyBrain.isAvailabilityQuestion(title, text)
+        ) {
+            // "Puchh kar btata hu" is only honest if Marcus actually asks the founder.
+            com.jarvis.agent.agentic.AgentApprovals.result(
+                applicationContext, "Confirm availability · $sender",
+                "\"${text.take(160)}\" ($appLabel) — maine reply kiya ki aap se puchh kar batayega. " +
+                    "Aaj ka on-device schedule load: $load."
+            )
+        }
+        deliverAutoReply(sender, text, appLabel, replyAction, personal, "contextual")
+    }
+
+    private fun deliverAutoReply(
+        sender: String,
+        text: String,
+        appLabel: String,
+        replyAction: Notification.Action,
+        personal: com.jarvis.agent.agentic.AutoReplyBrain.PersonalContext,
+        kind: String
+    ) {
+        val decision = com.jarvis.agent.agentic.AutoReplyBrain.decide(sender, text, personal)
+        val reply = decision.reply ?: return
+        val sent = sendRemoteInput(this, replyAction, reply, "$appLabel ($sender) $kind reply")
+        AutopilotLog.record(
+            applicationContext, "notifications",
+            if (sent) "$sender ($appLabel) ko ${decision.topic.name.lowercase()} $kind reply bheja (delivery confirm nahi)"
+            else "$sender ($appLabel) ko reply bhejna nahi ho paya",
+            false
+        )
     }
 
     override fun onDestroy() {

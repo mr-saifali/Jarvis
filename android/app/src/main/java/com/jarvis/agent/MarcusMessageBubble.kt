@@ -114,8 +114,8 @@ fun MarcusMessageBubble(
         skipInitial = entranceSeen("user-${entry.id}")
     ) { markEntranceSeen("user-${entry.id}") }
     Column(modifier = Modifier.fillMaxWidth()) {
-        // User turn
-        Column(
+        // User turn (background updates have no user bubble)
+        if (entry.prompt.isNotBlank()) Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
@@ -705,7 +705,7 @@ private fun ReceiptContent(outcome: CommandOutcome) {
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("Actions", color = palette.secondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text("Kaam jo bheja gaya", color = palette.secondaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         outcome.actionReceipts.forEachIndexed { index, receipt ->
             if (index > 0) HorizontalDivider(color = palette.outline)
             ReceiptRow(receipt = receipt, index = index)
@@ -788,9 +788,9 @@ private fun ApprovalContent(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     if (outcome.approvalReviewReady) {
-                        "Review this request and every reported action. Approving releases the command; it is not done until a receipt confirms it."
+                        "Sir, ye kaam sensitive hai. Approve dabate hi main abhi kar dunga."
                     } else {
-                        "Approval is disabled because action review details are missing. Nothing has been approved."
+                        "Sir, abhi approve nahi ho sakta. Ek baar dobara try karo."
                     },
                     color = palette.secondaryText,
                     fontSize = 13.sp,
@@ -798,13 +798,13 @@ private fun ApprovalContent(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     MarcusPrimaryButton(
-                        text = "Approve",
+                        text = "Approve karo",
                         onClick = { onApprove(entry) },
                         modifier = Modifier.weight(1f),
                         enabled = !busy && outcome.approvalReviewReady
                     )
                     MarcusSecondaryButton(
-                        text = "Cancel",
+                        text = "Cancel karo",
                         onClick = { onCancel(entry) },
                         modifier = Modifier.weight(1f),
                         enabled = !busy
@@ -815,13 +815,13 @@ private fun ApprovalContent(
         CommandState.QUEUED -> {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Queued is not completed. You can cancel only while the Brain still reports this command as queued.",
+                    "Phone par bhej diya hai. 'Ho gaya' tab dikhega jab phone se jawab aayega. Abhi cancel bhi kar sakte ho.",
                     color = palette.secondaryText,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
                 MarcusSecondaryButton(
-                    text = "Cancel command",
+                    text = "Cancel karo",
                     onClick = { onCancel(entry) },
                     enabled = !busy
                 )

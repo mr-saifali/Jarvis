@@ -8,6 +8,67 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ---
 
+## v4.7.1 — Zero-Token Self-Learning (learns automatically, local-only, bounded)
+
+- **Khud se seekhta hai, bina sikhaye:** `LocalLearner` har allowed 1:1 message, founder command, local operator profile aur already-fetched GPS fix se automatically seekhta hai — naive teaching commands ki zarurat nahi. Example: Maa ka `"Saif kahan ho?"` se Marcus khud aapka naam **Saif** seekh leta hai; `"Ravi ko message bhej"` se Ravi ko contact ke roop me pehchanta hai; baar-baar aane wale GPS points 120 m radius me offline place clusters banate hain (naam sirf aap de sakte ho).
+- **Token / load discipline:** learning path me **0 Brain tokens, 0 LLM calls, 0 network calls, 0 extra GPS requests** — pure deterministic on-device logic on existing hooks (`MarcusCommandProcessor.process`, `MarcusNotificationService`, `LocationSkill.current`). Har notification par ek chhota capped prefs write; GPS samples 30 s throttled; topics ≤12, commands ≤24, anchors ≤10, styles ≤80, places ≤40, facts ≤80; koi message body long-term store nahi hoti. Teaching/fast commands `LOCAL_ANSWER` me hi finalize hote hain, Brain ko bheje bina.
+- **`personal memory`** ab auto-learned signal count, sabse common topic aur frequent place clusters bhi dikhata hai — sab isi phone me.
+
+---
+
+## v4.7.0 — On-device Genius Learner, Live Place for Family, Schedule-aware Replies (zero personal-cloud upload)
+
+- **"Saif kahan ho?" from Maa:** `MarcusNotificationService` reads live GPS on the phone (`LocationSkill.current`), matches it against Marcus's **own saved place book** (`OnDeviceMemory` + `PersonalMemory.nearestPlace`, offline Haversine) and replies with the exact place name, e.g. `"Ji Maa, Sir abhi 'Boring Road, Patna' par hain (live location)… — Marcus"`. System Geocoder (which may hit a network service) is **off by default** and opt-in only; if no saved place and no permission/fix, Marcus honestly says exact place could not be confirmed — never guesses. Family (Maa/Papa/Didi or learned family contacts) gets location by default; `location share on|off|family` controls it.
+- **"Bhai aaj aane wale ho?" from a friend:** reads the founder's **on-device** `FounderDesk` today load + Focus Mode and replies like `"Bhai, Aaj sir ka schedule thoda tight hai, puchh kar btata hu — Marcus"`, while raising an on-device founder confirmation notification so "puchh kar btata hu" is actually true. No ETA or arrival promise is invented.
+- **Fast personal learner (100% on-device):** `PersonalMemory` + `OnDeviceMemory` learn the founder's name (`"mera naam Saif hai"`), relationships (`"Ravi mera dost hai"`), forms of address (`"meri maa ko Ji Maa bolna"`), explicit facts (`"yaad rakh blood group = O+"`), saved places (`"yahan Home save karo"`, `"save place Office 25.5941,85.1376"`) and familiarity from repeated 1:1 chats. Secrets (OTP/PIN/password) are never memorised. Commands: `personal memory`, `saved places`, `location share on|off|family`, `system geocode on|off`. Settings → AutoReplyCard shows learned counts, saved places, permission button and privacy toggles.
+- **No personal data leak:** personal 1:1 messaging notifications are **never forwarded** to the cloud Brain; all learning, location matching, schedule checks and auto-replies stay in SharedPreferences / memory on the phone (`allowBackup=false`). Advertising/non-personal notifications keep their existing opt-in cloud path.
+
+---
+
+## v4.6.2 — Contextual Human Auto-Reply (ads/sponsors blocked, no identical "busy" spam)
+
+- **Personal-only auto-reply:** `AutoReplyGuard` blocks brand/sponsor/advertiser names (Zudio, Amazon, Flipkart, etc.), numeric shortcodes, promotional text (`% off`, `shop now`, `promo code`, `unsubscribe`, `sponsored`), WhatsApp channels/broadcasts/groups, and OTP/bank/transaction/delivery notifications. Only real 1:1 personal chats in WhatsApp / Telegram / SMS / Instagram / Messenger receive one reply per person. Allow/block lists override the default decision.
+- **Reads what they actually asked:** `AutoReplyBrain` classifies the incoming message into 11 topics (greeting, thanks, congrats, time/meeting, call, location/ETA, document/invoice, work status, favour, question, general), quotes a short snippet of the real message, and rotates through 6–15 varied human Hinglish lines per topic on the founder's behalf — never one identical `"busy hu baad me baat krta hu"` to everyone.
+- **Never invents facts:** emergency and money/payment messages are **held** with no auto-reply, and alert the founder via `AgentApprovals` + the Autopilot log. No fabricated time, ETA, payment, or task-completion claims.
+- **Commands:** `autoreply on [minutes]`, `autoreply off`, `autoreply allow <name>`, `autoreply block <name>`, `autoreply unblock <name>`, `autoreply rules`. Settings → AutoReplyCard has Allow/Block inputs and shows the active rules.
+- **Honest logging:** skipped promo senders and accepted reply intents are recorded in the Autopilot log; Android accepting the reply intent does not prove app/carrier delivery.
+
+---
+
+## v4.6.0 — Background Flow, Price/Competitor Watch, Read-Later, Module Controls
+
+- **#10 Background Flow Autopilot:** `background flow <goal>` → Marcus hidden browser tabs me multi-step kaam chalaata hai, DOM change se verify karta hai aur bhej/confirm/pay steps par heads-up **Allow** maangta hai.
+- **#11 Price / Deal / Competitor Watch:** `price watch https://…`, `deal watch https://…`, `competitor watch https://… [keyword]` → local extraction + compare, sirf change/price-drop par alert; HTTPS-only, no upload.
+- **#12 Read-Later Queue:** `read later https://…`, `read later list`, `read later padho`, `read later hatao …` → hidden tab se page text phone par local save, baad me padhne ke liye.
+- **#15 Per-module toggles + Dry-run + Daily log:** `autopilot modules`, `autopilot <module> on|off`, `dry run on|off`, `aaj background me kya hua`; raat 20:30 IST ka auto activity report; Settings → Connections → Preferences me sab toggles.
+- **Incoming call auto-attend:** Android third-party apps ko incoming call answer karne ya call audio me TTS bhejne ki izazat nahi dete; Marcus isliye khud call nahi uthata. Missed-call/SMS auto-reply aur "busy" mode pehle se hain.
+
+---
+
+## v4.5.0 — Ladka voice + Background Autopilot
+
+- **Ladka (male) voice lock:** `MarcusVoiceEngine` filters installed Android TTS voices to male names first (`Google UK English Male`, `en-IN-language`, `David`, `Rishi`, etc.), sets a deep commanding pitch `0.76` / rate `0.96`, and remembers the chosen voice. Settings → Connections → Preferences now has **Ladka · Confident**, the full installed voice list, and **Ladka voice lagao + test karo**. Exact voice availability still depends on the phone's installed TTS voice data.
+- **Background Autopilot (default on, `background on|off|status`):** runs from the foreground bridge + WorkManager heartbeat, throttled and quiet-hours aware (22:00–07:00):
+  - **Notification → auto-capture:** non-sensitive notifications containing `todo:`, `followup:`, `bug:`, `idea:`, `invoice:`, `meeting:` are saved silently into the founder board.
+  - **Due follow-up nudges:** overdue/due local founder items produce one quiet Android notification + Marcus chat line each (deduped).
+  - **Daily plan (09:00) & review (19:00):** once per day, human Hinglish digest in chat.
+  - **HTTPS Watchlist:** `watch https://…`, `watchlist`, `unwatch …` — hidden background WebView reads page text, compares a local SHA-256 hash every 10 minutes, and alerts only on change. No third-party upload, HTTPS-only.
+  - **Goal Autopilot:** active persistent goals (`AgentRuns`) advance quietly every ≥3 minutes; sensitive steps still need explicit `Allow`.
+- **No external sending:** Autopilot never sends messages/calls on its own; it only saves, reminds, watches and reports.
+
+---
+
+## v4.4.0 — Human replies, fast execution, confident voice
+
+- **Zero robotic words in chat:** no `Queued`, `Agent:`, `receipt`, `status`, `step(s)` or `NOT CONFIRMED` lines. Simple Hinglish only: `"Bss abhi krta hu sir… volume 45%, gaana play bhej diya. Phone se OK aate hi batata hoon."` → after the phone confirms, the same chat bubble becomes `"Done boss. volume 45%, gaana play ho gaya."`
+- **15 + 15 rotating lines:** 15 start lines and 15 done lines (plus fail/approval variants) cycle in a loop, so the same reply never repeats back-to-back.
+- **Fast multi-task execution:** 2–3 tasks are planned into one action batch; the moment a chat reply arrives, `BackgroundHeartbeat.wake()` triggers the foreground bridge immediately (no 15-second poll wait), and the foreground heartbeat is now 3 seconds.
+- **Offline shorthand:** `"45 gana chalao"` → volume 45% + media play in one deterministic batch, no model call needed.
+- **Confident / Dominant voice (default):** Android TTS automatically picks the deepest available male Indian/English voice with lower pitch (`0.76`) and measured rate (`0.96`). Settings → Connections → Preferences has **Confident / Dominant** vs **Soft** and an **Awaaz test karo** button. Voice quality still depends on the TTS voices installed on the phone.
+- **Honesty kept:** start lines never claim completion; `"Done boss"` appears only after the phone's execution acknowledgement (or on-device local success).
+
+---
+
 ## Project Structure
 
 ```

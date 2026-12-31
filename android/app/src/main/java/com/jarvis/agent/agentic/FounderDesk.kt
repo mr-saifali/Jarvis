@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.jarvis.agent.service.MarcusReplyStyle
 
 /**
  * Solo founder / developer quick-capture and daily board — deterministic,
@@ -154,8 +155,8 @@ object FounderDesk {
                 WorkManager.getInstance(c.applicationContext).enqueue(req)
             }
         }
-        val dueText = due?.let { " · due ${fmt.format(Date(it))}" } ?: ""
-        return "Capture saved [${type.uppercase()}] ${body.take(140)}$dueText. Board: 'founder board'."
+        val dueText = due?.let { " · ${fmt.format(Date(it))} tak" } ?: ""
+        return "${MarcusReplyStyle.next("done")} Yaad rakh liya sir: ${body.take(140)}$dueText."
     }
 
     fun done(c: Context, prompt: String): String? {
@@ -170,10 +171,10 @@ object FounderDesk {
             if (id.equals(q, true) || text.contains(q)) {
                 it.put("status", "done").put("completedAt", System.currentTimeMillis())
                 write(c, items)
-                return "Done: [${it.optString("type").uppercase()}] ${it.optString("text").take(160)}"
+                return "${MarcusReplyStyle.next("done")} ${it.optString("text").take(160)} kaam ho gaya."
             }
         }
-        return "Koi open capture \"${q.take(80)}\" se match nahi hua. 'founder board' dekho."
+        return "Sir, \"${q.take(80)}\" jaisa koi kaam open nahi mila. 'founder board' dekho."
     }
 
     private fun buckets(c: Context): Triple<MutableList<JSONObject>, MutableList<JSONObject>, MutableList<JSONObject>> {
@@ -194,21 +195,39 @@ object FounderDesk {
         return Triple(overdue, todayDue, backlog)
     }
 
+    /** On-device today schedule load used by Marcus when friends ask "aaj aaoge?". */
+    fun todayLoad(c: Context): Int {
+        val (overdue, todayDue, _) = buckets(c)
+        val focusBonus = runCatching { if (FocusMode.isActive(c)) 2 else 0 }.getOrDefault(0)
+        return overdue.size + todayDue.size + focusBonus
+    }
+
+    /** Open items for the background autopilot (due nudges). */
+    fun openItems(c: Context): JSONArray {
+        val items = read(c)
+        val out = JSONArray()
+        for (i in 0 until items.length()) {
+            val it = items.optJSONObject(i) ?: continue
+            if (it.optString("status", "open") != "done") out.put(it)
+        }
+        return out
+    }
+
     fun board(c: Context): String {
         val (overdue, todayDue, backlog) = buckets(c)
         val open = overdue.size + todayDue.size + backlog.size
-        val lines = mutableListOf("Founder Board · $open open")
+        val lines = mutableListOf("Sir, abhi $open kaam khule hain:")
         fun add(title: String, list: List<JSONObject>, limit: Int = 5) {
             if (list.isEmpty()) return
-            lines.add("$title (${list.size}):")
-            list.take(limit).forEach { lines.add("- [${it.optString("type").uppercase()}] ${it.optString("text").take(130)}") }
+            lines.add("$title:")
+            list.take(limit).forEach { lines.add("• ${it.optString("text").take(130)}") }
         }
-        add("OVERDUE", overdue)
-        add("Aaj due", todayDue)
-        add("Backlog", backlog)
+        add("Time nikal gaya", overdue)
+        add("Aaj karne wale", todayDue)
+        add("Baaki", backlog)
         val top = (overdue + todayDue + backlog).take(3)
-        if (top.isNotEmpty()) lines.add("Top 3: " + top.joinToString(" | ") { "[${it.optString("type")}] ${it.optString("text").take(70)}" })
-        if (open == 0) lines.add("Sab clear hai. Naya kaam: 'todo: ...' ya 'followup: ...' bolo.")
+        if (top.isNotEmpty()) lines.add("Pehle ye 3 kar dete hain: " + top.joinToString(" | ") { it.optString("text").take(70) })
+        if (open == 0) lines.add("Sab clear hai sir. Naya kaam bolo, main yaad rakh lunga.")
         return lines.joinToString("\n")
     }
 
@@ -223,12 +242,12 @@ object FounderDesk {
         }
         val focus = FocusMode.status(c)
         val lines = listOf(
-            "Shaam ka review:",
-            "• Aaj complete: $doneToday capture${if (doneToday == 1) "" else "s"}",
-            "• Abhi bhi open: ${overdue.size + todayDue.size + backlog.size} (overdue ${overdue.size}, aaj due ${todayDue.size})",
-            "• Focus: $focus",
-            (overdue + todayDue).firstOrNull()?.let { "• Kal ki pehli step: [${it.optString("type")}] ${it.optString("text").take(140)}" }
-                ?: "• Kal ki pehli step: backlog se ek kaam choose karo ('founder board')."
+            "Sir, aaj ka chhota hisaab:",
+            "• Aaj ho gaya: $doneToday kaam",
+            "• Abhi baaki: ${overdue.size + todayDue.size + backlog.size} (time nikal gaya ${overdue.size}, aaj ka ${todayDue.size})",
+            "• $focus",
+            (overdue + todayDue).firstOrNull()?.let { "• Kal sabse pehle: ${it.optString("text").take(140)}" }
+                ?: "• Kal sabse pehle: backlog se ek kaam choose kar lenge."
         )
         return lines.joinToString("\n")
     }

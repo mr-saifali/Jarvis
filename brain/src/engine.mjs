@@ -14,6 +14,7 @@ import { llmConfig, SpendingLimitError } from "./llm/index.mjs";
 import { handleDirectMarcusRequest, stripWakeWord } from "./marcus-request.mjs";
 import { normalizeVaultDestination, vaultReceipt } from "./vault-destination.mjs";
 import { explainFailure } from "./llm/failure-hints.mjs";
+import { friendlyActionList } from "./chat/reply-style.mjs";
 
 export async function resolveTargetDevice(store, requestedDeviceId) {
   const devices = await store.listDevices();
@@ -235,11 +236,13 @@ export async function executeActionsForDevice(store, device, actions) {
     : queuedCount > 0
       ? "queued"
       : "completed";
+  const queuedLabels = friendlyActionList(stepResults.filter((action) => action.status === "queued"));
+  const blockedLabels = friendlyActionList(stepResults.filter((action) => action.status === "blocked"));
   const resultMessage = queuedCount > 0
-    ? `Queued ${queuedCount} step(s) for ${device?.name || "Android device"}${blockedCount > 0 ? `; ${blockedCount} step(s) blocked. Inspect action receipts; the queue is not completion.` : ". Execution is not confirmed until the device acknowledges it."}`
+    ? `${queuedLabels || `${queuedCount} kaam`} bhej diya${blockedCount > 0 ? `, par ${blockedLabels || `${blockedCount} kaam`} nahi chal paya` : ""}. Phone se OK aate hi batata hoon.`
     : blockedCount > 0
-      ? `Failed: ${blockedCount} of ${actions.length} step(s) blocked. Inspect action receipts; no success is assumed for blocked work.`
-      : `Completed ${actions.length} step(s)${verification.checks.length ? ` · ${verificationSummary(verification)}` : ""}`;
+      ? `Maaf karo, ${blockedLabels || `${blockedCount} kaam`} nahi chal paya.`
+      : `${friendlyActionList(stepResults) || `${actions.length} kaam`} ho gaya${verification.checks.length ? ` · ${verificationSummary(verification)}` : ""}`;
 
   return {
     actions: stepResults.map((action) => ({ ...action, receiptSource: "brain" })),

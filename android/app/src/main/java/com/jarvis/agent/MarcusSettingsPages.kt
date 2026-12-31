@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.OperatorProfile
+import com.jarvis.agent.data.MarcusVoiceStyle
+import com.jarvis.agent.service.MarcusVoiceEngine
 import com.jarvis.agent.quick.AssistantSetup
 import com.jarvis.agent.service.MarcusAccessibilityService
 import com.jarvis.agent.service.MarcusNotificationService
@@ -912,7 +914,7 @@ internal fun ConnectionsPage(
             item { HarnessCard(context, onStatus) }
             item { AgentAbilitiesCard() }
             item { ScreenRecallCard(context, onStatus) }
-            item { AutoReplyCard(context, onStatus) }
+            item { AutoReplyCard(context, onRequestPermissions, onStatus) }
             item { ExpenseCard(context, onStatus) }
             item { GmailCard(context, onStatus) }
             item {
@@ -925,6 +927,91 @@ internal fun ConnectionsPage(
                     PreferenceRow("Local-first safe commands", "Run safe commands on-device first", localFirst) {
                         localFirst = it
                         onLocalFirstChange(it)
+                    }
+                    var backgroundOn by remember { mutableStateOf(com.jarvis.agent.service.BackgroundAutopilot.enabled(context)) }
+                    PreferenceRow("Background Autopilot", "Khud notifications, follow-ups, plan aur watchlist sambhale", backgroundOn) {
+                        backgroundOn = it
+                        com.jarvis.agent.service.BackgroundAutopilot.setEnabled(context, it)
+                    }
+                    var dryRun by remember { mutableStateOf(com.jarvis.agent.service.AutopilotLog.isDryRun(context)) }
+                    PreferenceRow("Dry-run mode", "Sirf dekhe aur log likhe, koi action na kare", dryRun) {
+                        dryRun = it
+                        com.jarvis.agent.service.AutopilotLog.setDryRun(context, it)
+                    }
+                    Text("Alag-alag background modules:", color = MarcusColors.current.secondaryText, fontSize = 12.sp)
+                    com.jarvis.agent.service.AutopilotLog.modules().forEach { module ->
+                        var on by remember(module) { mutableStateOf(com.jarvis.agent.service.AutopilotLog.moduleEnabled(context, module)) }
+                        PreferenceRow(module.replaceFirstChar { it.uppercase() }, "Background module: $module", on) {
+                            on = it
+                            com.jarvis.agent.service.AutopilotLog.setModuleEnabled(context, module, it)
+                        }
+                    }
+                    TextButton(onClick = {
+                        com.jarvis.agent.ExecutionStore.note(
+                            com.jarvis.agent.service.AutopilotLog.summary(context),
+                            "Marcus · background"
+                        )
+                    }) {
+                        Text("Aaj background me kya hua", color = MarcusColors.current.accent, fontSize = 12.sp)
+                    }
+                    var voiceStyle by remember { mutableStateOf(config.voiceStyle) }
+                    var installedVoices by remember { mutableStateOf(emptyList<String>()) }
+                    var chosenVoice by remember { mutableStateOf(MarcusVoiceEngine.selectedVoiceName(context)) }
+                    LaunchedEffect(Unit) { installedVoices = MarcusVoiceEngine.availableVoices(context) }
+                    Text(
+                        "Marcus ki awaaz (ladka)",
+                        color = MarcusColors.current.text,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = voiceStyle == MarcusVoiceStyle.DOMINANT,
+                            onClick = {
+                                voiceStyle = MarcusVoiceStyle.DOMINANT
+                                config.voiceStyle = MarcusVoiceStyle.DOMINANT
+                                chosenVoice = MarcusVoiceEngine.applyMaleVoice(context) ?: chosenVoice
+                                MarcusVoiceEngine.speak(context, "Haan sir, ladka voice set ho gaya. Bss abhi krta hu sir.", operatorProfile.language)
+                            },
+                            label = { Text("Ladka · Confident", fontSize = 12.sp) }
+                        )
+                        FilterChip(
+                            selected = voiceStyle == MarcusVoiceStyle.SOFT,
+                            onClick = {
+                                voiceStyle = MarcusVoiceStyle.SOFT
+                                config.voiceStyle = MarcusVoiceStyle.SOFT
+                                MarcusVoiceEngine.applyStyle(context)
+                            },
+                            label = { Text("Soft", fontSize = 12.sp) }
+                        )
+                    }
+                    Text(
+                        "Chuni hui awaaz: $chosenVoice",
+                        color = MarcusColors.current.secondaryText,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    if (installedVoices.isNotEmpty()) {
+                        Text("Phone ki voice list (ladki voice bhi dikhti hai):", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
+                        installedVoices.take(12).forEach { voiceName ->
+                            FilterChip(
+                                selected = chosenVoice == voiceName,
+                                onClick = {
+                                    chosenVoice = voiceName
+                                    config.voiceName = voiceName
+                                    MarcusVoiceEngine.applyStyle(context)
+                                    MarcusVoiceEngine.speak(context, "Done boss, ye awaaz chal rahi hai.", operatorProfile.language)
+                                },
+                                label = { Text(voiceName.take(42), fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    TextButton(onClick = {
+                        MarcusVoiceEngine.applyMaleVoice(context)
+                        chosenVoice = MarcusVoiceEngine.selectedVoiceName(context)
+                        MarcusVoiceEngine.speak(context, "Bss abhi krta hu sir. Done boss.", operatorProfile.language)
+                    }) {
+                        Text("Ladka voice lagao + test karo", color = MarcusColors.current.accent, fontSize = 12.sp)
                     }
                 }
             }
@@ -1401,19 +1488,26 @@ private fun ScreenRecallCard(context: Context, onStatus: (String, Boolean) -> Un
 
 /** Driving / busy / sleep auto-reply. */
 @Composable
-private fun AutoReplyCard(context: Context, onStatus: (String, Boolean) -> Unit) {
+private fun AutoReplyCard(
+    context: Context,
+    onRequestPermissions: (Array<String>) -> Unit,
+    onStatus: (String, Boolean) -> Unit
+) {
     var on by remember { mutableStateOf(com.jarvis.agent.agentic.AutoReplyMode.isActive(context)) }
     var custom by remember { mutableStateOf(com.jarvis.agent.agentic.AutoReplyMode.customText(context)) }
+    var placeName by remember { mutableStateOf("") }
+    var memoryText by remember { mutableStateOf(com.jarvis.agent.agentic.OnDeviceMemory.summary(context)) }
+    fun refreshMemory() { memoryText = com.jarvis.agent.agentic.OnDeviceMemory.summary(context) }
     MarcusCard {
         PreferenceRow(
-            "Auto-reply mode",
-            "Bolo \"driving mode on\", \"busy mode 1 ghante\" ya \"sleep mode on\". Marcus 1:1 chats me har insaan ko ek baar reply karega aur baad me batayega kisne message kiya. Groups ko reply nahi.",
+            "Auto-reply flow (WhatsApp / Messages)",
+            "Har 1:1 personal message padh kar alag human Hinglish reply. Maa/papa ko live saved place name, dost ko on-device schedule check karke. Zudio jaise ads/sponsors, brands, groups, OTP/bank/payment ko kabhi reply nahi. Sab sirf isi phone me — personal chats cloud par nahi jaati.",
             on
         ) {
             on = it
             if (it) com.jarvis.agent.agentic.AutoReplyMode.start(context, "busy", null)
             else com.jarvis.agent.agentic.AutoReplyMode.stop(context)
-            onStatus(if (it) "Busy auto-reply on." else "Auto-reply off.", false)
+            onStatus(if (it) "Auto-reply flow on (ads/sponsors skipped)." else "Auto-reply off.", false)
         }
         androidx.compose.material3.OutlinedTextField(
             value = custom,
@@ -1422,6 +1516,109 @@ private fun AutoReplyCard(context: Context, onStatus: (String, Boolean) -> Unit)
             modifier = Modifier.fillMaxWidth(),
             maxLines = 3
         )
+        var allowName by remember { mutableStateOf("") }
+        var blockName by remember { mutableStateOf("") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedTextField(
+                value = allowName, onValueChange = { allowName = it.take(60) },
+                label = { Text("Allow naam") }, modifier = Modifier.weight(1f), singleLine = true
+            )
+            MarcusSecondaryButton("Allow", {
+                com.jarvis.agent.agentic.AutoReplyMode.allow(context, allowName)
+                allowName = ""
+                onStatus("Allow list update ho gaya.", false)
+            }, enabled = allowName.isNotBlank(), modifier = Modifier.weight(0.7f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedTextField(
+                value = blockName, onValueChange = { blockName = it.take(60) },
+                label = { Text("Block naam") }, modifier = Modifier.weight(1f), singleLine = true
+            )
+            MarcusSecondaryButton("Block", {
+                com.jarvis.agent.agentic.AutoReplyMode.block(context, blockName)
+                blockName = ""
+                onStatus("Block list update ho gaya.", false)
+            }, enabled = blockName.isNotBlank(), modifier = Modifier.weight(0.7f))
+        }
+        Text(
+            com.jarvis.agent.agentic.AutoReplyMode.rulesText(context),
+            color = MarcusColors.current.secondaryText, fontSize = 11.sp, lineHeight = 16.sp
+        )
+        androidx.compose.material3.HorizontalDivider()
+        Text("On-device personal memory", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        Text(
+            "Marcus aapka naam, rishte, saved places aur facts sirf isi phone me seekhta hai. " +
+                "Bolo \"mera naam Saif hai\", \"meri maa ko Ji Maa bolna\", \"Ravi mera dost hai\", \"yaad rakh blood group = O+\".",
+            color = MarcusColors.current.secondaryText, fontSize = 11.sp, lineHeight = 16.sp
+        )
+        Text(memoryText, color = MarcusColors.current.secondaryText, fontSize = 11.sp, lineHeight = 16.sp)
+        if (!com.jarvis.agent.agentic.LocationSkill.hasPermission(context)) {
+            MarcusSecondaryButton("Location permission do (live place ke liye)", {
+                onRequestPermissions(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedTextField(
+                value = placeName, onValueChange = { placeName = it.take(40) },
+                label = { Text("Abhi ka place naam (Home / Office)") },
+                modifier = Modifier.weight(1f), singleLine = true
+            )
+            MarcusSecondaryButton("Yahan save", {
+                if (placeName.isBlank()) {
+                    onStatus("Pehle place ka naam likho (jaise Home).", false)
+                } else {
+                    val loc = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                        com.jarvis.agent.agentic.LocationSkill.current(context)
+                    }
+                    onStatus(
+                        if (loc == null) "Sir, abhi location fix nahi mila. GPS/location permission check karo."
+                        else com.jarvis.agent.agentic.OnDeviceMemory.savePlace(
+                            context, placeName, loc.latitude, loc.longitude
+                        ),
+                        false
+                    )
+                    placeName = ""
+                    refreshMemory()
+                }
+            }, enabled = placeName.isNotBlank(), modifier = Modifier.weight(0.7f))
+        }
+        Text(
+            com.jarvis.agent.agentic.OnDeviceMemory.placesText(context),
+            color = MarcusColors.current.secondaryText, fontSize = 11.sp, lineHeight = 16.sp
+        )
+        var sharePolicy by remember {
+            mutableStateOf(com.jarvis.agent.agentic.OnDeviceMemory.locationPolicy(context))
+        }
+        MarcusSecondaryButton("Live location share: $sharePolicy (tap to change)", {
+            sharePolicy = when (sharePolicy) {
+                "FAMILY" -> "ALL"
+                "ALL" -> "OFF"
+                else -> "FAMILY"
+            }
+            com.jarvis.agent.agentic.OnDeviceMemory.observeFounderCommand(context, "location share ${sharePolicy.lowercase()}")
+            refreshMemory()
+            onStatus("Sir, live location sharing: $sharePolicy (sirf isi phone me set hai).", false)
+        })
+        var geocodeOn by remember {
+            mutableStateOf(com.jarvis.agent.agentic.OnDeviceMemory.systemGeocodeEnabled(context))
+        }
+        PreferenceRow(
+            "System reverse-geocode (default band)",
+            "Band hone par sirf aapke phone me saved place names use hote hain — koi network lookup nahi. On karne par Android ka system geocoder coordinates dekh sakta hai.",
+            geocodeOn
+        ) { v ->
+            geocodeOn = v
+            com.jarvis.agent.agentic.OnDeviceMemory.observeFounderCommand(
+                context, "system geocode ${if (v) "on" else "off"}"
+            )
+            refreshMemory()
+            onStatus("Sir, system reverse-geocode ${if (v) "on" else "band"}.", false)
+        }
     }
 }
 

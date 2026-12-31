@@ -33,7 +33,7 @@ object LocationSkill {
             .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
         val last = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
             .maxByOrNull { it.time }
-        if (last != null && System.currentTimeMillis() - last.time < 2 * 60_000) return last
+        if (last != null && System.currentTimeMillis() - last.time < 2 * 60_000) return remember(context, last)
         if (Build.VERSION.SDK_INT >= 30 && providers.isNotEmpty()) {
             val provider = if (LocationManager.NETWORK_PROVIDER in providers) LocationManager.NETWORK_PROVIDER else providers.first()
             val fresh = withTimeoutOrNull(12_000) {
@@ -41,9 +41,15 @@ object LocationSkill {
                     lm.getCurrentLocation(provider, null, context.mainExecutor) { loc -> if (cont.isActive) cont.resume(loc) }
                 }
             }
-            if (fresh != null) return fresh
+            if (fresh != null) return remember(context, fresh)
         }
-        return last
+        return last?.let { remember(context, it) }
+    }
+
+    /** Reuses an existing GPS fix for offline place clustering — no extra request/tokens. */
+    private fun remember(context: Context, loc: Location): Location {
+        runCatching { OnDeviceMemory.observeLocationSample(context, loc.latitude, loc.longitude) }
+        return loc
     }
 
     suspend fun describe(context: Context, loc: Location): String = withContext(Dispatchers.IO) {

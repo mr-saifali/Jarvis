@@ -427,7 +427,7 @@ test("Execution receipts distinguish blocked, queued and unsupported work", asyn
   const unknown = await executeActionsForDevice(store, simulator, [{type:"not_a_real_action", label:"Invented"}]);
   assert.equal(unknown.status, "failed");
   assert.equal(unknown.actions[0].status, "blocked");
-  assert.match(unknown.result_message, /0.*success|Failed: 1 of 1/i);
+  assert.match(unknown.result_message, /Maaf karo.*nahi chal paya/i);
 
   const android = {id:"pixel-real", name:"Pixel", type:"android", telemetry:{}};
   const mixed = await executeActionsForDevice(store, android, [
@@ -436,9 +436,10 @@ test("Execution receipts distinguish blocked, queued and unsupported work", asyn
   ]);
   assert.equal(mixed.status, "queued");
   assert.deepEqual(mixed.actions.map(a => a.status), ["queued", "blocked"]);
-  assert.match(mixed.result_message, /Queued 1 step/);
-  assert.match(mixed.result_message, /1 step\(s\) blocked/);
-  assert.match(mixed.result_message, /not completion/);
+  assert.match(mixed.result_message, /bhej diya/);
+  assert.match(mixed.result_message, /nahi chal paya/);
+  assert.match(mixed.result_message, /OK aate hi/);
+  assert.doesNotMatch(mixed.result_message, /Queued|blocked|step\(s\)|not completion/i);
 });
 
 test("Malformed local database is preserved", async t => {

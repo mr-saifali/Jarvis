@@ -51,25 +51,21 @@ data class CommandActionReceipt(
     val reviewDetail: String = ""
 ) {
     val receiptStatusLabel: String
-        get() {
-            val normalized = status.trim().lowercase()
-            return when (normalized) {
-                "done", "completed" -> when (source) {
-                    "android" -> "ANDROID ACCEPTED · NOT INDEPENDENTLY VERIFIED"
-                    "brain" -> "BRAIN REPORTED DONE"
-                    "sandbox" -> "EXTERNAL SANDBOX REPORTED EXIT 0"
-                    else -> "DONE · SOURCE NOT REPORTED"
-                }
-                "queued" -> "QUEUED · EXECUTION NOT CONFIRMED"
-                "awaiting_approval" -> "AWAITING APPROVAL · NOT EXECUTED"
-                "approving" -> "APPROVAL IN PROGRESS"
-                "executing" -> "EXECUTING REPORTED · EFFECTS NOT VERIFIED"
-                "blocked" -> "BLOCKED · NOT EXECUTED"
-                "failed", "error" -> "FAILED · INSPECT RECEIPT"
-                "skipped" -> "SKIPPED · NOT EXECUTED"
-                "cancelled" -> "CANCELLED · NOT EXECUTED"
-                else -> "${normalized.ifBlank { "not reported" }.uppercase()} · SOURCE NOT REPORTED"
+        get() = when (status.trim().lowercase()) {
+            "done", "completed" -> when (source) {
+                "android" -> "Phone ne accept kiya"
+                "sandbox" -> "Sandbox me chal gaya"
+                else -> "Ho gaya"
             }
+            "queued" -> "Bheja hai · jawab baaki"
+            "awaiting_approval" -> "Approve ka intezaar"
+            "approving" -> "Approve ho raha hai"
+            "executing" -> "Chal raha hai"
+            "blocked" -> "Nahi chal paya"
+            "failed", "error" -> "Thoda issue aaya"
+            "skipped" -> "Chhoda gaya"
+            "cancelled" -> "Cancel kar diya"
+            else -> "Jawab nahi mila"
         }
 }
 
@@ -177,6 +173,12 @@ class MarcusCommandProcessor(context: Context) {
     ): CommandOutcome {
         val input = rawInput.trim()
         val profile = profiles.profile
+        com.jarvis.agent.agentic.OnDeviceMemory.observeOperatorProfile(appContext, profile.name, profile.callSign)
+        // Fast on-device learning: Marcus picks up the founder's name,
+        // relationships, address preferences and personal facts from normal chat.
+        com.jarvis.agent.agentic.OnDeviceMemory.observeFounderCommand(appContext, input)?.let { receipt ->
+            return finish(CommandOutcome(receipt, CommandState.LOCAL_ANSWER, profile), speakResponse)
+        }
         // No manual terminal mode: code execution happens only when the Brain
         // plans the run_sandbox_command tool action and the user approves it.
         if (input.isEmpty() || input.length > 1_000) {
@@ -354,6 +356,12 @@ class MarcusCommandProcessor(context: Context) {
                 return handleNotificationReply(routed, profile, speakResponse)
             else -> Unit
         }
+        com.jarvis.agent.service.BackgroundCommands.handle(appContext, prompt)?.let { reply ->
+            return finish(
+                CommandOutcome(reply, CommandState.LOCAL_EXECUTED, profile),
+                speakResponse
+            )
+        }
         run {
             com.jarvis.agent.agentic.AgenticCommands(appContext).handle(prompt, profile.language)?.let { reply ->
                 MarcusLogStore.append("Agentic: ${reply.text.take(160)}")
@@ -369,7 +377,7 @@ class MarcusCommandProcessor(context: Context) {
         }
         if (mode == AutonomyMode.DEVICE) {
             return finish(CommandOutcome(
-                "Device mode only runs recognized on-phone commands. This request was not sent to the Brain and no device action was made.",
+                "Sir, device mode me sirf phone wale kaam chalte hain. Ye Brain par nahi bheja gaya aur koi action nahi hua.",
                 CommandState.LOCAL_ANSWER,
                 profile
             ), speakResponse)
@@ -398,20 +406,20 @@ class MarcusCommandProcessor(context: Context) {
             finish(receipted, speakResponse && !prompt.startsWith("say ", ignoreCase = true) && !prompt.startsWith("speak ", ignoreCase = true))
         } catch (_: PairingRequired) {
             finish(CommandOutcome(
-                "The Brain link needs attention, ${profile.name}. Open Settings → Brain pairing, check the downloaded JSON and Vercel mapping, then tap Pair now. No cloud action was submitted; recognized on-device commands still work.",
+                "Sir, Brain ka connection thoda atak gaya. Settings → Brain pairing me ek baar Pair now dabao; phone wale kaam abhi bhi chalenge.",
                 CommandState.ERROR,
                 profile
             ), speakResponse)
         } catch (e: IllegalArgumentException) {
             finish(CommandOutcome(
-                "${e.message ?: "Command not accepted"}. Nothing was queued.",
+                "Arre sir, ${e.message ?: "ye kaam abhi nahi ho paya"}. Dobara bolo na.",
                 CommandState.ERROR,
                 profile
             ), speakResponse)
         } catch (e: Exception) {
             MarcusLogStore.append("Command submission unconfirmed: ${e.message}")
             finish(CommandOutcome(
-                "I could not confirm submission, ${profile.name}. Check the connection and command history before retrying; I am not assuming the action ran.",
+                "Boss, network thoda slow laga. Dobara bhej do na, main abhi kar dunga.",
                 CommandState.ERROR,
                 profile
             ), speakResponse)
@@ -449,40 +457,40 @@ class MarcusCommandProcessor(context: Context) {
         val isFailure = !response.optBoolean("ok", true) || actionError.isNotBlank() || status == "failed"
         val explainedAnswer = if (failureReason.isNotBlank() && isFailure) {
             listOf(failureReason, failureFix).filter { it.isNotBlank() }.joinToString(". ").let {
-                if (answer.isNotBlank() && !answer.contains(failureReason)) "$it\n$answer" else it
+                "${MarcusReplyStyle.next("fail")}\n$it"
             }
         } else {
             answer
         }
         val outcome = when {
             isFailure -> CommandOutcome(
-                explainedAnswer.ifBlank { actionError.ifBlank { "Ye nahi ho paya; koi action confirm nahi hua." } },
+                explainedAnswer.ifBlank { MarcusReplyStyle.failMessage() },
                 CommandState.FAILED,
                 profile
             )
             status == "awaiting_approval" -> CommandOutcome(
-                answer.ifBlank { "Iske liye aapki approval chahiye, ${profile.name}." },
+                answer.ifBlank { MarcusReplyStyle.approvalMessage() },
                 CommandState.APPROVAL,
                 profile
             )
             status == "queued" -> CommandOutcome(
-                answer.ifBlank { "Command bhej diya, ${profile.name}. Phone ka jawab aate hi batata hoon." },
+                answer.ifBlank { MarcusReplyStyle.startMessage() },
                 CommandState.QUEUED,
                 profile
             )
             status == "cancelled" -> CommandOutcome(
-                answer.ifBlank { "Cancel kar diya." },
+                answer.ifBlank { "Cancel kar diya sir." },
                 CommandState.CANCELLED,
                 profile
             )
             status == "completed" -> CommandOutcome(
-                answer.ifBlank { "Ho gaya, ${profile.name}." },
+                answer.ifBlank { MarcusReplyStyle.doneMessage() },
                 CommandState.COMPLETED,
                 profile
             )
             answer.isNotBlank() -> CommandOutcome(answer, CommandState.BRAIN_ANSWER, profile)
             else -> CommandOutcome(
-                "Brain se khaali jawab aaya. Kuch nahi hua.",
+                "Sir, abhi koi jawab nahi mila. Ek baar dobara bolo na.",
                 CommandState.ERROR,
                 profile
             )
@@ -490,33 +498,29 @@ class MarcusCommandProcessor(context: Context) {
         val actionJson = command?.optJSONArray("actions")
             ?: actionResult?.optJSONArray("actions")
             ?: JSONArray()
+        // Reply milte hi phone par executing loop ko jaga do — 15 second wait nahi.
+        BackgroundHeartbeat.wake()
         val receipts = (0 until actionJson.length()).mapNotNull { index ->
             val action = actionJson.optJSONObject(index) ?: return@mapNotNull null
+            val humanDetail = action.optString("detail", action.optString("result_message", ""))
+                .takeIf { !it.contains("Android accepted", ignoreCase = true) && !it.contains("not independently verified", ignoreCase = true) }
+                .orEmpty()
             CommandActionReceipt(
-                label = action.optString("label", action.optString("type", "Action")),
+                label = MarcusReplyStyle.friendlyActionLabel(action),
                 type = action.optString("type", ""),
                 status = action.optString("status", "not reported"),
-                detail = action.optString("detail", action.optString("result_message", "")),
+                detail = humanDetail,
                 source = action.optString("receiptSource", ""),
                 reviewDetail = if (outcome.state == CommandState.APPROVAL) action.toString(2) else ""
             )
         }
-        val withAgentLine = if (agentStatus.isNotBlank() && !isFailure && !outcome.message.contains("Agent:")) {
-            val line = when (agentStatus) {
-                "model" -> "Agent: model plan."
-                "deterministic" -> "Agent: known command, deterministic path."
-                "fallback" -> "Agent: deterministic fallback (${agentReason.ifBlank { "model plan unavailable" }})."
-                else -> ""
-            }
-            if (line.isBlank()) outcome else outcome.copy(message = "${outcome.message}\n$line".trim())
-        } else outcome
-        val receiptCheckedOutcome = if (withAgentLine.state == CommandState.COMPLETED && !successfulActionReceipts(receipts)) {
-            withAgentLine.copy(
-                message = "Ho gaya lagta hai, par phone se receipt nahi mili — pakka nahi.",
+        val receiptCheckedOutcome = if (outcome.state == CommandState.COMPLETED && !successfulActionReceipts(receipts)) {
+            outcome.copy(
+                message = MarcusReplyStyle.failMessage(actionJson),
                 state = CommandState.FAILED
             )
         } else {
-            withAgentLine
+            outcome
         }
         return receiptCheckedOutcome.copy(
             commandId = command?.optString("id", "").orEmpty(),
@@ -779,14 +783,14 @@ class MarcusCommandProcessor(context: Context) {
             failedSteps = failed.size
         )
         val message = if (succeeded) {
-            "Local sequence complete, ${profile.name}. Android accepted $accepted/${actions.size} step(s): ${actions.joinToString(" → ") { it.label }}. Effects that depend on another app still need visual confirmation."
+            MarcusReplyStyle.doneMessage(json)
         } else {
-            "Local execution needs attention, ${profile.name}. Android accepted $accepted/${actions.size} step(s). ${failed.joinToString("; ").ifBlank { "One or more steps did not complete" }}. Check Settings → Device access; remaining workflow steps may have been skipped."
+            MarcusReplyStyle.failMessage(json)
         }
         val receipts = (0 until results.length()).mapNotNull { index ->
             val action = results.optJSONObject(index) ?: return@mapNotNull null
             CommandActionReceipt(
-                label = action.optString("label", action.optString("type", "Action")),
+                label = MarcusReplyStyle.friendlyActionLabel(action),
                 type = action.optString("type", ""),
                 status = action.optString("status", "not reported"),
                 detail = action.optString("detail", ""),

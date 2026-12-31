@@ -82,8 +82,9 @@ function extractActionsDeterministic(text) {
     });
   }
 
-  // Volume & Ringer
-  const volMatch = text.match(/\bvolume\s+(?:to\s+)?(\d{1,3})\s*%?/i);
+  // Volume & Ringer ("volume 45", "45 gana chalao", "45% volume")
+  const shortVolMatch = text.match(/\b(\d{1,3})\s*%?\s*(?:gana|gaana|song|music|volume)\b/i);
+  const volMatch = text.match(/\bvolume\s+(?:to\s+)?(\d{1,3})\s*%?/i) || shortVolMatch;
   if (volMatch) {
     const level = Math.max(0, Math.min(100, Number.parseInt(volMatch[1], 10)));
     actions.push({
@@ -108,7 +109,9 @@ function extractActionsDeterministic(text) {
     actions.push({ type: "media_control", command: "previous", label: "Previous track", requiresUnlock: false });
   } else if (/\b(?:pause|stop)\s+(?:music|media|song|playback)\b/i.test(text) || /\b(?:gaana|music)\s+(?:roko|band\s+karo)\b/i.test(text)) {
     actions.push({ type: "media_control", command: "pause", label: "Pause media", requiresUnlock: false });
-  } else if (/\bplay\s+(?:music|media|song)\b/i.test(text) || /\b(?:gaana|music|song)\s+(?:chalao|bajao|play\s+karo)\b/i.test(text)) {
+  } else if (/\bplay\s+(?:music|media|song)\b/i.test(text)
+      || /\b(?:gaana|gana|music|song)\s+(?:chalao|chalu|bajao|play\s+karo)\b/i.test(text)
+      || (shortVolMatch && /\b(?:gana|gaana|song|music)\b/i.test(text))) {
     actions.push({ type: "media_control", command: "play", label: "Play media", requiresUnlock: false });
   }
 

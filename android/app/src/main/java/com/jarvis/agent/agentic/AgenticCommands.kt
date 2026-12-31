@@ -181,7 +181,7 @@ class AgenticCommands(context: Context) {
         val mins = forMinutes.find(p)?.let { m -> m.groupValues[1].toInt() * (if (m.groupValues[2].lowercase().startsWith("min")) 1 else 60) }
             ?: if (mode == "sleep") 8 * 60 else null
         AutoReplyMode.start(app, mode, mins)
-        return Reply("${mode.replaceFirstChar { it.uppercase() }} mode on${mins?.let { " ($it min)" } ?: ""}. WhatsApp/Telegram/SMS pe har insaan ko ek baar likhunga: \"${AutoReplyMode.message(app)}\". Band karne ke liye bolo \"$mode mode off\".")
+        return Reply("${mode.replaceFirstChar { it.uppercase() }} mode on${mins?.let { " ($it min)" } ?: ""}. Sirf asli 1:1 personal chats me har message padh kar usi hisaab se alag human Hinglish reply dunga; ads/sponsors/groups/OTP/payment par kabhi nahi. Band karne ke liye bolo \"$mode mode off\".")
     }
 
     private fun autoReplyOff(): Reply {

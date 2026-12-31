@@ -365,7 +365,7 @@ internal fun commandActionOutcome(response: JSONObject, profile: OperatorProfile
     val result = command.optString("result_message", "")
     val responseError = response.optString("error", "").trim()
     val failed = !response.optBoolean("ok", true) || responseError.isNotBlank() || status == "failed"
-    val failureDetail = responseError.ifBlank { result }.ifBlank { "No success is assumed." }
+    val failureDetail = responseError.ifBlank { result }.ifBlank { "Abhi koi jawab nahi mila." }
     val state = when {
         failed -> CommandState.FAILED
         status == "awaiting_approval" -> CommandState.APPROVAL
@@ -381,13 +381,13 @@ internal fun commandActionOutcome(response: JSONObject, profile: OperatorProfile
     val receiptFailed = state == CommandState.COMPLETED && !successfulActionReceipts(receipts)
     val receiptCheckedState = if (receiptFailed) CommandState.FAILED else state
     val message = when {
-        failed -> "Brain could not confirm the request. $failureDetail"
-        receiptFailed -> "Brain reported completed, but action receipts are missing or not successful. No completion is assumed."
-        approve && status == "queued" -> "Approval accepted. $result Execution is not confirmed until this phone acknowledges it."
-        approve && status == "completed" -> "Brain reported completed after approval. $result"
-        !approve && status == "cancelled" -> "Command cancelled. $result"
-        state == CommandState.ERROR -> "Command status was not confirmed. No execution is assumed."
-        else -> "Command status: $status. ${result.ifBlank { "No additional result was reported." }}"
+        failed -> "${com.jarvis.agent.service.MarcusReplyStyle.next("fail")} $failureDetail"
+        receiptFailed -> com.jarvis.agent.service.MarcusReplyStyle.failMessage(command.optJSONArray("actions") ?: JSONArray())
+        approve && status == "queued" -> "${com.jarvis.agent.service.MarcusReplyStyle.next("start")} ${result.ifBlank { "abhi kar raha hu sir" }}"
+        approve && status == "completed" -> com.jarvis.agent.service.MarcusReplyStyle.doneMessage(command.optJSONArray("actions") ?: JSONArray())
+        !approve && status == "cancelled" -> "Cancel kar diya sir."
+        state == CommandState.ERROR -> "Boss, abhi confirm nahi ho paya. Dobara bhej do na."
+        else -> "${com.jarvis.agent.service.MarcusReplyStyle.next("start")} ${result.ifBlank { "phone par bhej diya" }}"
     }
     return CommandOutcome(
         message = message,
@@ -405,7 +405,7 @@ private fun actionReceipts(
 ): List<CommandActionReceipt> = (0 until json.length()).mapNotNull { index ->
     val action = json.optJSONObject(index) ?: return@mapNotNull null
     CommandActionReceipt(
-        label = action.optString("label", action.optString("type", "Action")),
+        label = com.jarvis.agent.service.MarcusReplyStyle.friendlyActionLabel(action),
         type = action.optString("type", ""),
         status = action.optString("status", "not reported"),
         detail = action.optString("detail", action.optString("result_message", "")),
