@@ -27,13 +27,13 @@ object ExecutionLogic {
         val shipped: List<Ship> = emptyList()
     )
 
-    private val parkRx = Regex("""^(?:park|idea(?:|:)?|naya\s+idea|idea\s+park\s+karo)\s+(.+)$""", RegexOption.IGNORE_CASE)
-    private val commitRx = Regex("""^(?:one\s+thing|abhi\s+ek\s+kaam|abhi\s+kya|commit(?:ment)?)\s*(?:[:-]\s*(.+))?$""", RegexOption.IGNORE_CASE)
-    private val setCommitRx = Regex("""^(?:abhi\s+ye\s+karo|focus\s+kaam|set\s+commitment)\s*[: -]\s*(.+)$""", RegexOption.IGNORE_CASE)
-    private val promiseRx = Regex("""^(?:promise|vaada|self\s+promise)\s*[: -]\s*(.+?)(?:\s+(?:by|tak)\s+(.+))?$""", RegexOption.IGNORE_CASE)
-    private val shipRx = Regex("""^(?:ship|shipped|ship\s+karo)\s*[: -]\s*(.+)$""", RegexOption.IGNORE_CASE)
-    private val eveningRx = Regex("""^(?:promises|mere\s+vaade|shaam\s+ka\s+check|vaade\s+kaise\s+rahe)$""", RegexOption.IGNORE_CASE)
-    private val reportRx = Regex("""^(?:shipped\s+vs\s+planned|kya\s+ship\s+hua|weekly\s+review|work\s+report)$""", RegexOption.IGNORE_CASE)
+    val parkRx = Regex("""^(?:park|idea(?:|:)?|naya\s+idea|idea\s+park\s+karo)\s+(.+)$""", RegexOption.IGNORE_CASE)
+    val commitRx = Regex("""^(?:one\s+thing|abhi\s+ek\s+kaam|abhi\s+kya|commit(?:ment)?)\s*(?:[:-]\s*(.+))?$""", RegexOption.IGNORE_CASE)
+    val setCommitRx = Regex("""^(?:abhi\s+ye\s+karo|focus\s+kaam|set\s+commitment)\s*[: -]\s*(.+)$""", RegexOption.IGNORE_CASE)
+    val promiseRx = Regex("""^(?:promise|vaada|self\s+promise)\s*[: -]\s*(.+?)(?:\s+(?:by|tak)\s+(.+))?$""", RegexOption.IGNORE_CASE)
+    val shipRx = Regex("""^(?:ship|shipped|ship\s+karo)\s*[: -]\s*(.+)$""", RegexOption.IGNORE_CASE)
+    val eveningRx = Regex("""^(?:promises|mere\s+vaade|shaam\s+ka\s+check|vaade\s+kaise\s+rahe)$""", RegexOption.IGNORE_CASE)
+    val reportRx = Regex("""^(?:shipped\s+vs\s+planned|kya\s+ship\s+hua|weekly\s+review|work\s+report)$""", RegexOption.IGNORE_CASE)
     private val disciplineWords = listOf(
         "science" to "science", "math" to "maths", "psychology" to "psychology",
         "philosophy" to "philosophy", "ai" to "ai", "design" to "design",

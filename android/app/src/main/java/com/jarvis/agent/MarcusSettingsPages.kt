@@ -167,6 +167,7 @@ internal fun MemoryPage(
 ) {
     val client = remember(config) { MarcusApiClient(config) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var memories by remember { mutableStateOf<List<AgentMemoryItem>>(emptyList()) }
     var draft by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
