@@ -18,7 +18,7 @@ object ReadLaterQueue {
     private const val FETCH_INTERVAL_MS = 15 * 60_000L
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private fun read(c: Context): JSONArray =
+    private fun items(c: Context): JSONArray =
         runCatching { JSONArray(prefs(c).getString(KEY_ITEMS, "[]")) }.getOrDefault(JSONArray())
     private fun write(c: Context, arr: JSONArray) {
         prefs(c).edit().putString(KEY_ITEMS, arr.toString()).apply()
@@ -27,31 +27,31 @@ object ReadLaterQueue {
     fun add(c: Context, rawUrl: String): String {
         val url = rawUrl.trim().trim('"', '\'', '<', '>')
         if (!BackgroundWatchlist.isHttpsUrl(url)) return "Sir, sirf https:// link hi save kar sakta hoon."
-        val items = read(c)
-        for (i in 0 until items.length()) {
-            if (items.optJSONObject(i)?.optString("url") == url) return "Sir, ye link pehle se read-later me hai."
+        val arr = items(c)
+        for (i in 0 until arr.length()) {
+            if (arr.optJSONObject(i)?.optString("url") == url) return "Sir, ye link pehle se read-later me hai."
         }
-        if (items.length() >= MAX_ITEMS) return "Sir, read-later list full hai ($MAX_ITEMS). Pehle ek hata do."
-        items.put(
+        if (arr.length() >= MAX_ITEMS) return "Sir, read-later list full hai ($MAX_ITEMS). Pehle ek hata do."
+        arr.put(
             JSONObject()
                 .put("url", url)
                 .put("title", runCatching { java.net.URL(url).host }.getOrDefault(url))
                 .put("text", "")
                 .put("addedAt", System.currentTimeMillis())
         )
-        write(c, items)
+        write(c, arr)
         AutopilotLog.record(c, "readlater", "Save kiya: $url", false)
         return "${MarcusReplyStyle.next("done")} $url padhne ke liye save kar liya. Background me text bhi utha lunga."
     }
 
     fun remove(c: Context, query: String): String {
         val q = query.trim()
-        val items = read(c)
-        for (i in items.length() - 1 downTo 0) {
-            val item = items.optJSONObject(i) ?: continue
+        val arr = items(c)
+        for (i in arr.length() - 1 downTo 0) {
+            val item = arr.optJSONObject(i) ?: continue
             if (item.optString("url").contains(q, ignoreCase = true) || item.optString("title").contains(q, ignoreCase = true)) {
-                items.remove(i)
-                write(c, items)
+                arr.remove(i)
+                write(c, arr)
                 return "Sir, ye link read-later se hata diya."
             }
         }
@@ -59,18 +59,18 @@ object ReadLaterQueue {
     }
 
     fun list(c: Context): String {
-        val items = read(c)
-        if (items.length() == 0) return "Sir, read-later khaali hai. 'read later https://...' bolo."
-        return "Sir, ${items.length()} links padhne ke liye saved hain:\n" +
-            (0 until items.length()).joinToString("\n") { i ->
-                val it = items.optJSONObject(i) ?: return@joinToString ""
+        val arr = items(c)
+        if (arr.length() == 0) return "Sir, read-later khaali hai. 'read later https://...' bolo."
+        return "Sir, ${arr.length()} links padhne ke liye saved hain:\n" +
+            (0 until arr.length()).joinToString("\n") { i ->
+                val it = arr.optJSONObject(i) ?: return@joinToString ""
                 "• ${it.optString("title")} — ${it.optString("url")} (${if (it.optString("text").isBlank()) "text aa raha hai" else "padhne ko taiyaar"})"
             }
     }
 
     fun read(c: Context): String {
-        val items = read(c)
-        val ready = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+        val arr = items(c)
+        val ready = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
             .filter { it.optString("text").isNotBlank() }
         if (ready.isEmpty()) return "Sir, abhi koi saved article padhne ko taiyaar nahi hai. Thoda wait karo ya 'read later list' dekho."
         return ready.take(3).joinToString("\n\n") { item ->
@@ -84,14 +84,14 @@ object ReadLaterQueue {
         val p = prefs(c)
         if (now - p.getLong(KEY_LAST, 0L) < FETCH_INTERVAL_MS) return emptyList()
         p.edit().putLong(KEY_LAST, now).apply()
-        val items = read(c)
-        if (items.length() == 0) return emptyList()
+        val arr = items(c)
+        if (arr.length() == 0) return emptyList()
         BrowserDomController.bind(c)
         val notices = mutableListOf<String>()
         var fetched = 0
-        for (i in 0 until items.length()) {
+        for (i in 0 until arr.length()) {
             if (fetched >= 2) break
-            val item = items.optJSONObject(i) ?: continue
+            val item = arr.optJSONObject(i) ?: continue
             if (item.optString("text").isNotBlank()) continue
             val url = item.optString("url")
             if (!BackgroundWatchlist.isHttpsUrl(url)) continue
@@ -107,7 +107,7 @@ object ReadLaterQueue {
             notices.add(msg)
             AutopilotLog.record(c, "readlater", "Text save: ${item.optString("title")}", false)
         }
-        write(c, items)
+        write(c, arr)
         return notices
     }
 }
