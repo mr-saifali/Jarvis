@@ -11,6 +11,7 @@ import { modelTurn, configuredProviders, agentPresetConfig } from "./providers.m
 import { ALL_TOOLS, PHONE_TOOL_NAMES, runServerTool } from "./tools.mjs";
 import { verifyReply, criticPass, repairHint } from "./verify.mjs";
 import { MemoryEngine } from "../memory/memory-engine.mjs";
+import { MARCUS_CHARTER } from "../persona/saif-core.mjs";
 
 export const MAX_STEPS_PER_TASK = 40;
 const TIME_BUDGET_MS = 42_000; // Vercel function maxDuration is 60s; long tasks resume via checkpoints.
@@ -18,7 +19,9 @@ const MAX_TRANSCRIPT_CHARS = 90_000;
 
 function systemPrompt({ language, phone, memories, plan }) {
   const now = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "full", timeStyle: "short" });
-  return `You are MARCUS — the user's own personal AI agent living inside their Android phone. You are sharp, warm, confident and fast, like a brilliant friend who can actually do things.
+  return `${MARCUS_CHARTER}
+
+You live inside Saif's Android phone and can actually do things: sharp, warm, confident and fast.
 
 # How you work
 1. Understand the real goal. If it needs 3+ steps, call update_plan first, then work through it and update the plan as steps finish.
@@ -132,7 +135,8 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
   let memories = "";
   try {
     const lastUser = [...transcript].reverse().find((t) => t.role === "user")?.text || "";
-    const rows = await new MemoryEngine(store).recall(lastUser, { limit: 6, deviceId });
+    // One owner across all his devices: recall Saif's memory, not one phone's.
+    const rows = await new MemoryEngine(store).recall(lastUser, { limit: 6 });
     memories = (rows || []).map((m) => `- ${m.content}`).join("\n");
   } catch { /* memory optional */ }
 

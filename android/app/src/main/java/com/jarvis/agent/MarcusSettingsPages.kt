@@ -242,6 +242,8 @@ internal fun MemoryPage(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item { AgentPageTitle("Memory", "Facts Marcus remembers about you.") }
+            item { OwnerIdentityCard() }
+            item { MarcusCoreCard() }
             item {
                 MarcusCard {
                     OutlinedTextField(
@@ -1675,5 +1677,101 @@ private fun HarnessCard(context: Context, onStatus: (String, Boolean) -> Unit) {
         }
         Text(status, color = if (ready) MarcusColors.current.text else MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp)
         Text("Try: \"Kal Patna me baarish hogi? Agar haan to mummy ko WhatsApp karo chhata le jaayein\" · \"YouTube pe aaj ka top tech video dhundo aur summary do\" · \"Mere unread mails padh ke important wale ka reply draft karo\"", color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp)
+    }
+}
+
+
+/** Who Marcus belongs to — shaped from Saif's own introduction. */
+@Composable
+private fun OwnerIdentityCard() {
+    val id = com.jarvis.agent.persona.OwnerIdentity
+    MarcusCard {
+        Text("I AM ${id.OWNER.uppercase()}.", color = MarcusColors.current.text, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(id.TAGLINE, color = MarcusBrand.magenta, fontSize = 12.sp, lineHeight = 16.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("Marcus sirf ${id.OWNER} ka personal OS hai — life time.", color = MarcusColors.current.text, fontSize = 13.sp, lineHeight = 18.sp)
+        Spacer(Modifier.height(6.dp))
+        id.VALUES.forEach { Text("• $it", color = MarcusColors.current.mutedText, fontSize = 12.sp, lineHeight = 17.sp) }
+        Spacer(Modifier.height(8.dp))
+        Text("Marcus ke vaade", color = MarcusColors.current.text, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        id.MARCUS_PROMISES.forEach { Text("✓ $it", color = MarcusColors.current.mutedText, fontSize = 12.sp, lineHeight = 17.sp) }
+        Spacer(Modifier.height(8.dp))
+        Text("“${id.CLOSING}”", color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+    }
+}
+
+/** Export / import Marcus Core — the encrypted, portable phone-side Marcus. */
+@Composable
+private fun MarcusCoreCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pass by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" }.getOrDefault("") }
+
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val r = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val text = com.jarvis.agent.persona.MarcusCore.export(context, pass, com.jarvis.agent.persona.OwnerIdentity.OWNER, version)
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+                }
+            }
+            error = r.isFailure
+            note = r.fold({ "Marcus Core save ho gaya. Passphrase yaad rakhna — iske bina file nahi khulegi." }, { "Export fail: ${it.message?.take(120)}" })
+            pass = ""; busy = false
+        }
+    }
+    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val r = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val text = context.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                    com.jarvis.agent.persona.MarcusCore.import(context, text, pass)
+                }
+            }
+            error = r.isFailure
+            note = r.fold({ "${it.owner} ka Marcus wapas aa gaya (${it.stores} stores, ${it.from} se). App ko ek baar band karke kholo." }, { "Import fail: ${it.message?.take(120)}" })
+            pass = ""; busy = false
+        }
+    }
+
+    MarcusCard {
+        Text("Marcus Core — naye phone pe le jao", color = MarcusColors.current.text, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        Text(
+            "Marcus ne is phone pe jo seekha (log, jagah, desk, focus, auto-reply style, watchlist, settings) ek encrypted file me. " +
+                "Passwords, Gmail App Password, pairing token, browser cookies aur screen recall kabhi file me nahi jaate. " +
+                "Long-term memory Brain me hai — naya phone usi Brain se pair karo, sab mil jayega.",
+            color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = pass, onValueChange = { pass = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text("Passphrase (sirf tumhe pata ho, 8+ characters)") },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            colors = MarcusFieldColors()
+        )
+        Spacer(Modifier.height(8.dp))
+        val ok = !busy && pass.length >= com.jarvis.agent.persona.MarcusCore.MIN_PASSPHRASE
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            MarcusButton("Export Core", {
+                val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+                exportLauncher.launch("marcus-core-$day.mcore")
+            }, modifier = Modifier.weight(1f), primary = true, enabled = ok)
+            MarcusButton("Import Core", { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f), enabled = ok)
+        }
+        if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = MarcusBrand.magenta)
+        if (note.isNotBlank()) Text(note, color = if (error) MarcusColors.current.error else MarcusColors.current.text, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 6.dp))
     }
 }
