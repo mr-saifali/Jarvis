@@ -42,6 +42,21 @@ test("github status never leaks the server token and reports honesty", () => {
   assert.match(githubStatus({}).setupHint, /JARVIS_GITHUB_TOKEN/);
 });
 
+test("Vercel GITHUB_TOKEN alias works for the Jarvis repo agent", async () => {
+  const aliasEnv = { GITHUB_TOKEN: "ghp_vercel_ui_alias_value" };
+  const s = githubStatus(aliasEnv);
+  assert.equal(s.configured, true);
+  assert.equal(s.repo, "mr-saifali/Jarvis");
+  assert.equal(JSON.stringify(s).includes("ghp_vercel_ui_alias_value"), false);
+  // The alias is accepted; JARVIS_GITHUB_TOKEN takes precedence when both are set.
+  const agent = createGithubAgent({ env: aliasEnv, fetchImpl: async (url, opts) => {
+    assert.match(opts.headers.Authorization, /Bearer ghp_vercel_ui_alias_value/);
+    return Response.json({ default_branch: "main" });
+  } });
+  assert.equal(agent.status().repo, "mr-saifali/Jarvis");
+  assert.equal(await agent.defaultBranch(), "main");
+});
+
 test("branch and file validation block main, secrets and binaries", () => {
   assert.equal(validateBranch("arena/marcus-feature", env), "arena/marcus-feature");
   assert.throws(() => validateBranch("main", env), /Unsafe branch/);

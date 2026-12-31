@@ -1,8 +1,9 @@
 /**
  * Voice-driven GitHub dev agent (server-side).
  *
- * The token NEVER comes from the phone: only `JARVIS_GITHUB_TOKEN` on the Brain
- * server is accepted. Every write is allow-listed (one configured repo, bounded
+ * The token NEVER comes from the phone: only `JARVIS_GITHUB_TOKEN` (or its
+ * Vercel UI alias `GITHUB_TOKEN`) on the Brain server is accepted.
+ * Every write is allow-listed (one configured repo, bounded
  * text files, branch prefix, no force-push, explicit confirmation) and merges
  * additionally require green CI checks. Pure validation helpers are exported
  * for deterministic tests with an injected fetch.
@@ -37,15 +38,20 @@ export function configuredRepo(env = process.env) {
   return String(env.JARVIS_GITHUB_REPO || "mr-saifali/Jarvis").trim();
 }
 
+/** Server-side token; JARVIS_GITHUB_TOKEN wins, GITHUB_TOKEN is the Vercel UI alias. */
+export function githubToken(env = process.env) {
+  return String(env.JARVIS_GITHUB_TOKEN || env.GITHUB_TOKEN || "").trim();
+}
+
 export function githubStatus(env = process.env) {
-  const token = String(env.JARVIS_GITHUB_TOKEN || "").trim();
+  const token = githubToken(env);
   return {
     ok: true,
     configured: Boolean(token),
     repo: configuredRepo(env),
     branchPrefix: String(env.JARVIS_GITHUB_BRANCH_PREFIX || "arena/marcus-"),
     tokenPresent: Boolean(token),
-    setupHint: token ? null : "Set JARVIS_GITHUB_TOKEN as a server-side Vercel environment variable (never sent from the phone).",
+    setupHint: token ? null : "Set JARVIS_GITHUB_TOKEN (or GITHUB_TOKEN) as a server-side Vercel environment variable (never sent from the phone).",
     safety: "Explicit phone Allow for push/PR/merge, one configured repo only, no force-push, green CI required before merge."
   };
 }
@@ -134,12 +140,12 @@ export function validateMergeGuard({ confirm, approval, pr, checks }) {
  */
 export function createGithubAgent({ env = process.env, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
   const api = "https://api.github.com";
-  let token = () => String(env.JARVIS_GITHUB_TOKEN || "").trim();
+  let token = () => githubToken(env);
   let repo = () => configuredRepo(env);
 
   async function gh(path, { method = "GET", body, accept = "application/vnd.github+json" } = {}) {
     const t = token();
-    if (!t) throw githubProblem("GITHUB_TOKEN_REQUIRED", "Brain server has no JARVIS_GITHUB_TOKEN configured; no GitHub write happened.", 503);
+    if (!t) throw githubProblem("GITHUB_TOKEN_REQUIRED", "Brain server has no JARVIS_GITHUB_TOKEN or GITHUB_TOKEN configured; no GitHub write happened.", 503);
     const [owner, name] = repo().split("/");
     if (!owner || !name || owner.includes(" ") || name.includes(" ")) {
       throw githubProblem("INVALID_REPO", "JARVIS_GITHUB_REPO must be owner/repo.");
