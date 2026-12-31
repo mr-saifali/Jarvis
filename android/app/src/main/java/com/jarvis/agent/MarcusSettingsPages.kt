@@ -1493,14 +1493,14 @@ private fun AutoReplyCard(context: Context, onStatus: (String, Boolean) -> Unit)
     var custom by remember { mutableStateOf(com.jarvis.agent.agentic.AutoReplyMode.customText(context)) }
     MarcusCard {
         PreferenceRow(
-            "Auto-reply mode",
-            "Bolo \"driving mode on\", \"busy mode 1 ghante\" ya \"sleep mode on\". Marcus 1:1 chats me har insaan ko ek baar reply karega aur baad me batayega kisne message kiya. Groups ko reply nahi.",
+            "Auto-reply flow (WhatsApp / Messages)",
+            "Sirf asli insaan ki 1:1 personal chat ko ek baar reply. Ads, Zudio jaise sponsor/brand messages, broadcasts, groups, OTP/bank/delivery ko kabhi reply nahi. Bolo \"autoreply on\", \"autoreply allow Ravi\", \"autoreply block Zudio\", \"autoreply rules\".",
             on
         ) {
             on = it
             if (it) com.jarvis.agent.agentic.AutoReplyMode.start(context, "busy", null)
             else com.jarvis.agent.agentic.AutoReplyMode.stop(context)
-            onStatus(if (it) "Busy auto-reply on." else "Auto-reply off.", false)
+            onStatus(if (it) "Auto-reply flow on (ads/sponsors skipped)." else "Auto-reply off.", false)
         }
         androidx.compose.material3.OutlinedTextField(
             value = custom,
@@ -1508,6 +1508,34 @@ private fun AutoReplyCard(context: Context, onStatus: (String, Boolean) -> Unit)
             label = { Text("Apna reply message (khaali = Marcus ka default)") },
             modifier = Modifier.fillMaxWidth(),
             maxLines = 3
+        )
+        var allowName by remember { mutableStateOf("") }
+        var blockName by remember { mutableStateOf("") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedTextField(
+                value = allowName, onValueChange = { allowName = it.take(60) },
+                label = { Text("Allow naam") }, modifier = Modifier.weight(1f), singleLine = true
+            )
+            MarcusSecondaryButton("Allow", {
+                com.jarvis.agent.agentic.AutoReplyMode.allow(context, allowName)
+                allowName = ""
+                onStatus("Allow list update ho gaya.", false)
+            }, enabled = allowName.isNotBlank(), modifier = Modifier.weight(0.7f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedTextField(
+                value = blockName, onValueChange = { blockName = it.take(60) },
+                label = { Text("Block naam") }, modifier = Modifier.weight(1f), singleLine = true
+            )
+            MarcusSecondaryButton("Block", {
+                com.jarvis.agent.agentic.AutoReplyMode.block(context, blockName)
+                blockName = ""
+                onStatus("Block list update ho gaya.", false)
+            }, enabled = blockName.isNotBlank(), modifier = Modifier.weight(0.7f))
+        }
+        Text(
+            com.jarvis.agent.agentic.AutoReplyMode.rulesText(context),
+            color = MarcusColors.current.secondaryText, fontSize = 11.sp, lineHeight = 16.sp
         )
     }
 }

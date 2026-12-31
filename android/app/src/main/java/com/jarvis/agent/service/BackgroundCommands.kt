@@ -24,6 +24,12 @@ object BackgroundCommands {
         RegexOption.IGNORE_CASE
     )
     private val dryRunRx = Regex("""^(?:autopilot\s+)?dry\s*run\s+(on|off|chalu|band)\s*(?:karo|kare|kar do)?$""", RegexOption.IGNORE_CASE)
+    private val autoReplyAllowRx = Regex("""^autoreply\s+allow\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val autoReplyBlockRx = Regex("""^autoreply\s+block\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val autoReplyUnblockRx = Regex("""^autoreply\s+unblock\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val autoReplyRulesRx = Regex("""^(?:autoreply\s+rules|autoreply\s+list|auto\s*reply\s+kaise\s+chalta\s+hai)$""", RegexOption.IGNORE_CASE)
+    private val autoReplyStartRx = Regex("""^autoreply\s+(?:on|chalu|start)(?:\s+(\d+)\s*(?:min|minute|minutes|minat)?)?$""", RegexOption.IGNORE_CASE)
+    private val autoReplyStopRx = Regex("""^autoreply\s+(?:off|band|stop)$""", RegexOption.IGNORE_CASE)
     private val statusRx = Regex("""^(?:background status|autopilot status|background kaise chal raha hai)$""", RegexOption.IGNORE_CASE)
     private val toggleRx = Regex("""^(?:background|autopilot)\s+(on|off|chalu|band|start|stop|shuru)\s*(?:karo|kare|kar do)?$""", RegexOption.IGNORE_CASE)
 
@@ -68,6 +74,28 @@ object BackgroundCommands {
             } else {
                 "Theek hai sir, background autopilot band kar diya. Jab bolo tab wapas chalu kar dunga."
             }
+        }
+        autoReplyAllowRx.matchEntire(p)?.let { m ->
+            com.jarvis.agent.agentic.AutoReplyMode.allow(context, m.groupValues[1])
+            return "Sir, '${m.groupValues[1].trim()}' ko auto-reply allow list me add kar diya."
+        }
+        autoReplyBlockRx.matchEntire(p)?.let { m ->
+            com.jarvis.agent.agentic.AutoReplyMode.block(context, m.groupValues[1])
+            return "Sir, '${m.groupValues[1].trim()}' ko block kar diya — isse kabhi auto-reply nahi jayega."
+        }
+        autoReplyUnblockRx.matchEntire(p)?.let { m ->
+            com.jarvis.agent.agentic.AutoReplyMode.unblock(context, m.groupValues[1])
+            return "Sir, '${m.groupValues[1].trim()}' block list se hata diya."
+        }
+        if (autoReplyRulesRx.matches(p)) return com.jarvis.agent.agentic.AutoReplyMode.rulesText(context)
+        autoReplyStartRx.matchEntire(p)?.let { m ->
+            val mins = m.groupValues[1].toIntOrNull()?.coerceIn(1, 480)
+            com.jarvis.agent.agentic.AutoReplyMode.start(context, "busy", mins)
+            return "Sir, WhatsApp/message auto-reply flow chalu kar diya${mins?.let { " ($it min)" } ?: ""}. Ads, sponsors, brands, groups aur OTP/bank messages ko kabhi reply nahi hoga — sirf asli 1:1 chats ko."
+        }
+        autoReplyStopRx.matchEntire(p)?.let {
+            com.jarvis.agent.agentic.AutoReplyMode.stop(context)
+            return "Sir, auto-reply flow band kar diya."
         }
         if (statusRx.matches(p)) {
             val on = BackgroundAutopilot.enabled(context)

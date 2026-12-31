@@ -150,11 +150,22 @@ class MarcusNotificationService : NotificationListenerService() {
         // Kharcha tracker (opt-in): keeps only amount + merchant + time, never the text.
         runCatching { com.jarvis.agent.agentic.ExpenseTracker.record(applicationContext, title, text) }
 
-        // Auto-reply mode: one polite reply per person in 1:1 chats.
+        // Auto-reply flow: sirf asli 1:1 personal chats; ads/sponsors/groups/OTP skip.
         if (!sensitive && replyAction != null) {
             val isGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
-            if (com.jarvis.agent.agentic.AutoReplyMode.onMessage(applicationContext, sbn.packageName, appLabel, title, isGroup)) {
-                sendRemoteInput(this, replyAction, com.jarvis.agent.agentic.AutoReplyMode.message(applicationContext), "$appLabel ($title) auto-reply")
+            if (com.jarvis.agent.agentic.AutoReplyMode.onMessage(
+                    applicationContext, sbn.packageName, appLabel, title, isGroup, title, text
+                )) {
+                val sent = sendRemoteInput(
+                    this, replyAction, com.jarvis.agent.agentic.AutoReplyMode.message(applicationContext),
+                    "$appLabel ($title) auto-reply"
+                )
+                if (sent) {
+                    com.jarvis.agent.service.AutopilotLog.record(
+                        applicationContext, "notifications",
+                        "Auto-reply bheja (delivery confirm nahi): $title ($appLabel)", false
+                    )
+                }
             }
         }
 

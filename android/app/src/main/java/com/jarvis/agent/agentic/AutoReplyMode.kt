@@ -5,19 +5,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Auto-reply mode ("driving mode", "busy mode", "sleep mode").
- * While on, Marcus answers personal chats once per person through the
- * chat's own notification reply button, and keeps a list of who wrote so it
- * can tell you when you're back. Only messaging apps, only 1:1 replies once
- * per sender, and it turns itself off when the chosen time runs out.
+ * Auto-reply flow ("busy mode", "driving mode", "sleep mode").
+ * While on, Marcus answers **personal 1:1 chats only**, once per person,
+ * through the chat's own notification reply button. Ads, sponsors, brand
+ * broadcasts, OTP/bank/transaction/delivery messages and groups are skipped
+ * by [AutoReplyGuard]. Allow/block lists give the operator final control.
  */
 object AutoReplyMode {
     private const val PREFS = "marcus_autoreply"
-    val MESSAGING_PACKAGES = setOf(
-        "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.thunderdog.challegram",
-        "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.instagram.android",
-        "com.facebook.orca", "com.Slack", "com.discord", "com.snapchat.android"
-    )
+    val MESSAGING_PACKAGES = AutoReplyGuard.PERSONAL_MESSAGING_PACKAGES
     private val repliedThisSession = HashSet<String>()
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -68,10 +64,59 @@ object AutoReplyMode {
         (0 until arr.length()).map { arr.getJSONObject(it).let { o -> "${o.optString("who")} (${o.optString("app")}) ×${o.optInt("n")}" } }
     }.getOrDefault(emptyList())
 
-    /** Called by the notification listener. Returns true when a reply should be sent now. */
+    private fun listPref(c: Context, key: String): List<String> = runCatching {
+        val arr = JSONArray(prefs(c).getString(key, "[]"))
+        (0 until arr.length()).map { arr.getString(it) }
+    }.getOrDefault(emptyList())
+
+    private fun addListPref(c: Context, key: String, value: String) {
+        val clean = value.trim().take(60)
+        if (clean.isBlank()) return
+        val arr = JSONArray()
+        listPref(c, key).filter { !it.equals(clean, ignoreCase = true) }.forEach { arr.put(it) }
+        arr.put(clean)
+        prefs(c).edit().putString(key, arr.toString()).apply()
+    }
+
+    private fun removeListPref(c: Context, key: String, value: String) {
+        val arr = JSONArray()
+        listPref(c, key).filter { !it.equals(value.trim(), ignoreCase = true) }.forEach { arr.put(it) }
+        prefs(c).edit().putString(key, arr.toString()).apply()
+    }
+
+    fun allowed(c: Context): List<String> = listPref(c, "allow_list")
+    fun blocked(c: Context): List<String> = listPref(c, "block_list")
+    fun allow(c: Context, name: String) = addListPref(c, "allow_list", name)
+    fun block(c: Context, name: String) = addListPref(c, "block_list", name)
+    fun unblock(c: Context, name: String) = removeListPref(c, "block_list", name)
+
+    fun rulesText(c: Context): String =
+        "Sir, auto-reply flow: ${if (isActive(c)) "chalu" else "band"} · asli 1:1 personal chats hi, ads/sponsors/groups/OTP/transaction kabhi nahi. " +
+            "Allow: ${allowed(c).joinToString(", ").ifBlank { "koi nahi" }} · Block: ${blocked(c).joinToString(", ").ifBlank { "koi nahi" }}."
+
+    @JvmOverloads
     @Synchronized
-    fun onMessage(c: Context, pkg: String, app: String, sender: String, isGroup: Boolean): Boolean {
-        if (pkg !in MESSAGING_PACKAGES || sender.isBlank() || !isActive(c)) return false
+    fun onMessage(
+        c: Context,
+        pkg: String,
+        app: String,
+        sender: String,
+        isGroup: Boolean,
+        title: String = "",
+        text: String = ""
+    ): Boolean {
+        if (sender.isBlank() || !isActive(c)) return false
+        if (!AutoReplyGuard.shouldAutoReply(pkg, sender, isGroup, title, text, allowed(c).toSet(), blocked(c).toSet())) {
+            if (com.jarvis.agent.service.AutopilotLog.moduleEnabled(c, "notifications")) {
+                com.jarvis.agent.service.AutopilotLog.record(
+                    c,
+                    "notifications",
+                    "Auto-reply skip: ${sender.take(60)} (${app}) — ad/sponsor/group ya automated message",
+                    false
+                )
+            }
+            return false
+        }
         val arr = runCatching { JSONArray(prefs(c).getString("missed", "[]")) }.getOrDefault(JSONArray())
         var found = false
         for (i in 0 until arr.length()) {
@@ -80,7 +125,6 @@ object AutoReplyMode {
         }
         if (!found && arr.length() < 60) arr.put(JSONObject().put("who", sender).put("app", app).put("n", 1))
         prefs(c).edit().putString("missed", arr.toString()).apply()
-        if (isGroup) return false
         val key = "$pkg::${sender.lowercase()}"
         return repliedThisSession.add(key)
     }

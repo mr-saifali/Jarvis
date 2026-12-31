@@ -8,6 +8,14 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ---
 
+## v4.6.1 — WhatsApp/Messages Auto-Reply Flow (ads & sponsors blocked)
+
+- **Personal-only auto-reply:** `AutoReplyGuard` blocks brand/sponsor/advertiser names (Zudio, Amazon, Flipkart, etc.), numeric shortcodes, promotional text (`% off`, `shop now`, `promo code`, `unsubscribe`, `sponsored`), WhatsApp channels/broadcasts/groups, and OTP/bank/transaction/delivery notifications. Only real 1:1 personal chats in WhatsApp / Telegram / SMS / Instagram / Messenger receive one polite reply per person.
+- **Commands:** `autoreply on [minutes]`, `autoreply off`, `autoreply allow <name>`, `autoreply block <name>`, `autoreply unblock <name>`, `autoreply rules`. Settings → AutoReplyCard has Allow/Block inputs and shows the active rules.
+- **Honest logging:** skipped promo senders and accepted reply intents are recorded in the Autopilot log; Android accepting the reply intent does not prove app/carrier delivery.
+
+---
+
 ## v4.6.0 — Background Flow, Price/Competitor Watch, Read-Later, Module Controls
 
 - **#10 Background Flow Autopilot:** `background flow <goal>` → Marcus hidden browser tabs me multi-step kaam chalaata hai, DOM change se verify karta hai aur bhej/confirm/pay steps par heads-up **Allow** maangta hai.
