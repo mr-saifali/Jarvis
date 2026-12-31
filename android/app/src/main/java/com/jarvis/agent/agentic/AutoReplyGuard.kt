@@ -34,7 +34,8 @@ object AutoReplyGuard {
         "pvt ltd", "ltd", "llp", "inc", "mall", "store", "shop", "sale", "discount",
         "coupon", "cashback", "rewards", "loyalty", "club", "bank", "insurance",
         "loan", "credit card", "emi", "booking", "tickets", "delivery", "courier",
-        "whatsapp business", "business account", "channel", "community", "status"
+        "whatsapp business", "business account", "channel", "community", "status",
+        "group", "announcement", "broadcast list"
     )
 
     private val STRONG_PROMO_OR_AUTOMATED_TEXT = listOf(
@@ -63,7 +64,9 @@ object AutoReplyGuard {
         if (BRAND_AND_BROADCAST_WORDS.any { lower.contains(it) }) return true
         // Sirf numbers/short-codes (jaise 9212345678, AD-1234) ko personal nahi maante.
         if (Regex("""^[\d\s+()\-]{5,}$""").containsMatchIn(s)) return true
-        if (Regex("""^(?:ad|ads|sms|msg|info|alert|offers?|deals?|promo)[\s\-:]""", RegexOption.IGNORE_CASE).containsMatchIn(s)) return true
+        val prefixes = listOf("ad-", "ads-", "sms-", "msg-", "info-", "alert-", "offer-", "promo-", "deal-", "ad ", "sms ", "promo ")
+        if (prefixes.any { lower.startsWith(it) }) return true
+        if (Regex("""^[a-z]{1,4}\d{5,}$""").containsMatchIn(lower)) return true
         return false
     }
 

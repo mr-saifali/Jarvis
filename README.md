@@ -8,9 +8,11 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ---
 
-## v4.6.1 — WhatsApp/Messages Auto-Reply Flow (ads & sponsors blocked)
+## v4.6.2 — Contextual Human Auto-Reply (ads/sponsors blocked, no identical "busy" spam)
 
-- **Personal-only auto-reply:** `AutoReplyGuard` blocks brand/sponsor/advertiser names (Zudio, Amazon, Flipkart, etc.), numeric shortcodes, promotional text (`% off`, `shop now`, `promo code`, `unsubscribe`, `sponsored`), WhatsApp channels/broadcasts/groups, and OTP/bank/transaction/delivery notifications. Only real 1:1 personal chats in WhatsApp / Telegram / SMS / Instagram / Messenger receive one polite reply per person.
+- **Personal-only auto-reply:** `AutoReplyGuard` blocks brand/sponsor/advertiser names (Zudio, Amazon, Flipkart, etc.), numeric shortcodes, promotional text (`% off`, `shop now`, `promo code`, `unsubscribe`, `sponsored`), WhatsApp channels/broadcasts/groups, and OTP/bank/transaction/delivery notifications. Only real 1:1 personal chats in WhatsApp / Telegram / SMS / Instagram / Messenger receive one reply per person. Allow/block lists override the default decision.
+- **Reads what they actually asked:** `AutoReplyBrain` classifies the incoming message into 11 topics (greeting, thanks, congrats, time/meeting, call, location/ETA, document/invoice, work status, favour, question, general), quotes a short snippet of the real message, and rotates through 6–15 varied human Hinglish lines per topic on the founder's behalf — never one identical `"busy hu baad me baat krta hu"` to everyone.
+- **Never invents facts:** emergency and money/payment messages are **held** with no auto-reply, and alert the founder via `AgentApprovals` + the Autopilot log. No fabricated time, ETA, payment, or task-completion claims.
 - **Commands:** `autoreply on [minutes]`, `autoreply off`, `autoreply allow <name>`, `autoreply block <name>`, `autoreply unblock <name>`, `autoreply rules`. Settings → AutoReplyCard has Allow/Block inputs and shows the active rules.
 - **Honest logging:** skipped promo senders and accepted reply intents are recorded in the Autopilot log; Android accepting the reply intent does not prove app/carrier delivery.
 

@@ -150,22 +150,52 @@ class MarcusNotificationService : NotificationListenerService() {
         // Kharcha tracker (opt-in): keeps only amount + merchant + time, never the text.
         runCatching { com.jarvis.agent.agentic.ExpenseTracker.record(applicationContext, title, text) }
 
-        // Auto-reply flow: sirf asli 1:1 personal chats; ads/sponsors/groups/OTP skip.
-        if (!sensitive && replyAction != null) {
+        if (!sensitive) {
+            // Auto-reply flow: sirf asli 1:1 personal chats; ads/sponsors/groups/OTP skip.
+            // Reply har baar message ke matlab ke hisaab se hota hai, ek jaisa "busy" nahi.
             val isGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
-            if (com.jarvis.agent.agentic.AutoReplyMode.onMessage(
-                    applicationContext, sbn.packageName, appLabel, title, isGroup, title, text
-                )) {
-                val sent = sendRemoteInput(
-                    this, replyAction, com.jarvis.agent.agentic.AutoReplyMode.message(applicationContext),
-                    "$appLabel ($title) auto-reply"
+            val sender = title.ifBlank { appLabel }
+            val allowedByGuard = com.jarvis.agent.agentic.AutoReplyGuard.shouldAutoReply(
+                sbn.packageName, sender, isGroup, title, text,
+                com.jarvis.agent.agentic.AutoReplyMode.allowed(applicationContext).toSet(),
+                com.jarvis.agent.agentic.AutoReplyMode.blocked(applicationContext).toSet()
+            )
+            val decision = com.jarvis.agent.agentic.AutoReplyBrain.decide(
+                sender, text,
+                com.jarvis.agent.agentic.AutoReplyMode.customText(applicationContext),
+                com.jarvis.agent.agentic.AutoReplyMode.mode(applicationContext)
+            )
+            if (decision.urgent && allowedByGuard && com.jarvis.agent.agentic.AutoReplyMode.isActive(applicationContext)) {
+                com.jarvis.agent.service.AutopilotLog.record(
+                    applicationContext, "notifications",
+                    "URGENT: $title ($appLabel) — ${text.take(120)}", false
                 )
-                if (sent) {
+                com.jarvis.agent.agentic.AgentApprovals.result(
+                    applicationContext,
+                    "URGENT message · $title",
+                    "${text.take(200)} (${appLabel})"
+                )
+            }
+            if (decision.reply != null && replyAction != null) {
+                if (com.jarvis.agent.agentic.AutoReplyMode.onMessage(
+                        applicationContext, sbn.packageName, appLabel, title, isGroup, title, text
+                    )) {
+                    val sent = sendRemoteInput(
+                        this, replyAction, decision.reply,
+                        "$appLabel ($title) contextual reply"
+                    )
                     com.jarvis.agent.service.AutopilotLog.record(
                         applicationContext, "notifications",
-                        "Auto-reply bheja (delivery confirm nahi): $title ($appLabel)", false
+                        if (sent) "$title ($appLabel) ko ${decision.topic.name.lowercase()} reply bheja (delivery confirm nahi)"
+                        else "$title ($appLabel) ko reply bhejna nahi ho paya",
+                        false
                     )
                 }
+            } else if (decision.hold && !decision.urgent) {
+                com.jarvis.agent.service.AutopilotLog.record(
+                    applicationContext, "notifications",
+                    "Auto-reply roka ($title): ${decision.reason}", false
+                )
             }
         }
 

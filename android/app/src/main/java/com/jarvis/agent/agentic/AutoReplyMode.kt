@@ -33,11 +33,11 @@ object AutoReplyMode {
     fun message(c: Context): String {
         customText(c).takeIf { it.isNotBlank() }?.let { return it }
         return when (mode(c)) {
-            "driving" -> "Main abhi drive kar raha hoon 🚗 thodi der me reply karta hoon. (Marcus, auto-reply)"
-            "sleep" -> "Abhi so raha hoon 😴 subah reply karunga. (Marcus, auto-reply)"
-            "meeting" -> "Meeting me hoon, free hote hi reply karta hoon. (Marcus, auto-reply)"
-            "gym" -> "Gym me hoon 💪 baad me baat karte hain. (Marcus, auto-reply)"
-            else -> "Abhi busy hoon, thodi der me reply karta hoon. (Marcus, auto-reply)"
+            "driving" -> "Main abhi drive kar raha hoon 🚗 thodi der me reply karta hoon. — Marcus"
+            "sleep" -> "Abhi so raha hoon 😴 subah reply karunga. — Marcus"
+            "meeting" -> "Meeting me hoon, free hote hi reply karta hoon. — Marcus"
+            "gym" -> "Gym me hoon 💪 baad me baat karte hain. — Marcus"
+            else -> "Abhi busy hoon, thodi der me reply karta hoon. — Marcus"
         }
     }
 
@@ -91,7 +91,7 @@ object AutoReplyMode {
     fun unblock(c: Context, name: String) = removeListPref(c, "block_list", name)
 
     fun rulesText(c: Context): String =
-        "Sir, auto-reply flow: ${if (isActive(c)) "chalu" else "band"} · asli 1:1 personal chats hi, ads/sponsors/groups/OTP/transaction kabhi nahi. " +
+        "Sir, auto-reply flow: ${if (isActive(c)) "chalu" else "band"} · har message ka matlab padh kar alag, human Hinglish reply; sirf asli 1:1 personal chats, ads/sponsors/groups/OTP/transaction/payment kabhi nahi. " +
             "Allow: ${allowed(c).joinToString(", ").ifBlank { "koi nahi" }} · Block: ${blocked(c).joinToString(", ").ifBlank { "koi nahi" }}."
 
     @JvmOverloads
