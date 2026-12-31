@@ -87,6 +87,8 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Real org.json for JVM unit tests (android.jar stubs throw on JSONObject).
+    testImplementation("org.json:json:20240303")
     // Offline keyword spotter for the silent wake word. The AAR is fetched by CI
     // into app/libs (never committed); without it the wake engine stays dormant.
     val sherpaAar = file("libs/sherpa-onnx.aar")
