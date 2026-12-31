@@ -260,9 +260,8 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
   if (intent.type === "action" && !needsReply) {
     const commandStatus = actionResult?.command?.status;
     if (actionResult && !actionResult.error) {
-      const detail = (actionResult.command?.result_message || "")
-        .trim()
-        .replace(/[.!?]+$/, "");
+      const rawDetail = (actionResult.command?.result_message || "").trim();
+      const detail = rawDetail ? (rawDetail.endsWith(".") ? rawDetail : "$rawDetail.") : "";
       if (commandStatus === "awaiting_approval") {
         reply = `${nextReply("approval")} ${detail || ""}`.trim();
       } else if (commandStatus === "queued") {
