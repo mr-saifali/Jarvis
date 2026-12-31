@@ -37,7 +37,7 @@ class BrowserMultiTaskTest {
         val b = BrowserResearch.brief("compare restaurant billing price", pages, 500L)
         assertEquals(2, b.sources.size)
         assertTrue(b.findings.any { it.contains("a.example") && it.contains("999") })
-        assertTrue(b.render(b.goal, b.sources, b.findings, b.openQuestions).contains("Research brief"))
+        assertTrue(BrowserResearch.render(b.goal, b.sources, b.findings, b.openQuestions).contains("Research brief"))
         val single = BrowserResearch.brief("billing", pages.take(1), 500L)
         assertTrue(single.openQuestions.any { it.contains("2 sites") })
     }
