@@ -928,9 +928,17 @@ internal fun ConnectionsPage(
                         localFirst = it
                         onLocalFirstChange(it)
                     }
+                    var backgroundOn by remember { mutableStateOf(com.jarvis.agent.service.BackgroundAutopilot.enabled(context)) }
+                    PreferenceRow("Background Autopilot", "Khud notifications, follow-ups, plan aur watchlist sambhale", backgroundOn) {
+                        backgroundOn = it
+                        com.jarvis.agent.service.BackgroundAutopilot.setEnabled(context, it)
+                    }
                     var voiceStyle by remember { mutableStateOf(config.voiceStyle) }
+                    var installedVoices by remember { mutableStateOf(emptyList<String>()) }
+                    var chosenVoice by remember { mutableStateOf(MarcusVoiceEngine.selectedVoiceName(context)) }
+                    LaunchedEffect(Unit) { installedVoices = MarcusVoiceEngine.availableVoices(context) }
                     Text(
-                        "Marcus ki awaaz",
+                        "Marcus ki awaaz (ladka)",
                         color = MarcusColors.current.text,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
@@ -941,9 +949,10 @@ internal fun ConnectionsPage(
                             onClick = {
                                 voiceStyle = MarcusVoiceStyle.DOMINANT
                                 config.voiceStyle = MarcusVoiceStyle.DOMINANT
-                                MarcusVoiceEngine.applyStyle(context)
+                                chosenVoice = MarcusVoiceEngine.applyMaleVoice(context) ?: chosenVoice
+                                MarcusVoiceEngine.speak(context, "Haan sir, ladka voice set ho gaya. Bss abhi krta hu sir.", operatorProfile.language)
                             },
-                            label = { Text("Confident / Dominant", fontSize = 12.sp) }
+                            label = { Text("Ladka · Confident", fontSize = 12.sp) }
                         )
                         FilterChip(
                             selected = voiceStyle == MarcusVoiceStyle.SOFT,
@@ -956,15 +965,32 @@ internal fun ConnectionsPage(
                         )
                     }
                     Text(
-                        "Phone me installed TTS voices me se sabse gehri male voice apne aap chuni jaati hai.",
+                        "Chuni hui awaaz: $chosenVoice",
                         color = MarcusColors.current.secondaryText,
                         fontSize = 12.sp,
                         lineHeight = 17.sp
                     )
+                    if (installedVoices.isNotEmpty()) {
+                        Text("Phone ki voice list (ladki voice bhi dikhti hai):", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
+                        installedVoices.take(12).forEach { voiceName ->
+                            FilterChip(
+                                selected = chosenVoice == voiceName,
+                                onClick = {
+                                    chosenVoice = voiceName
+                                    config.voiceName = voiceName
+                                    MarcusVoiceEngine.applyStyle(context)
+                                    MarcusVoiceEngine.speak(context, "Done boss, ye awaaz chal rahi hai.", operatorProfile.language)
+                                },
+                                label = { Text(voiceName.take(42), fontSize = 11.sp) }
+                            )
+                        }
+                    }
                     TextButton(onClick = {
+                        MarcusVoiceEngine.applyMaleVoice(context)
+                        chosenVoice = MarcusVoiceEngine.selectedVoiceName(context)
                         MarcusVoiceEngine.speak(context, "Bss abhi krta hu sir. Done boss.", operatorProfile.language)
                     }) {
-                        Text("Awaaz test karo", color = MarcusColors.current.accent, fontSize = 12.sp)
+                        Text("Ladka voice lagao + test karo", color = MarcusColors.current.accent, fontSize = 12.sp)
                     }
                 }
             }

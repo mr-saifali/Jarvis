@@ -48,6 +48,8 @@ object BackgroundHeartbeat {
             OperatorProfileStore(context).profile
         )
         ExecutionStore.init(context.applicationContext)
+        runCatching { BackgroundAutopilot.tick(context, config, client) }
+            .onFailure { log("Autopilot check skipped: ${it.message?.take(120)}") }
         for (cmd in commands) {
             log("Executing: ${cmd.prompt}")
             val (status, resultActions) = executor.executeActions(cmd.actions, speakResult = false, silent = false)

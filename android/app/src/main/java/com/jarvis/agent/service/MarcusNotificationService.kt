@@ -137,6 +137,16 @@ class MarcusNotificationService : NotificationListenerService() {
                 allowedPackages = config.notificationAllowedPackages
             )
         }
+        // Background Autopilot: "todo: ..." / "followup: ..." wale notifications
+        // seedha founder board me save, bina kisi bahar ke message bheje.
+        if (!sensitive) {
+            runCatching {
+                com.jarvis.agent.service.BackgroundAutopilot.autoCaptureNotification(
+                    applicationContext, appLabel, title, text, sbn.key
+                )
+            }
+        }
+
         // Kharcha tracker (opt-in): keeps only amount + merchant + time, never the text.
         runCatching { com.jarvis.agent.agentic.ExpenseTracker.record(applicationContext, title, text) }
 

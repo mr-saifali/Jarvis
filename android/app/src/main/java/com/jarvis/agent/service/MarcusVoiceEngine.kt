@@ -90,12 +90,36 @@ object MarcusVoiceEngine {
         applyVoice(context, engine, "en-IN")
     }
 
+    /** Naam se ladka voice pehchanna (Android API 34 se pehle Voice.gender nahi hota). */
+    @JvmStatic fun isLikelyMaleVoice(name: String): Boolean = MarcusVoiceNames.isLikelyMaleVoice(name)
+
     /** Installed TTS voices, best (deep male Indian) first, for the Settings picker. */
     fun availableVoices(context: Context): List<String> {
         init(context)
         val engine = synchronized(lock) { tts } ?: return emptyList()
         return runCatching { engine.voices.orEmpty().map { it.name }.sorted() }.getOrDefault(emptyList())
     }
+
+    /** Best installed ladka voice dhoondh kar pakka set karta hai; baad me wahi chalega. */
+    fun applyMaleVoice(context: Context): String? {
+        init(context)
+        val engine = synchronized(lock) { tts } ?: return null
+        val config = MarcusConfig(context)
+        val voices = runCatching { engine.voices.orEmpty().toList() }.getOrDefault(emptyList())
+        val maleVoices = voices.filter { isLikelyMaleVoice(it.name) }
+        val best = (maleVoices.ifEmpty { voices })
+            .filter { it.locale != null && !it.name.isNullOrBlank() }
+            .maxByOrNull { voiceScore(it, dominant = true, languageTag = "en-IN") } ?: return null
+        config.voiceName = best.name
+        engine.setPitch(0.76f)
+        engine.setSpeechRate(0.96f)
+        val ok = runCatching { engine.setVoice(best) }.getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS
+        MarcusLogStore.append(if (ok) "Marcus ladka voice: ${best.name}" else "Ladka voice select nahi ho paya: ${best.name}")
+        return best.name.takeIf { ok }
+    }
+
+    fun selectedVoiceName(context: Context): String =
+        MarcusConfig(context).voiceName.ifBlank { "Auto (best ladka voice)" }
 
     @JvmOverloads
     fun speak(context: Context, text: String, languageTag: String = "en-IN") {
@@ -133,9 +157,14 @@ object MarcusVoiceEngine {
         engine.setSpeechRate(if (dominant) 0.96f else 1.02f)
 
         val voices = runCatching { engine.voices.orEmpty().toList() }.getOrDefault(emptyList())
+        val usable = voices.filter { it.locale != null && !it.name.isNullOrBlank() }
+        val malePool = usable.filter { isLikelyMaleVoice(it.name) }
         val chosen = voices.firstOrNull { it.name == config.voiceName }
-            ?: voices.filter { it.locale != null && !it.name.isNullOrBlank() }
+            ?: (if (dominant && malePool.isNotEmpty()) malePool else usable)
                 .maxByOrNull { voiceScore(it, dominant, languageTag) }
+        if (dominant && chosen != null && config.voiceName.isBlank() && isLikelyMaleVoice(chosen.name)) {
+            config.voiceName = chosen.name
+        }
 
         if (chosen != null && runCatching { engine.setVoice(chosen) }.getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS) {
             return
@@ -162,8 +191,8 @@ object MarcusVoiceEngine {
         else if (country == "US") score += 2.0
         if (languageTag.equals(voice.locale?.toLanguageTag(), ignoreCase = true)) score += 2.0
         if (dominant) {
-            if (name.contains("male")) score += 10.0
-            if (name.contains("female")) score -= 8.0
+            if (isLikelyMaleVoice(name)) score += 30.0
+            if (MarcusVoiceNames.isLikelyFemaleVoice(name)) score -= 40.0
             if (name.contains("neural") || name.contains("natural") || name.contains("google")) score += 2.0
             if (name.contains("deep") || name.contains("command") || name.contains("indian")) score += 1.5
         }

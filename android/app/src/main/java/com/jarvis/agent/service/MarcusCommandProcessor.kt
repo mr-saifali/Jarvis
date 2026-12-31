@@ -350,6 +350,12 @@ class MarcusCommandProcessor(context: Context) {
                 return handleNotificationReply(routed, profile, speakResponse)
             else -> Unit
         }
+        com.jarvis.agent.service.BackgroundCommands.handle(appContext, prompt)?.let { reply ->
+            return finish(
+                CommandOutcome(reply, CommandState.LOCAL_EXECUTED, profile),
+                speakResponse
+            )
+        }
         run {
             com.jarvis.agent.agentic.AgenticCommands(appContext).handle(prompt, profile.language)?.let { reply ->
                 MarcusLogStore.append("Agentic: ${reply.text.take(160)}")
@@ -365,7 +371,7 @@ class MarcusCommandProcessor(context: Context) {
         }
         if (mode == AutonomyMode.DEVICE) {
             return finish(CommandOutcome(
-                "Device mode only runs recognized on-phone commands. This request was not sent to the Brain and no device action was made.",
+                "Sir, device mode me sirf phone wale kaam chalte hain. Ye Brain par nahi bheja gaya aur koi action nahi hua.",
                 CommandState.LOCAL_ANSWER,
                 profile
             ), speakResponse)

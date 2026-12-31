@@ -8,6 +8,19 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ---
 
+## v4.5.0 — Ladka voice + Background Autopilot
+
+- **Ladka (male) voice lock:** `MarcusVoiceEngine` filters installed Android TTS voices to male names first (`Google UK English Male`, `en-IN-language`, `David`, `Rishi`, etc.), sets a deep commanding pitch `0.76` / rate `0.96`, and remembers the chosen voice. Settings → Connections → Preferences now has **Ladka · Confident**, the full installed voice list, and **Ladka voice lagao + test karo**. Exact voice availability still depends on the phone's installed TTS voice data.
+- **Background Autopilot (default on, `background on|off|status`):** runs from the foreground bridge + WorkManager heartbeat, throttled and quiet-hours aware (22:00–07:00):
+  - **Notification → auto-capture:** non-sensitive notifications containing `todo:`, `followup:`, `bug:`, `idea:`, `invoice:`, `meeting:` are saved silently into the founder board.
+  - **Due follow-up nudges:** overdue/due local founder items produce one quiet Android notification + Marcus chat line each (deduped).
+  - **Daily plan (09:00) & review (19:00):** once per day, human Hinglish digest in chat.
+  - **HTTPS Watchlist:** `watch https://…`, `watchlist`, `unwatch …` — hidden background WebView reads page text, compares a local SHA-256 hash every 10 minutes, and alerts only on change. No third-party upload, HTTPS-only.
+  - **Goal Autopilot:** active persistent goals (`AgentRuns`) advance quietly every ≥3 minutes; sensitive steps still need explicit `Allow`.
+- **No external sending:** Autopilot never sends messages/calls on its own; it only saves, reminds, watches and reports.
+
+---
+
 ## v4.4.0 — Human replies, fast execution, confident voice
 
 - **Zero robotic words in chat:** no `Queued`, `Agent:`, `receipt`, `status`, `step(s)` or `NOT CONFIRMED` lines. Simple Hinglish only: `"Bss abhi krta hu sir… volume 45%, gaana play bhej diya. Phone se OK aate hi batata hoon."` → after the phone confirms, the same chat bubble becomes `"Done boss. volume 45%, gaana play ho gaya."`

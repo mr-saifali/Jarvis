@@ -205,6 +205,27 @@ object ExecutionStore {
         persist()
     }
 
+    /** Background ka chhota apne-aap update — sirf Marcus ka bubble, user bubble nahi. */
+    fun note(message: String, source: String = "Background") {
+        val now = System.currentTimeMillis()
+        val id = "session-${sequence.incrementAndGet()}"
+        val entry = WorkbenchEntry(
+            id = id,
+            prompt = "",
+            mode = AutonomyMode.AUTO,
+            source = source,
+            createdAt = now,
+            events = listOf(ExecutionEvent(source, message, now, CommandState.BRAIN_ANSWER)),
+            outcome = CommandOutcome(
+                message = message,
+                state = CommandState.BRAIN_ANSWER,
+                profile = OperatorProfile()
+            )
+        )
+        synchronized(this) { _entries.update { (listOf(entry) + it).take(MAX_SESSION_ENTRIES) } }
+        persist()
+    }
+
     /** Drops [id] and every newer entry (edit-a-prompt flow). List is newest-first. */
     fun truncateFrom(id: String) {
         synchronized(this) {

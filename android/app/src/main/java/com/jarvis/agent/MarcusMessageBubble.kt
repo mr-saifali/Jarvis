@@ -114,8 +114,8 @@ fun MarcusMessageBubble(
         skipInitial = entranceSeen("user-${entry.id}")
     ) { markEntranceSeen("user-${entry.id}") }
     Column(modifier = Modifier.fillMaxWidth()) {
-        // User turn
-        Column(
+        // User turn (background updates have no user bubble)
+        if (entry.prompt.isNotBlank()) Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {

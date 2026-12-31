@@ -113,6 +113,11 @@ class MarcusConfig(context: Context) {
         get() = prefs.getString("tts_voice_name", "")?.trim().orEmpty()
         set(value) = prefs.edit().putString("tts_voice_name", value.trim()).apply()
 
+    /** Background Autopilot: notifications, due nudges, daily brief, watchlist, goals. */
+    var backgroundAutopilot: Boolean
+        get() = prefs.getBoolean("background_autopilot", true)
+        set(value) = prefs.edit().putBoolean("background_autopilot", value).apply()
+
     /** Safe, non-sensitive commands can execute directly on Android without a cloud round-trip. */
     var localFirst: Boolean
         get() = prefs.getBoolean("local_first", true)
