@@ -19,10 +19,8 @@ object BackgroundWatchlist {
     private const val MAX_ITEMS = 20
     private const val CHECK_INTERVAL_MS = 10 * 60_000L
 
-    private val PRICE_RX = Regex(
-        """(?:₹|\$|€|£|INR\s*|USD\s*)\s*[\d,]+(?:\.\d{1,2})?|\b\d{1,3}(?:\.\d+)?\s*%\s*off\b""",
-        RegexOption.IGNORE_CASE
-    )
+    private val CURRENCY_RX = Regex("""(?:₹|\$|€|£|INR\s*|USD\s*)\s*[\d,]+(?:\.\d{1,2})?""", RegexOption.IGNORE_CASE)
+    private val DISCOUNT_RX = Regex("""\b\d{1,3}(?:\.\d+)?\s*%\s*off\b""", RegexOption.IGNORE_CASE)
     private val NUM_RX = Regex("""[\d,]+(?:\.\d+)?""")
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -37,8 +35,11 @@ object BackgroundWatchlist {
         url.protocol.equals("https", ignoreCase = true) && url.host.isNotBlank()
     }.getOrDefault(false)
 
-    /** Page ke visible text se pehli price / discount nikalta hai (local, pure). */
-    fun extractPrice(text: String): String? = PRICE_RX.find(text)?.value?.trim()
+    /** Page ke visible text se sabse kam currency price (ya discount) nikalta hai. */
+    fun extractPrice(text: String): String? {
+        val prices = CURRENCY_RX.findAll(text).map { it.value.trim() }.toList()
+        return prices.minByOrNull { priceNumber(it) } ?: DISCOUNT_RX.find(text)?.value?.trim()
+    }
 
     /** Competitor watch ke liye query wali pehli line, warna pehli matlabi line. */
     fun extractCompetitorLine(text: String, query: String = ""): String? {
