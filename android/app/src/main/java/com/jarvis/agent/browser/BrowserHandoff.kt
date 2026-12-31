@@ -24,7 +24,7 @@ object BrowserHandoff {
         RegexOption.IGNORE_CASE
     )
     val fileRx = Regex(
-        """type\s*[:=]\s*["']?file|choose file|upload (?:a )?file|select file|input type="file"""",
+        """["']?type["']?\s*[:=]\s*["']?file|file upload|choose file|upload (?:a )?file|select file|input[^>]*type\s*=\s*["']?file""",
         RegexOption.IGNORE_CASE
     )
     val paymentRx = Regex(

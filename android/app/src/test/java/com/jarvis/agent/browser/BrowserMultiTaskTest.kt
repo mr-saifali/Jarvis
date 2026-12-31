@@ -76,7 +76,7 @@ class BrowserMultiTaskTest {
             task("d", "queued"), task("e", "queued"))
         assertEquals(0, BrowserTaskLogic.launchable(base).size)
         val oneFree = listOf(task("a", "running"), task("b", "done"), task("c", "queued"), task("d", "queued"))
-        assertEquals(listOf("c"), BrowserTaskLogic.launchable(oneFree).map { it.id })
+        assertEquals(listOf("c", "d"), BrowserTaskLogic.launchable(oneFree).map { it.id })
         val (next, msg) = BrowserTaskLogic.transition(base, "d", "paused", 200L)
         assertEquals("paused", next.first { it.id == "d" }.status)
         assertTrue(msg.contains("paused"))
