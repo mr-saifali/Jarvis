@@ -24,8 +24,8 @@ object OnDeviceMemory {
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun snapshot(c: Context): PersonalMemory.Snapshot {
-        val root = runCatching { JSONObject(prefs(c).getString(KEY_STATE, "{}")) }
-            .getOrDefault(JSONObject())
+        val rawState = prefs(c).getString(KEY_STATE, "{}") ?: "{}"
+        val root = runCatching { JSONObject(rawState) }.getOrDefault(JSONObject())
         val rawFounder = root.optString("founderName", "Sir") as String?
         val founderName = rawFounder?.takeIf { it.isNotBlank() } ?: "Sir"
         val places = mutableListOf<PersonalMemory.Place>()

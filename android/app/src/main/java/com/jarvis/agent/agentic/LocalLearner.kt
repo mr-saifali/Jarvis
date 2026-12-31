@@ -112,7 +112,7 @@ object LocalLearner {
         now: Long
     ): PersonalMemory.Snapshot {
         if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return snap
-        if (now - snap.lastSampleAt < MIN_SAMPLE_INTERVAL_MS) return snap
+        if (snap.lastSampleAt > 0L && now - snap.lastSampleAt < MIN_SAMPLE_INTERVAL_MS) return snap
         val anchors = snap.anchors.toMutableList()
         val idx = anchors.indexOfFirst {
             PersonalMemory.distanceMeters(lat, lng, it.lat, it.lng) <= ANCHOR_RADIUS_METERS
