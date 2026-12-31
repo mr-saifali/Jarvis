@@ -153,6 +153,13 @@ object HarnessAgent {
         "browser_research" -> "Multi-site research brief bana raha hoon"
         "browser_visual" -> "Page ka visual/layout check kar raha hoon"
         "browser_handoff" -> "Browser handoff sambhal raha hoon"
+        "github_status" -> "GitHub dev readiness check kar raha hoon"
+        "github_push" -> "GitHub pe Allow ke baad push kar raha hoon"
+        "github_pr" -> "GitHub PR khol raha hoon"
+        "github_merge" -> "CI check ke baad GitHub PR merge kar raha hoon"
+        "deck_list" -> "Cloud screen elements dekh raha hoon"
+        "deck_add" -> "Cloud screen element jod raha hoon"
+        "deck_refresh" -> "Cloud screen elements refresh kar raha hoon"
         "code_search" -> "Code me search kar raha hoon"
         "dev_sandbox" -> "Sandbox me command chala raha hoon"
         else -> name.replace('_', ' ')

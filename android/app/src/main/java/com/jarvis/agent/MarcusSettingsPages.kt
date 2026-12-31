@@ -248,6 +248,7 @@ internal fun MemoryPage(
             item { PersonalMemoryCard(context) }
             item { SaifOSCard(context) }
             item { BrowserMultiTaskCard(context) }
+            item { CloudDeckCard(context) }
             item {
                 MarcusCard {
                     OutlinedTextField(
@@ -1955,6 +1956,34 @@ private fun BrowserMultiTaskCard(context: Context) {
             "Commands: browser task <goal> @https://... · browser tasks · browser results <id> · " +
                 "browser task pause <id> · browser task resume <id> · browser research <goal> @url1 @url2 · " +
                 "browser visual · browser sessions · browser resume · browser handoff · browser brief",
+            color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp
+        )
+    }
+}
+
+/** Cloud-backed screen elements: small cached JSON from the Brain, light phone load. */
+@Composable
+private fun CloudDeckCard(context: Context) {
+    val cached = com.jarvis.agent.agentic.CloudDeckStore.cache(context)
+    val now = System.currentTimeMillis()
+    val custom = com.jarvis.agent.agentic.CloudDeckStore.cards(context)
+    MarcusCard {
+        Text("Cloud screen elements", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        Text(
+            "Cloud par rakhe elements — phone par sirf chhota encrypted JSON cache, naya APK ya heavy on-device load nahi. " +
+                "Voice se jodo: 'deck add <title> /api/founder/board'.",
+            color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp
+        )
+        Text("Custom elements: ${custom.size} · Cached: ${cached.size}",
+            color = MarcusColors.current.text, fontSize = 12.sp)
+        cached.take(6).forEach { r ->
+            val mark = if (com.jarvis.agent.agentic.CloudDeckLogic.isStale(r, now)) "purana cache" else "fresh"
+            Text("• ${r.card.title.take(48)} → ${r.card.endpoint} [$mark, ${r.payload.length} chars]",
+                color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp)
+        }
+        Text(
+            "Commands: github status · github pe feature banao: <goal> · github prs · github merge <n> · " +
+                "deck · deck add <title> /api/... · deck refresh · deck remove <id>",
             color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp
         )
     }

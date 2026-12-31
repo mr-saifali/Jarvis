@@ -58,8 +58,8 @@ test("founder tools are wired into the Harness catalogue", async () => {
   const phoneNames = PHONE_TOOLS.map((t) => t.name);
   for (const n of ["browser_inspect", "code_search", "dev_sandbox"]) assert.ok(phoneNames.includes(n));
   assert.equal(SERVER_TOOLS.length, 18);
-  assert.equal(PHONE_TOOLS.length, 52);
-  assert.equal(ALL_TOOLS.length, 70);
+  assert.equal(PHONE_TOOLS.length, 59);
+  assert.equal(ALL_TOOLS.length, 77);
 
   const store = tempStore();
   const saved = await runServerTool("founder_capture", { text: "followup: Client ko proposals bhejna kal" }, { store, deviceId: "p1" });

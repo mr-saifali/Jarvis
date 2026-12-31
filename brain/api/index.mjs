@@ -44,6 +44,8 @@ import {
   runEphemeralTerminal,
   sandboxProviderStatus
 } from "../src/sandbox/terminal.mjs";
+import { createGithubAgent } from "../src/github/github-agent.mjs";
+import { createCloudDeck } from "../src/cloud/deck.mjs";
 import { failureHint } from "../src/llm/failure-hints.mjs";
 
 // Optional subsystems load only when their routes are hit. The phone uses a
@@ -337,7 +339,9 @@ export function createApiHandler(
     capabilityEnv = process.env,
     capabilityVerification = {},
     codeEnv = process.env,
-    codeIntelligenceFactory = null
+    codeIntelligenceFactory = null,
+    githubEnv = process.env,
+    githubFetch = globalThis.fetch
   } = {}
 ) {
   // Lazy construction keeps existing deployments default-deny and lets tests
@@ -638,6 +642,43 @@ export function createApiHandler(
             ok: false,
             error: safeMessage ? error.message : "Code intelligence request could not be completed.",
             code: error?.code || "CODE_INTELLIGENCE_ERROR"
+          });
+        }
+      }
+
+      // Voice-driven GitHub dev agent + lightweight cloud deck cards.
+      // Token is server-side only; every write requires explicit phone Allow and
+      // merges additionally require green CI check runs.
+      if (pathname.startsWith("/api/github/") || pathname === "/api/deck" || pathname === "/api/deck/data") {
+        if (!identity && !authUserId) return denied();
+        try {
+          const agent = createGithubAgent({ env: githubEnv, fetchImpl: githubFetch });
+          const deck = createCloudDeck({ env: githubEnv, store, githubAgent: agent });
+          if (method === "GET" && pathname === "/api/github/status") return sendJson(res, 200, agent.status());
+          if (method === "GET" && pathname === "/api/github/prs") {
+            return sendJson(res, 200, await agent.listPullRequests({ limit: Number(urlObj.searchParams.get("limit")) || 8 }));
+          }
+          if (method === "GET" && pathname === "/api/deck") return sendJson(res, 200, deck.catalog());
+          if (method === "GET" && pathname === "/api/deck/data") {
+            return sendJson(res, 200, await deck.data(urlObj.searchParams.get("id"), { deviceId: identity || undefined }));
+          }
+          if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Method not allowed", code: "METHOD_NOT_ALLOWED" });
+          const body = await readBody(req, 250_000);
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            return sendJson(res, 400, { ok: false, error: "A JSON object is required", code: "INVALID_GITHUB_REQUEST" });
+          }
+          if (body.deviceId !== undefined && (!identity || body.deviceId !== identity)) return denied();
+          if (pathname === "/api/github/commit") return sendJson(res, 200, await agent.commit(body));
+          if (pathname === "/api/github/pr") return sendJson(res, 200, await agent.createPr(body));
+          if (pathname === "/api/github/merge") return sendJson(res, 200, await agent.merge(body));
+          return sendJson(res, 404, { ok: false, error: "Unknown endpoint", code: "NOT_FOUND" });
+        } catch (error) {
+          const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 502;
+          const safeMessage = status < 500 || /SETUP|TOKEN|APPROVAL|CI_|MERGE|GITHUB_TOKEN/i.test(error?.code || "");
+          return sendJson(res, status, {
+            ok: false,
+            error: safeMessage ? String(error?.message || "GitHub request failed").slice(0, 300) : "GitHub request could not be completed.",
+            code: error?.code || "GITHUB_AGENT_ERROR"
           });
         }
       }

@@ -139,6 +139,31 @@ object BackgroundCommands {
                     AutopilotLog.modulesStatus(context) + " Quiet hours 22:00–07:00 me chup rehta hoon."
             } else "Sir, background autopilot band hai. 'background on' bolo to wapas shuru kar dunga."
         }
+        com.jarvis.agent.agentic.GithubLogic.statusRx.matchEntire(p)?.let { return com.jarvis.agent.agentic.GithubAgent.status(context) }
+        com.jarvis.agent.agentic.GithubLogic.prsRx.matchEntire(p)?.let { return com.jarvis.agent.agentic.GithubAgent.prs(context) }
+        com.jarvis.agent.agentic.GithubLogic.mergeRx.matchEntire(p)?.let { m ->
+            return com.jarvis.agent.agentic.GithubAgent.merge(context, m.groupValues[1].toInt())
+        }
+        com.jarvis.agent.agentic.GithubLogic.featureRx.matchEntire(p)?.let { m ->
+            return com.jarvis.agent.agentic.GithubAgent.feature(context, m.groupValues[1])
+        }
+        if (Regex("""^(?:cloud\s+)?(?:deck|cloud\s+cards?|cloud\s+elements?)(?:\s+(?:list|dekho))?$""", RegexOption.IGNORE_CASE).matches(p)) {
+            val cached = com.jarvis.agent.agentic.CloudDeckStore.cache(context)
+            return if (cached.isEmpty()) com.jarvis.agent.agentic.CloudDeckSync.refresh(context)
+            else com.jarvis.agent.agentic.CloudDeckLogic.summary(cached, System.currentTimeMillis())
+        }
+        Regex("""^(?:cloud\s+)?(?:deck|cloud\s+card)\s+(?:add|jodo|jod\s+do)\s+(.+)$""", RegexOption.IGNORE_CASE).matchEntire(p)?.let { m ->
+            val card = com.jarvis.agent.agentic.CloudDeckLogic.parseAdd(m.groupValues[1])
+                ?: return "Format: 'deck add <title> /api/founder/board' (sirf allow-listed endpoints)."
+            val msg = com.jarvis.agent.agentic.CloudDeckStore.add(context, card)
+            return "$msg ${com.jarvis.agent.agentic.CloudDeckSync.refresh(context, card.id)}"
+        }
+        Regex("""^(?:cloud\s+)?(?:deck|cloud\s+card)\s+(?:remove|hatao)\s+(.+)$""", RegexOption.IGNORE_CASE).matchEntire(p)?.let { m ->
+            return com.jarvis.agent.agentic.CloudDeckStore.remove(context, m.groupValues[1])
+        }
+        Regex("""^(?:cloud\s+)?(?:deck|cloud\s+card)\s+refresh(?:\s+(.+))?$""", RegexOption.IGNORE_CASE).matchEntire(p)?.let { m ->
+            return com.jarvis.agent.agentic.CloudDeckSync.refresh(context, m.groupValues[1].orEmpty())
+        }
         com.jarvis.agent.browser.BrowserCommands.handle(context, p)?.let { return it }
         com.jarvis.agent.agentic.ExecutionEngine.handle(context, p)?.let { return it }
         com.jarvis.agent.agentic.LearningEngine.handle(context, p)?.let { return it }

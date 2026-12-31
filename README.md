@@ -29,6 +29,15 @@ Built around `identity/SAIF.md` + `identity/MARCUS.md` — one owner (Saif), evi
 - **Smart handoff (`BrowserHandoff` + `browser_handoff`):** CAPTCHA, login/OTP, file upload, payment and bot-block pages are detected automatically → that tab is shown on screen (`browser_show`), the task is paused with a checkpoint and a heads-up notice, and `browser resume` returns it to the background and continues from the checkpoint. No bypassing, no passwords/OTPs/PINs/card numbers ever typed.
 - **Brain harness tools:** 5 new phone tools (`browser_tasks`, `browser_checkpoint`, `browser_research`, `browser_visual`, `browser_handoff`) + optional `task_id` on all browser actions to address a specific parallel task tab; harness prompt updated for multi-task, checkpoint and handoff discipline. Verification rule unchanged: never claim a page action succeeded without `browser_page_text` / `browser_read_dom`.
 
+### Voice-driven GitHub dev agent (build → Allow → push → PR → CI → merge)
+- **Voice se code:** `"github pe feature banao: <goal>"` hands the goal to the Harness (`code_search`, `dev_sandbox`), then commits via `github_push` on an `arena/marcus-*` branch (never `main`), opens a PR via `github_pr`, and only merges when Saif explicitly says `"github merge <n>"`.
+- **Hard gates:** phone heads-up **Allow** for every push/PR/merge; GitHub token is server-side only (`JARVIS_GITHUB_TOKEN` in Vercel env, never sent from the phone); one configured repo (`JARVIS_GITHUB_REPO`); bounded text files only (no secrets/binaries/`.env`); no force-push; merge requires green CI check runs and clean mergeable state. Readiness: `"github status"`, `"github prs"`.
+- **Honest setup:** if `JARVIS_GITHUB_TOKEN` is not set on the Brain server, the agent reports setup required and performs no GitHub write. Nudge / Dynamic Island behavior is **unchanged**.
+
+### Cloud screen elements (light phone, more elements)
+- **Cloud Deck (`CloudDeck`, `CloudDeckSync`):** add extra screen cards backed by allow-listed Brain endpoints — `"deck"`, `"deck add <title> /api/founder/board"`, `"deck refresh"`, `"deck remove <id>"`, plus `deck_list` / `deck_add` / `deck_refresh` harness tools. Server env `JARVIS_CLOUD_DECK` can add catalog cards without a new APK.
+- **Low phone load:** the phone stores only card metadata plus small bounded encrypted JSON snapshots (≤4000 chars/card, ≤12 cards, TTL, offline "purana cache" label) — no extra WebView, no heavy native compute, 0 Brain tokens to display.
+
 ---
 
 ## v4.7.1 — Zero-Token Self-Learning (learns automatically, local-only, bounded)

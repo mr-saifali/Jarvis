@@ -252,6 +252,37 @@ class MarcusApiClient(private val config: MarcusConfig) {
         else postJson(path, body ?: JSONObject(), readTimeoutMs = readTimeoutMs)
     }
 
+    /** Voice-driven GitHub dev agent (writes are Allow-gated on the phone + CI-gated on the Brain). */
+    suspend fun githubStatus(): JSONObject = withContext(Dispatchers.IO) {
+        requestWithoutBody("GET", "/api/github/status")
+    }
+
+    suspend fun githubPullRequests(): JSONObject = withContext(Dispatchers.IO) {
+        requestWithoutBody("GET", "/api/github/prs")
+    }
+
+    suspend fun githubCommit(branch: String, message: String, files: org.json.JSONArray, base: String = ""): JSONObject =
+        withContext(Dispatchers.IO) {
+            postJson("/api/github/commit", JSONObject()
+                .put("confirm", "GITHUB_PUSH").put("approval", true)
+                .put("branch", branch).put("message", message).put("files", files)
+                .put("base", base).put("deviceId", config.deviceId), readTimeoutMs = 60_000)
+        }
+
+    suspend fun githubPr(branch: String, title: String, body: String = "", base: String = ""): JSONObject =
+        withContext(Dispatchers.IO) {
+            postJson("/api/github/pr", JSONObject()
+                .put("confirm", "GITHUB_PUSH").put("approval", true)
+                .put("branch", branch).put("title", title).put("body", body)
+                .put("base", base).put("deviceId", config.deviceId), readTimeoutMs = 45_000)
+        }
+
+    suspend fun githubMerge(number: Int, sha: String = ""): JSONObject = withContext(Dispatchers.IO) {
+        postJson("/api/github/merge", JSONObject()
+            .put("confirm", "GITHUB_MERGE").put("approval", true)
+            .put("number", number).put("sha", sha).put("deviceId", config.deviceId), readTimeoutMs = 60_000)
+    }
+
     /** Read-only code search on the Brain (explicit READ_CODE confirmation). */
     suspend fun codeSearch(query: String, path: String = ""): JSONObject = withContext(Dispatchers.IO) {
         postJson(

@@ -208,6 +208,27 @@ class PhoneToolRunner(context: Context) {
             val missed = AutoReplyMode.stop(app)
             "Auto-reply off. Messages while away: ${missed.joinToString().ifBlank { "none" }}"
         }
+        "github_status" -> GithubAgent.status(app)
+        "github_push" -> {
+            val files = a.optJSONArray("files") ?: org.json.JSONArray()
+            GithubAgent.push(app, a.optString("branch"), a.optString("message"), files, a.optString("base", ""))
+        }
+        "github_pr" -> GithubAgent.openPr(app, a.optString("branch"), a.optString("title"), a.optString("body", ""), a.optString("base", ""))
+        "github_merge" -> {
+            val number = a.optInt("number", 0)
+            if (number <= 0) "Positive PR number required."
+            else GithubAgent.merge(app, number, a.optString("sha", ""))
+        }
+        "deck_list" -> CloudDeckLogic.summary(CloudDeckStore.cache(app), System.currentTimeMillis()) +
+            "\nAllow-listed cloud endpoints: " + CloudDeckLogic.allowlist.joinToString(", ")
+        "deck_add" -> {
+            val title = a.optString("title")
+            val card = CloudDeckLogic.validate(CloudDeckLogic.Card(
+                CloudDeckLogic.slug(title), title, a.optString("endpoint"), a.optInt("refresh_sec", 600)
+            )) ?: "Sirf allow-listed Brain endpoints cloud card ban sakte hain: " + CloudDeckLogic.allowlist.take(5).joinToString(", ")
+            CloudDeckStore.add(app, card)
+        }
+        "deck_refresh" -> CloudDeckSync.refresh(app, a.optString("id", ""))
         else -> "Unknown phone tool $name"
         }
     }
