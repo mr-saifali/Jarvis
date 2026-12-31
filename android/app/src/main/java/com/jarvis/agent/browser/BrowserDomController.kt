@@ -8,7 +8,7 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
-import android.view.MeasureSpec
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JsResult
@@ -590,7 +590,7 @@ object BrowserDomController {
                 val h = (740f * density).toInt().coerceAtLeast(400)
                 val oldW = view.width
                 val oldH = view.height
-                view.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+                view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
                 view.layout(0, 0, w, h)
                 val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
                 try {
