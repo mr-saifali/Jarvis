@@ -595,8 +595,11 @@ export function createApiHandler(
               ok: true,
               usage: settings.arenaUsage || {},
               guard,
+              cacheReadTokens: Number(settings.arenaUsage?.cacheReadTokens || 0),
+              cachedCalls: Number(settings.arenaUsage?.cachedCalls || 0),
               digest: `Arena aaj: $${summary.today.spendUsd.toFixed(4)} kharch, ${summary.today.tasks} kaam, ` +
                 `${summary.today.leads} leads, $${summary.today.earnedUsd.toFixed(2)} attributed. ` +
+                `Prompt cache: ${Number(settings.arenaUsage?.cacheReadTokens || 0)} tokens read. ` +
                 `${guard.low || guard.exhausted ? guard.warning : "Balance theek hai (estimated)."}`
             });
           }

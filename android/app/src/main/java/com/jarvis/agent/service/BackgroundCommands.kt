@@ -45,6 +45,8 @@ object BackgroundCommands {
 
     suspend fun handle(context: Context, prompt: String): String? {
         val p = prompt.trim()
+        // Local facts: 0 network calls, 0 Brain tokens.
+        com.jarvis.agent.agentic.LocalFacts.answer(p)?.let { return it }
         watchRx.matchEntire(p)?.let { return BackgroundWatchlist.add(context, it.groupValues[1]) }
         smartWatchRx.matchEntire(p)?.let { m ->
             val mode = m.groupValues[1].lowercase()

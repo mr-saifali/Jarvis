@@ -132,4 +132,15 @@ class SaifOSTest {
         assertTrue(CloudDeckLogic.allowlist.contains("/api/roi/digest"))
         assertTrue(CloudDeckLogic.allowlist.contains("/api/arena/usage"))
     }
+
+    @Test
+    fun localFactsAnswerTimeAndDayWithoutBrain() {
+        val fixed = 1798700000000L
+        val time = LocalFacts.answer("kitne baje hua", fixed).orEmpty()
+        assertTrue(time.contains("IST"))
+        val day = LocalFacts.answer("aaj kaun sa din hai", fixed).orEmpty()
+        assertTrue(day.contains("hai"))
+        assertNull(LocalFacts.answer("kitne baje hua aur weather batao", fixed))
+        assertNull(LocalFacts.answer("github pr merge karo", fixed))
+    }
 }

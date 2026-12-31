@@ -150,25 +150,40 @@ async function callAnthropic(p, { system, transcript, tools, maxTokens, signal }
   };
 }
 
-async function callOpenAICompatible(p, { system, transcript, tools, maxTokens, signal }) {
+async function callOpenAICompatible(p, { system, transcript, tools, maxTokens, signal, env = process.env }) {
   const isOpenAI = p.name === "openai";
   const useMaxTokens = p.name === "arena" ? !isOpenAI : !(isOpenAI || !p.effort);
-  const res = await fetch(`${p.baseUrl}/chat/completions`, {
-    method: "POST",
-    redirect: "error",
-    signal,
-    headers: { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` },
-    body: JSON.stringify({
-      model: p.model,
-      messages: toOpenAI(system, transcript),
-      ...(tools.length ? {
-        tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
-        tool_choice: "auto"
-      } : {}),
-      ...(useMaxTokens ? { max_tokens: maxTokens } : { max_completion_tokens: maxTokens }),
-      ...(p.effort ? { reasoning_effort: p.effort } : {})
-    })
+  // Prompt-cache hint for gateway-compatible endpoints (Arena/OpenRouter-style).
+  // Byte-stable system prefix + cache_control lets supported contestant models
+  // reuse the cached context on follow-ups; unknown fields are ignored or
+  // retried without below so a strict provider never breaks the call.
+  const wantCache = p.name === "arena" && String(env.JARVIS_PROMPT_CACHE ?? "true") !== "false";
+  const buildBody = (cache) => ({
+    model: p.model,
+    messages: toOpenAI(system, transcript),
+    ...(cache ? { cache_control: { type: "ephemeral" } } : {}),
+    ...(tools.length ? {
+      tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
+      tool_choice: "auto"
+    } : {}),
+    ...(useMaxTokens ? { max_tokens: maxTokens } : { max_completion_tokens: maxTokens }),
+    ...(p.effort ? { reasoning_effort: p.effort } : {})
   });
+  let res = await fetch(`${p.baseUrl}/chat/completions`, {
+    method: "POST", redirect: "error", signal,
+    headers: { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` },
+    body: JSON.stringify(buildBody(wantCache))
+  });
+  if (wantCache && (res.status === 400 || res.status === 422)) {
+    const retryText = await res.clone().text().catch(() => "");
+    if (/cache_control|cache/i.test(retryText)) {
+      res = await fetch(`${p.baseUrl}/chat/completions`, {
+        method: "POST", redirect: "error", signal,
+        headers: { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` },
+        body: JSON.stringify(buildBody(false))
+      });
+    }
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw providerError(p.name, p.model, res.status, data?.error?.message || JSON.stringify(data).slice(0, 300));
   const msg = data.choices?.[0]?.message || {};
@@ -222,7 +237,7 @@ export async function modelTurn({ system, transcript, tools = [], maxTokens = 20
     });
     const signal = AbortSignal.timeout(Math.max(8_000, budgetMs - attempts.length * 1_000));
     try {
-      const args = { system, transcript, tools, maxTokens: reservation.outputTokens || maxTokens, signal };
+      const args = { system, transcript, tools, maxTokens: reservation.outputTokens || maxTokens, signal, env };
       const r = p.name === "anthropic" ? await callAnthropic(p, args) : await callOpenAICompatible(p, args);
       await reservation.complete(r.usage);
       return { ...r, provider: p.name, model: p.model, attempts };

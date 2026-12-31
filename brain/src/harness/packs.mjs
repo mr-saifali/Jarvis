@@ -73,9 +73,13 @@ export function packMenu(loaded = []) {
     `${p.id}:${p.topic}${has.has(p.id) ? " [loaded]" : ""}`).join("\n")}`;
 }
 
-export function packSystem({ language, loaded = [], now = null } = {}) {
-  const stamp = (now || new Date()).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "full", timeStyle: "short" });
-  return `${PACK_INTRO}\n\n${packMenu(loaded)}\n\n# Context\nNow: ${stamp} (IST). Reply language: ${language || "Hinglish"}.`;
+/**
+ * Byte-stable static prefix — NO timestamp or per-turn values in the system
+ * prompt, so Arena / Anthropic / OpenAI prompt caches can hit on every turn.
+ * Dynamic IST clock travels in a trailing user line instead (see runHarness).
+ */
+export function packSystem({ language, loaded = [] } = {}) {
+  return `${PACK_INTRO}\n\n${packMenu(loaded)}\n\n# Context\nReply language: ${language || "Hinglish"}.`;
 }
 
 export function activeToolsFor(loaded = []) {
