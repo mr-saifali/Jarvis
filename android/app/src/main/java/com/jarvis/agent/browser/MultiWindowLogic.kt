@@ -30,7 +30,7 @@ object MultiWindowLogic {
         data class AddApp(val app: String) : Command()
         data class Expand(val target: String) : Command()
         data class Shrink(val target: String = "") : Command()
-        data class Tile : Command()
+        class Tile : Command()
         data class Close(val target: String = "") : Command()
         data class Switch(val target: String) : Command()
     }
