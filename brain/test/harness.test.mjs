@@ -51,18 +51,18 @@ test("phone tool round-trip and fallback from Anthropic 529 to OpenAI", async ()
   } finally { globalThis.fetch = realFetch; }
 });
 
-test("Saif's identity and loyalty charter reach the model", async () => {
+test("Saif's persona intro and data-pack catalog reach the model; charter loads on demand", async () => {
   const realFetch = globalThis.fetch;
-  let system = "";
+  const systems = [];
   globalThis.fetch = async (url, opts) => {
     const body = JSON.parse(opts.body);
-    system = body.system ? JSON.stringify(body.system) : JSON.stringify(body.messages?.[0]?.content || "");
+    systems.push(body.system ? JSON.stringify(body.system) : JSON.stringify(body.messages?.[0]?.content || ""));
     return new Response(JSON.stringify({ content: [{ type: "text", text: "Haan Saif." }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 3 } }), { status: 200 });
   };
   try {
     await runHarness({ goal: "main kaun hoon?", store: {}, env: { ...baseEnv, JARVIS_AGENT_PROVIDERS: "anthropic" } });
   } finally { globalThis.fetch = realFetch; }
-  assert.match(system, /personal OS/);
-  assert.match(system, /I AM SAIF/);
-  assert.match(system, /never a boss/);
+  assert.match(systems[0], /personal OS/);
+  assert.match(systems[0], /Available data packs/);
+  assert.match(systems[0], /persona:identity,loyalty,safety/);
 });
