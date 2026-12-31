@@ -229,7 +229,7 @@ class MarcusNotificationService : NotificationListenerService() {
         if (!com.jarvis.agent.agentic.AutoReplyMode.onMessage(
                 applicationContext, sbn.packageName, appLabel, title, isGroup, title, text
             )) return
-        com.jarvis.agent.agentic.OnDeviceMemory.observeIncoming(applicationContext, sender)
+        com.jarvis.agent.agentic.OnDeviceMemory.observeIncoming(applicationContext, sender, text)
         val base = com.jarvis.agent.agentic.AutoReplyBrain.PersonalContext(
             senderAddress = com.jarvis.agent.agentic.OnDeviceMemory.addressFor(applicationContext, sender),
             founderName = com.jarvis.agent.agentic.OnDeviceMemory.founderName(applicationContext),

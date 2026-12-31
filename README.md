@@ -8,6 +8,14 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ---
 
+## v4.7.1 — Zero-Token Self-Learning (learns automatically, local-only, bounded)
+
+- **Khud se seekhta hai, bina sikhaye:** `LocalLearner` har allowed 1:1 message, founder command, local operator profile aur already-fetched GPS fix se automatically seekhta hai — naive teaching commands ki zarurat nahi. Example: Maa ka `"Saif kahan ho?"` se Marcus khud aapka naam **Saif** seekh leta hai; `"Ravi ko message bhej"` se Ravi ko contact ke roop me pehchanta hai; baar-baar aane wale GPS points 120 m radius me offline place clusters banate hain (naam sirf aap de sakte ho).
+- **Token / load discipline:** learning path me **0 Brain tokens, 0 LLM calls, 0 network calls, 0 extra GPS requests** — pure deterministic on-device logic on existing hooks (`MarcusCommandProcessor.process`, `MarcusNotificationService`, `LocationSkill.current`). Har notification par ek chhota capped prefs write; GPS samples 30 s throttled; topics ≤12, commands ≤24, anchors ≤10, styles ≤80, places ≤40, facts ≤80; koi message body long-term store nahi hoti. Teaching/fast commands `LOCAL_ANSWER` me hi finalize hote hain, Brain ko bheje bina.
+- **`personal memory`** ab auto-learned signal count, sabse common topic aur frequent place clusters bhi dikhata hai — sab isi phone me.
+
+---
+
 ## v4.7.0 — On-device Genius Learner, Live Place for Family, Schedule-aware Replies (zero personal-cloud upload)
 
 - **"Saif kahan ho?" from Maa:** `MarcusNotificationService` reads live GPS on the phone (`LocationSkill.current`), matches it against Marcus's **own saved place book** (`OnDeviceMemory` + `PersonalMemory.nearestPlace`, offline Haversine) and replies with the exact place name, e.g. `"Ji Maa, Sir abhi 'Boring Road, Patna' par hain (live location)… — Marcus"`. System Geocoder (which may hit a network service) is **off by default** and opt-in only; if no saved place and no permission/fix, Marcus honestly says exact place could not be confirmed — never guesses. Family (Maa/Papa/Didi or learned family contacts) gets location by default; `location share on|off|family` controls it.

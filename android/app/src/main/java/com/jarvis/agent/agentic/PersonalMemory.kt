@@ -39,17 +39,31 @@ object PersonalMemory {
         val updatedAt: Long = 0L
     )
 
+    /** Offline cluster of repeated coordinates — named only by the founder. */
+    data class PlaceAnchor(
+        val lat: Double,
+        val lng: Double,
+        val hits: Int = 1,
+        val label: String = "",
+        val lastSeenAt: Long = 0L
+    )
+
     data class Snapshot(
         val founderName: String = "Sir",
         val places: List<Place> = emptyList(),
         val facts: Map<String, Fact> = emptyMap(),
         val styles: Map<String, ContactStyle> = emptyMap(),
         val corrections: Int = 0,
-        val observations: Int = 0
+        val observations: Int = 0,
+        val autoLearned: Int = 0,
+        val topics: Map<String, Int> = emptyMap(),
+        val commands: Map<String, Int> = emptyMap(),
+        val anchors: List<PlaceAnchor> = emptyList(),
+        val lastSampleAt: Long = 0L
     ) {
         val learnedCount: Int
             get() = places.size + facts.size + styles.filter { it.value.address.isNotBlank() || it.value.relation.isNotBlank() }.size +
-                (if (founderName != "Sir") 1 else 0)
+                (if (founderName != "Sir") 1 else 0) + anchors.count { it.hits >= 3 }
     }
 
     /** Haversine distance in meters — exact, offline, no geocoder/network call. */

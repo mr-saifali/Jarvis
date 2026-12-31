@@ -71,13 +71,44 @@ object OnDeviceMemory {
                 )
             }
         }
+        val topics = mutableMapOf<String, Int>()
+        runCatching {
+            val obj = root.optJSONObject("topics") ?: JSONObject()
+            obj.keys().forEach { k -> topics[k] = obj.optInt(k) }
+        }
+        val commands = mutableMapOf<String, Int>()
+        runCatching {
+            val obj = root.optJSONObject("commands") ?: JSONObject()
+            obj.keys().forEach { k -> commands[k] = obj.optInt(k) }
+        }
+        val anchors = mutableListOf<PersonalMemory.PlaceAnchor>()
+        runCatching {
+            val arr = root.optJSONArray("anchors") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                anchors.add(
+                    PersonalMemory.PlaceAnchor(
+                        lat = o.optDouble("lat"),
+                        lng = o.optDouble("lng"),
+                        hits = o.optInt("hits", 1),
+                        label = o.optString("label"),
+                        lastSeenAt = o.optLong("lastSeenAt")
+                    )
+                )
+            }
+        }
         return PersonalMemory.Snapshot(
             founderName = founderName,
             places = places,
             facts = facts,
             styles = styles,
             corrections = root.optInt("corrections"),
-            observations = root.optInt("observations")
+            observations = root.optInt("observations"),
+            autoLearned = root.optInt("autoLearned"),
+            topics = topics,
+            commands = commands,
+            anchors = anchors,
+            lastSampleAt = root.optLong("lastSampleAt")
         )
     }
 
@@ -86,6 +117,20 @@ object OnDeviceMemory {
             .put("founderName", snap.founderName)
             .put("corrections", snap.corrections)
             .put("observations", snap.observations)
+            .put("autoLearned", snap.autoLearned)
+            .put("lastSampleAt", snap.lastSampleAt)
+        val topicsObj = JSONObject()
+        snap.topics.forEach { (k, v) -> topicsObj.put(k, v) }
+        val commandsObj = JSONObject()
+        snap.commands.forEach { (k, v) -> commandsObj.put(k, v) }
+        val anchorsArr = JSONArray()
+        snap.anchors.take(LocalLearner.MAX_ANCHORS).forEach {
+            anchorsArr.put(
+                JSONObject().put("lat", it.lat).put("lng", it.lng)
+                    .put("hits", it.hits).put("label", it.label).put("lastSeenAt", it.lastSeenAt)
+            )
+        }
+        root.put("topics", topicsObj).put("commands", commandsObj).put("anchors", anchorsArr)
         val places = JSONArray()
         snap.places.take(MAX_PLACES).forEach {
             places.put(
@@ -128,20 +173,38 @@ object OnDeviceMemory {
                 "Sir, system reverse-geocode chalu kar diya. Dhyaan se: isme phone ka system service coordinates dekh sakta hai; default band hi rakha tha."
             } else "Sir, system reverse-geocode band kar diya. Ab sirf aapke phone me save kiye gaye place names use honge."
         }
-        val learned = PersonalMemory.learnFromCommand(snap, p, System.currentTimeMillis()) ?: return null
-        save(c, learned)
+        val now = System.currentTimeMillis()
+        val auto = LocalLearner.observeCommand(snap, p, now)
+        val learned = PersonalMemory.learnFromCommand(auto, p, now)
+        save(c, learned ?: auto)
         return when {
-            learned.founderName != snap.founderName -> "Sir, yaad rakh liya: aapka naam '${learned.founderName}' hai."
-            learned.corrections > snap.corrections -> "Ji sir, yaad rakh liya — aage se isi hisaab se bolunga."
+            learned?.founderName != null && learned.founderName != snap.founderName ->
+                "Sir, yaad rakh liya: aapka naam '${learned.founderName}' hai."
+            learned != null && learned.corrections > snap.corrections ->
+                "Ji sir, yaad rakh liya — aage se isi hisaab se bolunga."
             else -> null
         }
     }
 
-    /** Called for every allowed 1:1 message: increases familiarity, stores no message body. */
-    fun observeIncoming(c: Context, sender: String) {
+    /** Local operator profile → learns founder name/call sign with zero prompts. */
+    fun observeOperatorProfile(c: Context, name: String, callSign: String) {
         val snap = snapshot(c)
-        val next = PersonalMemory.observeIncoming(snap, sender, System.currentTimeMillis())
-        if (next.observations != snap.observations || next.styles != snap.styles) save(c, next)
+        val next = LocalLearner.observeProfile(snap, name, callSign)
+        if (next.founderName != snap.founderName) save(c, next)
+    }
+
+    /** Called for every allowed 1:1 message: learns locally, stores no message body. */
+    fun observeIncoming(c: Context, sender: String, text: String = "") {
+        val snap = snapshot(c)
+        val next = LocalLearner.observeIncoming(snap, sender, text, System.currentTimeMillis())
+        if (next != snap) save(c, next)
+    }
+
+    /** Feeding an existing GPS fix (no extra request, no network): offline place clustering. */
+    fun observeLocationSample(c: Context, lat: Double, lng: Double, now: Long = System.currentTimeMillis()) {
+        val snap = snapshot(c)
+        val next = LocalLearner.observeLocationSample(snap, lat, lng, now)
+        if (next != snap) save(c, next)
     }
 
     fun addressFor(c: Context, sender: String): String = PersonalMemory.addressFor(sender, snapshot(c))
@@ -176,7 +239,8 @@ object OnDeviceMemory {
         val snap = snapshot(c)
         val existing = snap.places.filter { !it.name.equals(clean, ignoreCase = true) }
         val updated = existing + PersonalMemory.Place(clean, lat, lng, System.currentTimeMillis())
-        save(c, snap.copy(places = updated.takeLast(MAX_PLACES)))
+        val labelled = LocalLearner.labelAnchor(snap, clean, lat, lng)
+        save(c, labelled.copy(places = updated.takeLast(MAX_PLACES)))
         return "Sir, '$clean' phone me save kar liya (sirf isi device par, cloud par nahi). Ab jab koi 'kahan ho' puchega to yahi exact naam bhejunga."
     }
 
@@ -194,6 +258,7 @@ object OnDeviceMemory {
         return "Sir, on-device personal memory: ${s.learnedCount} cheezein yaad hain " +
             "(naam: '${s.founderName}', ${s.places.size} places, ${s.facts.size} facts, ${s.styles.size} logon ke style), " +
             "${s.observations} messages se seekha, ${s.corrections} baar aapne sikhaya. " +
+            "Khud se: ${LocalLearner.stats(s)} " +
             "Location sharing: ${locationPolicy(c)}, system geocode: ${if (systemGeocodeEnabled(c)) "on" else "band"}. " +
             "Sab data sirf isi phone me hai — cloud par kuch nahi bheja."
     }
