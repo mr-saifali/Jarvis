@@ -111,6 +111,33 @@ effort, persistent mode, critic flag; the app's Settings shows providers too).
   a run can resume later. Nothing runs invisibly in the background, and
   sensitive phone actions still require Allow.
 
+### Tier 1: outcome/ROI, evidence gate, 0-token wins, Arena balance guard
+
+- **Outcome & ROI ledger** (`src/harness/roi.mjs`): every harness run records goal,
+  tokens, estimated USD, successful tool calls, verified result and outcome tag
+  (`kaam aaya / bacha / nahi` → `earned/saved/lead/client/content/shipped/none`).
+  `GET /api/roi`, `GET /api/roi/digest`, `POST /api/roi/outcome`; Cloud Deck card
+  `roi` shows “Aaj kharch ₹X → N kaam done, M leads, ₹Y attributed”, and the
+  daily briefing includes the same deterministic line (0 Brain tokens).
+- **Evidence-gated money actions** (`src/harness/verify.mjs`): claims of invoices,
+  payment links, bookings, leads or published posts require a confirmed tool
+  acknowledgement — pending handoffs, `waiting_user`, approval prompts and
+  refused/failed tool results always produce an honest caveat instead.
+- **Win → 0-token routine** (`LearningEngine` + `ExecutionEngine` on Android,
+  `winRoutines` in Brain settings): a verified win with safe read/open/remember
+  steps is saved deterministically and replayed on a matching goal with
+  0 Brain tokens (`GET /api/routines`, `POST /api/routines/replay`, voice
+  `win routine: <goal> | <step1>,<step2>`). Sending, paying, submitting and
+  booking tools are never replayed.
+- **Real Arena Usage / balance guard**: every Arena response's actual reported
+  token usage is accumulated into the auto ($48) and direct ($15) buckets via
+  `ARENA_AUTO_BUDGET_USD`, `ARENA_DIRECT_BUDGET_USD`, `ARENA_LOW_BALANCE_USD`
+  (defaults 48 / 15 / 5). `GET /api/arena/usage` gives the daily spend digest and
+  low-balance alert; the daily briefing repeats it; once estimated balance hits
+  zero the harness hard-stops paid calls before contacting Arena. Arena does not
+  publish a balance/billing REST API, so remaining balance is an accounting
+  estimate — Billing on platform.arena.ai stays the source of truth.
+
 ### Honest limits
 
 No code here trains or replaces a frontier model: raw reasoning quality is the

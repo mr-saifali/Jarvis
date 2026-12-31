@@ -4,10 +4,19 @@
  */
 import { dailyBriefing } from "../assistant.mjs";
 import { llmComplete, llmConfig, ModelUnavailable } from "../llm/index.mjs";
+import { roiSummary } from "../harness/roi.mjs";
 
 export async function dailyBriefing2(store, device, settings, { useModel = true } = {}) {
   const zone = settings?.timezone || "Asia/Kolkata";
-  const base = await dailyBriefing(store, device, zone);
+  let base = await dailyBriefing(store, device, zone);
+  try {
+    const summary = await roiSummary(store, { env: process.env });
+    const t = summary.today;
+    const a = summary.arena;
+    const line = `Aaj ka hisaab: kharch $${t.spendUsd.toFixed(4)} (₹${(t.spendUsd * 84).toFixed(1)}) → ${t.verified}/${t.tasks} verify kaam, ${t.leads} leads, $${t.earnedUsd.toFixed(2)} attributed. ` +
+      `Arena estimated baaki: auto $${a.autoRemainingUsd.toFixed(2)}, direct $${a.directRemainingUsd.toFixed(2)}.`;
+    base = `${base}\n${line}${a.low ? `\nCHETAWANI: ${a.warning}` : ""}`;
+  } catch { /* briefing must never break on missing ROI rows */ }
   if (!useModel || !llmConfig().enabled) return { text: base, modelUsed: false };
 
   try {

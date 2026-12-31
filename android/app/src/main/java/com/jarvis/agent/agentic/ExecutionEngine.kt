@@ -230,8 +230,17 @@ object ExecutionEngine {
         }
         ExecutionLogic.shipRx.matchEntire(p)?.let { m ->
             val (next, msg) = ExecutionLogic.ship(s, m.groupValues[1], now)
-            save(c, next); return msg
+            save(c, next)
+            LearningEngine.recordVerifiedWin(c, m.groupValues[1], listOf("remember"), now)
+            return msg
         }
+        Regex("""^(?:win\s+routine|save\s+win)\s*[: -]\s*(.+?)\s*\|\s*(.+)$""", RegexOption.IGNORE_CASE)
+            .matchEntire(p)?.let { m ->
+                val steps = m.groupValues[2].split(",").map { it.trim() }
+                val saved = LearningEngine.recordVerifiedWin(c, m.groupValues[1], steps, now)
+                return if (saved) "Sir, verified win routine save ho gaya — agli baar 0 Brain tokens me chalega (safe steps only)."
+                else "Sir, isme unsafe ya too-short steps hain; sirf read/open/remember steps 0-token routine me sakte hain."
+            }
         if (ExecutionLogic.eveningRx.matches(p)) return ExecutionLogic.evening(s, now)
         if (ExecutionLogic.reportRx.matches(p)) return ExecutionLogic.report(s)
         return null

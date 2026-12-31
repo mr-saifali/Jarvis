@@ -110,4 +110,27 @@ class SaifOSTest {
         assertTrue(no!!.contains("Aaj nahi, kal"))
         assertNull(AutoReplyBrain.followUpReply("   "))
     }
+
+    @Test
+    fun verifiedWinBecomesZeroTokenSafeRoutine() {
+        val first = WinRoutineLogic.promote(
+            emptyList(), "Aaj ka weather check karo aur yaad rakh lo",
+            listOf("weather", "remember", "create_payment_link"), 100L
+        )
+        assertEquals(1, first.size)
+        assertEquals(listOf("weather", "remember"), first[0].steps)
+        val matched = WinRoutineLogic.match(first, "weather check karo yaad rakh lo")
+        assertNotNull(matched)
+        assertEquals("Aaj ka weather check karo aur yaad rakh lo", matched!!.goal)
+        assertNull(WinRoutineLogic.match(first, "invoice bhej do"))
+        // Unsafe-only wins never become replay routines.
+        val unsafe = WinRoutineLogic.promote(
+            emptyList(), "Order book karo aur payment bhejo",
+            listOf("browser_submit", "create_payment_link"), 101L
+        )
+        assertTrue(unsafe.isEmpty())
+        // Cloud Deck ROI + Arena usage cards are allow-listed.
+        assertTrue(CloudDeckLogic.allowlist.contains("/api/roi/digest"))
+        assertTrue(CloudDeckLogic.allowlist.contains("/api/arena/usage"))
+    }
 }

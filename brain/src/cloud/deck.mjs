@@ -14,7 +14,9 @@ export const DEFAULT_CARDS = Object.freeze([
   { id: "founder", title: "Founder board", endpoint: "/api/founder/board", refreshSec: 600, source: "cloud" },
   { id: "github", title: "GitHub PRs", endpoint: "/api/github/prs", refreshSec: 600, source: "cloud" },
   { id: "sandbox", title: "Sandbox status", endpoint: "/api/sandbox/status", refreshSec: 900, source: "cloud" },
-  { id: "devreadiness", title: "Voice dev readiness", endpoint: "/api/github/status", refreshSec: 1800, source: "cloud" }
+  { id: "devreadiness", title: "Voice dev readiness", endpoint: "/api/github/status", refreshSec: 1800, source: "cloud" },
+  { id: "roi", title: "Aaj kharch vs kaam (ROI)", endpoint: "/api/roi/digest", refreshSec: 600, source: "cloud" },
+  { id: "arena", title: "Arena Usage & balance", endpoint: "/api/arena/usage", refreshSec: 900, source: "cloud" }
 ]);
 
 export const ENDPOINT_ALLOWLIST = Object.freeze({
@@ -26,7 +28,9 @@ export const ENDPOINT_ALLOWLIST = Object.freeze({
   "/api/models/status": "models",
   "/api/spending/status": "spending",
   "/api/capabilities/expansion": "capabilities",
-  "/api/abilities": "abilities"
+  "/api/abilities": "abilities",
+  "/api/roi/digest": "roi",
+  "/api/arena/usage": "arena"
 });
 
 export function deckProblem(code, message, status = 400) {
@@ -85,6 +89,23 @@ export function createCloudDeck({ env = process.env, store, githubAgent, capabil
         return githubAgent.status();
       case "/api/sandbox/status":
         return { ok: true, ...sandboxProviderStatus(env) };
+      case "/api/roi/digest": {
+        const { roiSummary } = await import("../harness/roi.mjs");
+        const summary = await roiSummary(store, { env });
+        const t = summary.today;
+        return {
+          ok: true,
+          card: `Aaj kharch ₹${(t.spendUsd * 84).toFixed(1)} ($${t.spendUsd.toFixed(4)}) → ${t.verified}/${t.tasks} kaam done, ${t.leads} leads, ₹${(t.earnedUsd * 84).toFixed(0)} attributed ($${t.earnedUsd.toFixed(2)}).`,
+          today: t, month: summary.month, routines: summary.routines,
+          lowBalanceAlert: summary.arena.low || summary.arena.exhausted ? summary.arena.warning : null
+        };
+      }
+      case "/api/arena/usage": {
+        const { balanceGuard } = await import("../harness/roi.mjs");
+        const settings = await store.getSettings();
+        const guard = balanceGuard(env, settings.arenaUsage || {});
+        return { ok: true, usage: settings.arenaUsage || {}, guard };
+      }
       default:
         return { ok: false, error: "This cloud card needs to be opened through its own API endpoint.", code: "USE_DIRECT_ENDPOINT" };
     }

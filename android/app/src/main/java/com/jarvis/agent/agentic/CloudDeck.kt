@@ -26,7 +26,7 @@ object CloudDeckLogic {
     val allowlist = setOf(
         "/api/founder/board", "/api/github/prs", "/api/github/status", "/api/sandbox/status",
         "/api/briefing", "/api/models/status", "/api/spending/status",
-        "/api/capabilities/expansion", "/api/abilities"
+        "/api/capabilities/expansion", "/api/abilities", "/api/roi/digest", "/api/arena/usage"
     )
     const val MAX_CARDS = 12
     const val MAX_PAYLOAD = 4_000

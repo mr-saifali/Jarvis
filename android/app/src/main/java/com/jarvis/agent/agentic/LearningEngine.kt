@@ -84,10 +84,97 @@ object LearningLogic {
     }
 }
 
+/**
+ * Tier 1: win → 0-token deterministic routine.
+ * Only safe/open/read/remember steps are stored; sends, payments, bookings and
+ * form submissions are never replayed. Matching a prior win uses 0 Brain tokens.
+ */
+object WinRoutineLogic {
+    data class WinRoutine(
+        val goal: String,
+        val keywords: List<String>,
+        val steps: List<String>,
+        val uses: Int = 0,
+        val createdAt: Long = System.currentTimeMillis()
+    )
+
+    val safeSteps = setOf(
+        "open_app", "open_url", "browser_navigate", "browser_read_dom", "browser_page_text",
+        "browser_find", "browser_extract", "browser_tabs", "browser_research", "browser_windows",
+        "web_search", "remember", "brightness", "volume", "flashlight", "dnd", "weather", "news",
+        "math", "translate", "define", "wikipedia", "rss", "deck_list"
+    )
+    private val stopWords = setOf(
+        "the", "a", "an", "and", "or", "to", "for", "of", "in", "on", "at", "by",
+        "se", "ka", "ki", "ke", "ko", "me", "par", "aur", "ya", "karo", "karna",
+        "mujhe", "mere", "mera", "batao", "dikhao", "kholo", "khol", "do", "hai", "how", "what", "please"
+    )
+
+    fun keywords(text: String): List<String> =
+        text.lowercase().replace(Regex("[^a-z0-9 ]"), " ").split(Regex("\\s+"))
+            .filter { it.length >= 3 && it !in stopWords }.distinct().take(20)
+
+    fun match(routines: List<WinRoutine>, prompt: String): WinRoutine? {
+        val keys = keywords(prompt)
+        if (keys.size < 2) return null
+        return routines.map { r -> r to keys.count { it in r.keywords } }
+            .filter { (_, n) -> n >= 2 }.maxByOrNull { it.second }?.first
+    }
+
+    fun promote(routines: List<WinRoutine>, goal: String, steps: List<String>, now: Long): List<WinRoutine> {
+        val clean = goal.trim().take(140)
+        val safe = steps.map { it.trim() }.filter { it in safeSteps }.distinct().take(6)
+        val keys = keywords(clean)
+        if (clean.length < 8 || keys.size < 2 || safe.isEmpty()) return routines
+        val next = WinRoutine(clean, keys, safe, createdAt = now)
+        return (listOf(next) + routines.filter { !it.goal.equals(clean, true) }).take(40)
+    }
+}
+
 object LearningEngine {
     private const val PREFS = "marcus_learning_queue"
     private const val KEY = "cards"
+    private const val WIN_KEY = "win_routines"
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun winRoutines(c: Context): List<WinRoutineLogic.WinRoutine> {
+        val raw = OnDeviceVault.getString(c, WIN_KEY) ?: prefs(c).getString(WIN_KEY, "[]") ?: return emptyList()
+        return runCatching {
+            val a = JSONArray(raw)
+            (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                val keys = (0 until (o.optJSONArray("keywords")?.length() ?: 0)).mapNotNull {
+                    o.optJSONArray("keywords")?.optString(it)
+                }
+                val steps = (0 until (o.optJSONArray("steps")?.length() ?: 0)).mapNotNull {
+                    o.optJSONArray("steps")?.optString(it)
+                }
+                WinRoutineLogic.WinRoutine(o.optString("goal"), keys, steps, o.optInt("uses"), o.optLong("createdAt"))
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveWinRoutines(c: Context, list: List<WinRoutineLogic.WinRoutine>) {
+        val a = JSONArray()
+        list.forEach {
+            a.put(JSONObject().put("goal", it.goal)
+                .put("keywords", JSONArray(it.keywords))
+                .put("steps", JSONArray(it.steps))
+                .put("uses", it.uses).put("createdAt", it.createdAt))
+        }
+        val text = a.toString()
+        if (OnDeviceVault.putString(c, WIN_KEY, text)) prefs(c).edit().remove(WIN_KEY).apply()
+        else prefs(c).edit().putString(WIN_KEY, text).apply()
+    }
+
+    /** Called after a verified win; persists a 0-token deterministic replay if safe steps exist. */
+    fun recordVerifiedWin(c: Context, goal: String, steps: List<String>, now: Long = System.currentTimeMillis()): Boolean {
+        val before = winRoutines(c)
+        val after = WinRoutineLogic.promote(before, goal, steps, now)
+        if (after.size == before.size && after.firstOrNull()?.goal == before.firstOrNull()?.goal) return false
+        saveWinRoutines(c, after)
+        return true
+    }
 
     fun cards(c: Context): List<LearningLogic.Card> {
         val raw = OnDeviceVault.getString(c, KEY) ?: prefs(c).getString(KEY, "[]") ?: return emptyList()
@@ -117,6 +204,10 @@ object LearningEngine {
     fun handle(c: Context, prompt: String): String? {
         val p = prompt.trim()
         val now = System.currentTimeMillis()
+        WinRoutineLogic.match(winRoutines(c), p)?.let { r ->
+            saveWinRoutines(c, winRoutines(c).map { if (it.goal == r.goal) it.copy(uses = it.uses + 1) else it })
+            return "Sir, ye pehle solved ho chuka hai — '${r.goal.take(70)}'. 0 Brain tokens me deterministic routine replay: ${r.steps.joinToString(" → ")}. (Sirf safe read/open/remember steps.)"
+        }
         val cards = cards(c)
         LearningLogic.learnCommand(p)?.let { m ->
             val (next, msg) = LearningLogic.add(cards, m.groupValues[1], m.groupValues[2], now)

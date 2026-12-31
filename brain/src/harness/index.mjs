@@ -10,6 +10,7 @@
 import { modelTurn, configuredProviders, agentPresetConfig } from "./providers.mjs";
 import { ALL_TOOLS, PHONE_TOOL_NAMES, runServerTool } from "./tools.mjs";
 import { verifyReply, criticPass, repairHint } from "./verify.mjs";
+import { balanceGuard, recordModelUsage, recordRunOutcome } from "./roi.mjs";
 import { MemoryEngine } from "../memory/memory-engine.mjs";
 import { MARCUS_CHARTER } from "../persona/saif-core.mjs";
 
@@ -140,7 +141,29 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
     memories = (rows || []).map((m) => `- ${m.content}`).join("\n");
   } catch { /* memory optional */ }
 
-  // 3) Loop.
+  // 3) Loop. Real Arena accounting hard stop: not just the local spending cap.
+  let arenaGuard = null;
+  const arenaAccount = async () => {
+    if (String(env.ARENA_MODEL || "arena-auto").trim() !== "arena-auto" || !env.ARENA_API_KEY) return true;
+    try {
+      const settings = await store.getSettings();
+      arenaGuard = balanceGuard(env, settings.arenaUsage || {});
+      if (!arenaGuard.ok) {
+        events.push({ type: "arena_balance_stop", warning: arenaGuard.warning });
+        return false;
+      }
+    } catch { /* store optional in stateless runs */ }
+    return true;
+  };
+  if (!(await arenaAccount())) {
+    return {
+      status: "done",
+      reply: arenaGuard.warning,
+      verification: { ok: false, issues: ["arena_balance_exhausted"], reply: arenaGuard.warning },
+      transcript, state, events, model: state.model, arenaGuard
+    };
+  }
+
   while (Date.now() - started < TIME_BUDGET_MS) {
     if (state.steps >= maxSteps) {
       return { status: "continue", reason: "STEP_BUDGET_REACHED", transcript, state, events, model: state.model };
@@ -155,6 +178,13 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
     });
     state.steps += 1;
     state.model = `${turn.provider}/${turn.model}`;
+    try {
+      const acc = await recordModelUsage(store, { provider: turn.provider, model: turn.model, usage: turn.usage, env });
+      if (acc?.guard && !acc.guard.ok) {
+        events.push({ type: "arena_balance_stop", warning: acc.guard.warning });
+        arenaGuard = acc.guard;
+      }
+    } catch { /* usage accounting must never break the reply */ }
     const calls = (turn.calls || []).filter((c) => c?.name).slice(0, 6).map((c) => ({ ...c, id: c.id || newId() }));
     transcript.push({ role: "assistant", text: turn.text || "", calls });
 
@@ -163,12 +193,23 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
       const critic = await criticPass({ draft, transcript, env, language });
       const finalReply = critic.used ? critic.reply : draft;
       const verification = verifyReply({ reply: finalReply, transcript, state });
+      let roi = null;
+      try {
+        const runGoal = goal || [...transcript].reverse().find((t) => t.role === "user")?.text || "";
+        roi = await recordRunOutcome(store, {
+          deviceId, goal: runGoal, model: state.model, usage: turn.usage,
+          verification, transcript, state, env
+        });
+      } catch { /* ROI ledger must never break the reply */ }
       return {
         status: "done",
         reply: verification.reply,
         verification: { ...verification, critic },
         transcript, state, events,
         model: state.model,
+        roi: roi?.row || null,
+        promotedRoutine: roi?.routine || null,
+        arenaGuard: arenaGuard && (arenaGuard.low || arenaGuard.exhausted) ? arenaGuard : undefined,
         attempts: turn.attempts
       };
     }

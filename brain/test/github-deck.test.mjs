@@ -4,7 +4,7 @@ import {
   createGithubAgent, githubStatus, validateBranch, validateFiles,
   validateMergeGuard, GITHUB_PUSH_CONFIRMATION, GITHUB_MERGE_CONFIRMATION
 } from "../src/github/github-agent.mjs";
-import { deckCatalog, validateCard, createCloudDeck } from "../src/cloud/deck.mjs";
+import { deckCatalog, validateCard, createCloudDeck, DEFAULT_CARDS } from "../src/cloud/deck.mjs";
 
 const env = { JARVIS_GITHUB_TOKEN: "ghp_super_secret_test_value", JARVIS_GITHUB_REPO: "mr-saifali/Jarvis" };
 
@@ -103,5 +103,6 @@ test("cloud deck validates allow-listed endpoints and returns bounded catalog", 
   assert.throws(() => validateCard({ id: "../escape", title: "Bad", endpoint: "/api/founder/board" }), /Card id/);
   const agent = createGithubAgent({ env, fetchImpl: fakeGithub().fetchImpl });
   const deck = createCloudDeck({ env: { ...env, JARVIS_CLOUD_DECK: "" }, store: {}, githubAgent: agent });
-  assert.equal(deck.catalog().cards.length, 4);
+  assert.equal(deck.catalog().cards.length, DEFAULT_CARDS.length);
+  assert.ok(deck.catalog().cards.some((c) => c.id === "roi"));
 });
