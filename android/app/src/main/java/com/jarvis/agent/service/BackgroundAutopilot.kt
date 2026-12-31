@@ -12,6 +12,7 @@ import com.jarvis.agent.agentic.FounderDesk
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
+import com.jarvis.agent.data.OperatorProfileStore
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date

@@ -62,7 +62,7 @@ object BackgroundWatchlist {
     fun list(c: Context): String {
         val items = read(c)
         if (items.length() == 0) return "Sir, abhi koi link watchlist me nahi. 'watch https://...' bolo."
-        return "Sir, main in ${items.length} links par nazar rakh raha hoon:\n" +
+        return "Sir, main in ${items.length()} links par nazar rakh raha hoon:\n" +
             (0 until items.length()).joinToString("\n") { "• ${items.optJSONObject(it)?.optString("label")} — ${items.optJSONObject(it)?.optString("url")}" }
     }
 
