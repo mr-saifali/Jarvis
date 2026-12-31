@@ -10,12 +10,25 @@
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ModelUnavailable, priceFor } from "./models.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_SPENDING_LEDGER_PATH = path.resolve(__dirname, "../../data/spending-ledger.json");
+
+/**
+ * Serverless hosts (Vercel, AWS Lambda) mount the code read-only, so the
+ * repo-relative ledger cannot be written and every paid call would fail.
+ * There the default moves to the writable temp dir. Limits then hold per
+ * warm instance only; set JARVIS_SPENDING_LEDGER_PATH to override.
+ */
+export function defaultLedgerPath(env = process.env) {
+  if (env?.JARVIS_SPENDING_LEDGER_PATH) return path.resolve(env.JARVIS_SPENDING_LEDGER_PATH);
+  if (env?.VERCEL || env?.AWS_LAMBDA_FUNCTION_NAME) return path.join(os.tmpdir(), "marcus-spending-ledger.json");
+  return DEFAULT_SPENDING_LEDGER_PATH;
+}
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTH_MS = 30 * DAY_MS;
 const MAX_LEDGER_RECORDS = 2000;
@@ -526,7 +539,7 @@ export class SpendingGuard {
   constructor({ env = process.env, ledger = null, ledgerPath = null, now = () => Date.now() } = {}) {
     this.env = env;
     this.now = now;
-    this.ledger = ledger || new JsonSpendingLedger(ledgerPath || env.JARVIS_SPENDING_LEDGER_PATH || DEFAULT_SPENDING_LEDGER_PATH);
+    this.ledger = ledger || new JsonSpendingLedger(ledgerPath || defaultLedgerPath(env));
   }
 
   async authorize({
@@ -756,7 +769,7 @@ export class SpendingGuard {
 let guardCache = new WeakMap();
 export function getSpendingGuard(env = process.env) {
   const scope = env && typeof env === "object" ? env : process.env;
-  const ledgerPath = path.resolve(scope.JARVIS_SPENDING_LEDGER_PATH || DEFAULT_SPENDING_LEDGER_PATH);
+  const ledgerPath = defaultLedgerPath(scope);
   let byPath = guardCache.get(scope);
   if (!byPath) {
     byPath = new Map();

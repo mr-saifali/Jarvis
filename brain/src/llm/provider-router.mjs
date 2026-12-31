@@ -5,6 +5,7 @@
 import { AnthropicProvider } from './providers/anthropic.mjs';
 import { OpenAIProvider } from './providers/openai.mjs';
 import { OpenRouterProvider } from './providers/openrouter.mjs';
+import { ArenaProvider } from './providers/arena.mjs';
 import { GeminiProvider } from './providers/gemini.mjs';
 import { FableProvider } from './providers/fable.mjs';
 import { sanitizedBaseUrl } from './models.mjs';
@@ -89,6 +90,16 @@ export class ProviderRouter {
         apiKey: cfg.openrouter.apiKey,
         model: cfg.openrouter.model,
         baseUrl: cfg.openrouter.baseUrl,
+        ...guarded
+      }));
+    }
+
+    // Arena API (OpenAI-compatible gateway to many labs)
+    if (cfg.arena?.apiKey && cfg.arena?.model) {
+      this.providers.set('arena', new ArenaProvider({
+        apiKey: cfg.arena.apiKey,
+        model: cfg.arena.model,
+        baseUrl: cfg.arena.baseUrl,
         ...guarded
       }));
     }
@@ -374,6 +385,11 @@ export class ProviderRouter {
         model: env.OPENROUTER_MODEL,
         baseUrl: env.OPENROUTER_BASE_URL
       },
+      arena: {
+        apiKey: env.ARENA_API_KEY,
+        model: env.ARENA_API_KEY ? String(env.ARENA_MODEL || 'arena-auto').trim() : undefined,
+        baseUrl: `${String(env.ARENA_BASE_URL || 'https://api.arena.ai/v1').replace(/\/+$/, '')}/chat/completions`
+      },
       gemini: {
         apiKey: env.GEMINI_API_KEY || env.GOOGLE_API_KEY,
         model: env.GEMINI_FLASH_MODEL || env.GEMINI_MODEL,
@@ -385,7 +401,8 @@ export class ProviderRouter {
         baseUrl: env.FABLE_BASE_URL
       },
       dailyTokenLimit: env.JARVIS_DAILY_TOKEN_LIMIT ? parseInt(env.JARVIS_DAILY_TOKEN_LIMIT, 10) : 0,
-      defaultProvider: env.JARVIS_DEFAULT_LLM_PROVIDER || null
+      // An Arena key makes Arena the default unless the owner chose another.
+      defaultProvider: env.JARVIS_DEFAULT_LLM_PROVIDER || (env.ARENA_API_KEY ? 'arena' : null)
     };
 
     return new ProviderRouter(config, { env });
