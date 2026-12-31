@@ -9,8 +9,8 @@ import kotlinx.coroutines.delay
 
 /**
  * Background URL watchlist — Marcus chupke se HTTPS pages dekhta hai aur sirf
- * tab batata hai jab page ka text badle. Sab kuch phone par rehta hai: sirf
- * local SHA-256 hash compare, koi third-party upload nahi, screen disturb nahi.
+ * tab batata hai jab text / price / competitor info badle. Sab kuch phone par:
+ * local SHA-256 ya local text compare, koi third-party upload nahi, screen free.
  */
 object BackgroundWatchlist {
     private const val PREFS = "marcus_background_watchlist"
@@ -18,6 +18,12 @@ object BackgroundWatchlist {
     private const val KEY_LAST_CHECK = "last_check"
     private const val MAX_ITEMS = 20
     private const val CHECK_INTERVAL_MS = 10 * 60_000L
+
+    private val PRICE_RX = Regex(
+        """(?:₹|\$|€|£|INR\s*|USD\s*)\s*[\d,]+(?:\.\d{1,2})?|\b\d{1,3}(?:\.\d+)?\s*%\s*off\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val NUM_RX = Regex("""[\d,]+(?:\.\d+)?""")
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun read(c: Context): JSONArray = runCatching { JSONArray(prefs(c).getString(KEY_ITEMS, "[]")) }
@@ -31,19 +37,46 @@ object BackgroundWatchlist {
         url.protocol.equals("https", ignoreCase = true) && url.host.isNotBlank()
     }.getOrDefault(false)
 
-    fun add(c: Context, rawUrl: String): String {
+    /** Page ke visible text se pehli price / discount nikalta hai (local, pure). */
+    fun extractPrice(text: String): String? = PRICE_RX.find(text)?.value?.trim()
+
+    /** Competitor watch ke liye query wali pehli line, warna pehli matlabi line. */
+    fun extractCompetitorLine(text: String, query: String = ""): String? {
+        val lines = text.lines().map { it.trim() }.filter { it.length >= 12 }
+        if (query.isNotBlank()) {
+            lines.firstOrNull { it.contains(query, ignoreCase = true) }?.let { return it.take(180) }
+        }
+        return lines.firstOrNull()?.take(180)
+    }
+
+    @JvmOverloads
+    fun add(c: Context, rawUrl: String, mode: String = "change", query: String = ""): String {
         val url = rawUrl.trim().trim('"', '\'', '<', '>')
         if (!isHttpsUrl(url)) return "Sir, sirf https:// wala link watchlist me aa sakta hai."
         val items = read(c)
         for (i in 0 until items.length()) {
             if (items.optJSONObject(i)?.optString("url") == url) {
-                return "Sir, ye link pehle se watchlist me hai."
+                return "Sir, ye link pehle se watchlist me hai. 'unwatch $url' se hata sakte ho."
             }
         }
         if (items.length() >= MAX_ITEMS) return "Sir, watchlist full hai ($MAX_ITEMS links). Pehle ek hata do."
-        items.put(JSONObject().put("url", url).put("hash", "").put("label", java.net.URL(url).host))
+        val safeMode = if (mode in setOf("price", "deal", "competitor")) mode else "change"
+        items.put(
+            JSONObject()
+                .put("url", url)
+                .put("mode", safeMode)
+                .put("query", query.take(80))
+                .put("label", runCatching { java.net.URL(url).host }.getOrDefault(url))
+                .put("hash", "")
+                .put("lastValue", "")
+        )
         write(c, items)
-        return "${MarcusReplyStyle.next("done")} $url par nazar rakhunga. Kuch badla to khud bata dunga."
+        val what = when (safeMode) {
+            "price", "deal" -> "price/deal"
+            "competitor" -> "competitor page"
+            else -> "badlaav"
+        }
+        return "${MarcusReplyStyle.next("done")} $url par $what ki nazar rakhunga. Kuch badla to khud bata dunga."
     }
 
     fun remove(c: Context, rawUrl: String): String {
@@ -61,9 +94,13 @@ object BackgroundWatchlist {
 
     fun list(c: Context): String {
         val items = read(c)
-        if (items.length() == 0) return "Sir, abhi koi link watchlist me nahi. 'watch https://...' bolo."
+        if (items.length() == 0) return "Sir, abhi koi link watchlist me nahi. 'watch https://...' ya 'price watch https://...' bolo."
         return "Sir, main in ${items.length()} links par nazar rakh raha hoon:\n" +
-            (0 until items.length()).joinToString("\n") { "• ${items.optJSONObject(it)?.optString("label")} — ${items.optJSONObject(it)?.optString("url")}" }
+            (0 until items.length()).joinToString("\n") { i ->
+                val it = items.optJSONObject(i) ?: return@joinToString ""
+                val extra = it.optString("lastValue").takeIf { v -> v.isNotBlank() }?.let { v -> " · last: ${v.take(80)}" }.orEmpty()
+                "• [${it.optString("mode", "change")}] ${it.optString("url")}$extra"
+            }
     }
 
     /** Called from BackgroundHeartbeat; throttled to once per 10 minutes. */
@@ -85,17 +122,36 @@ object BackgroundWatchlist {
                 delay(300)
                 BrowserDomController.pageText(c, 4000)
             }.getOrNull() ?: continue
-            if (text.isBlank() || text.startsWith("Error", ignoreCase = true)) continue
-            val hash = sha256(text)
-            val old = item.optString("hash")
-            item.put("hash", hash)
-            if (old.isNotBlank() && old != hash) {
-                changes.add("Sir, ${item.optString("label")} par kuch badla hai — abhi dekh lena: $url")
+            if (text.isBlank() || text.startsWith("Error", ignoreCase = true) || text.startsWith("Refused", ignoreCase = true)) continue
+            val mode = item.optString("mode", "change")
+            val label = item.optString("label")
+            val old = item.optString("lastValue")
+            val value = when (mode) {
+                "price", "deal" -> extractPrice(text) ?: sha256(text).take(16)
+                "competitor" -> extractCompetitorLine(text, item.optString("query")) ?: sha256(text).take(16)
+                else -> sha256(text)
+            }
+            item.put("lastValue", value.take(180))
+            item.put("hash", sha256(text))
+            if (old.isNotBlank() && old != value) {
+                val msg = when (mode) {
+                    "price", "deal" -> if (priceNumber(value) < priceNumber(old)) {
+                        "Sir, $label par price $old se $value ho gaya — deal mil rahi hai!"
+                    } else "Sir, $label ka price badal gaya: $old → $value"
+                    "competitor" -> "Sir, $label par naya text dikha: $value"
+                    else -> "Sir, $label par kuch badla hai — abhi dekh lena: $url"
+                }
+                changes.add(msg)
+                AutopilotLog.record(c, "watchlist", msg, false)
             }
         }
         write(c, items)
         return changes
     }
+
+    /** Sirf price compare ke liye number (₹/$/% hata kar). */
+    internal fun priceNumber(value: String): Double =
+        NUM_RX.find(value)?.value?.replace(",", "")?.toDoubleOrNull() ?: Double.MAX_VALUE
 
     internal fun sha256(text: String): String = runCatching {
         val bytes = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))

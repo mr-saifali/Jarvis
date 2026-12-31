@@ -933,6 +933,27 @@ internal fun ConnectionsPage(
                         backgroundOn = it
                         com.jarvis.agent.service.BackgroundAutopilot.setEnabled(context, it)
                     }
+                    var dryRun by remember { mutableStateOf(com.jarvis.agent.service.AutopilotLog.isDryRun(context)) }
+                    PreferenceRow("Dry-run mode", "Sirf dekhe aur log likhe, koi action na kare", dryRun) {
+                        dryRun = it
+                        com.jarvis.agent.service.AutopilotLog.setDryRun(context, it)
+                    }
+                    Text("Alag-alag background modules:", color = MarcusColors.current.secondaryText, fontSize = 12.sp)
+                    com.jarvis.agent.service.AutopilotLog.modules().forEach { module ->
+                        var on by remember(module) { mutableStateOf(com.jarvis.agent.service.AutopilotLog.moduleEnabled(context, module)) }
+                        PreferenceRow(module.replaceFirstChar { it.uppercase() }, "Background module: $module", on) {
+                            on = it
+                            com.jarvis.agent.service.AutopilotLog.setModuleEnabled(context, module, it)
+                        }
+                    }
+                    TextButton(onClick = {
+                        com.jarvis.agent.ExecutionStore.note(
+                            com.jarvis.agent.service.AutopilotLog.summary(context),
+                            "Marcus · background"
+                        )
+                    }) {
+                        Text("Aaj background me kya hua", color = MarcusColors.current.accent, fontSize = 12.sp)
+                    }
                     var voiceStyle by remember { mutableStateOf(config.voiceStyle) }
                     var installedVoices by remember { mutableStateOf(emptyList<String>()) }
                     var chosenVoice by remember { mutableStateOf(MarcusVoiceEngine.selectedVoiceName(context)) }

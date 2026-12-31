@@ -25,4 +25,19 @@ class BackgroundWatchlistTest {
         assertNotEquals(first, changed)
         assertEquals(64, first.length)
     }
+
+    @Test
+    fun priceAndCompetitorExtractionAreLocalAndDeterministic() {
+        val price = BackgroundWatchlist.extractPrice("Headphones ₹1,499 → ₹999 · 33% off")
+        assertNotEquals(null, price)
+        assertTrue(BackgroundWatchlist.priceNumber(price!!) < BackgroundWatchlist.priceNumber("₹1,499"))
+        assertEquals("₹999", price)
+
+        val line = BackgroundWatchlist.extractCompetitorLine(
+            "Menu\nLaunch date: 12 Jan 2027\nNew pricing announced",
+            "pricing"
+        )
+        assertEquals("New pricing announced", line)
+        assertEquals(7, AutopilotLog.modules().size)
+    }
 }

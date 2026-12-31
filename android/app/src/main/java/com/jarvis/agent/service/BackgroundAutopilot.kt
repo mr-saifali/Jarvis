@@ -12,7 +12,6 @@ import com.jarvis.agent.agentic.FounderDesk
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
-import com.jarvis.agent.data.OperatorProfileStore
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -20,13 +19,16 @@ import java.util.Locale
 
 /**
  * Background Autopilot — phone aazad ho to bhi Marcus apne aap kaam karta hai:
- * 1) Aane wale notifications se "todo:/followup:/bug:" seedha board me save
- * 2) Due/overdue follow-ups ki chhoti yaad-dilaava (notification + chat)
- * 3) Subah 9 baje aaj ka plan, shaam 7 baje din ka hisaab (ek baar per din)
- * 4) HTTPS watchlist par badlaav (BackgroundWatchlist)
- * 5) Active persistent goal ko checkpoint se aage badhana (AgentRuns)
+ * 1) notifications → "todo:/followup:/bug:" auto-save (notifications)
+ * 2) due/overdue follow-up yaad (due)
+ * 3) subah 9 baje plan, shaam 7 baje review, raat 8:30 activity report (digest)
+ * 4) HTTPS watchlist: badlaav / price / competitor (watchlist)
+ * 5) active persistent goal checkpoint se aage (goal)
+ * 6) read-later links ka local text (readlater)
+ * 7) "background flow <goal>" hidden browser multi-step + DOM verify + Allow (flow)
  *
- * Koi bahar ka message/send kabhi khud nahi hota; sab quiet, local aur deduped.
+ * Har module ka alag on/off, dry-run mode aur "Aaj background me kya hua" log.
+ * Koi bahar ka message/call khud nahi hota; sensitive steps par Allow chahiye.
  */
 object BackgroundAutopilot {
     private const val PREFS = "marcus_background_autopilot"
@@ -42,6 +44,9 @@ object BackgroundAutopilot {
     fun setEnabled(c: Context, value: Boolean) {
         MarcusConfig(c).backgroundAutopilot = value
     }
+
+    private fun moduleOn(c: Context, name: String): Boolean =
+        AutopilotLog.moduleEnabled(c, name)
 
     private fun isQuiet(): Boolean {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -68,23 +73,32 @@ object BackgroundAutopilot {
     }
 
     /** Quiet chat line + optional Android notification, without a fake user bubble. */
-    private fun report(c: Context, message: String, title: String = "Marcus", alert: Boolean = true) {
+    private fun report(c: Context, module: String, message: String, title: String = "Marcus", alert: Boolean = true) {
+        if (AutopilotLog.isDryRun(c)) {
+            AutopilotLog.record(c, module, "(dry-run) $message", dryRun = true)
+            return
+        }
         ExecutionStore.init(c.applicationContext)
         ExecutionStore.note(message, "Marcus · background")
-        MarcusLogStore.append("Autopilot: $message".take(200))
+        AutopilotLog.record(c, module, message, dryRun = false)
+        MarcusLogStore.append("Autopilot [$module]: $message".take(200))
         if (alert) notify(c, title, message)
     }
 
     /** Notification posted → agar usme explicit capture syntax ho to board me daal do. */
     fun autoCaptureNotification(c: Context, appLabel: String, title: String, text: String, key: String): String? {
-        if (!enabled(c) || !MarcusConfig(c).notificationIntelligence) return null
+        if (!enabled(c) || !moduleOn(c, "notifications") || !MarcusConfig(c).notificationIntelligence) return null
         if (isQuiet() || FocusMode.isActive(c)) return null
         val p = prefs(c)
         if (p.getBoolean("seen:$key", false)) return null
         val combined = listOf(title, text).firstOrNull { FounderDesk.looksLikeCapture(it) } ?: return null
+        if (AutopilotLog.isDryRun(c)) {
+            AutopilotLog.record(c, "notifications", "(dry-run) save hota: ${combined.take(120)}", dryRun = true)
+            return null
+        }
         val saved = FounderDesk.capture(c, combined.trim()) ?: return null
         p.edit().putBoolean("seen:$key", true).apply()
-        report(c, "Sir, $appLabel se mila kaam yaad rakh liya: ${combined.take(120)}", "Marcus · board me save", alert = false)
+        report(c, "notifications", "Sir, $appLabel se mila kaam yaad rakh liya: ${combined.take(120)}", "Marcus · board me save", alert = false)
         return saved
     }
 
@@ -95,9 +109,10 @@ object BackgroundAutopilot {
         val now = System.currentTimeMillis()
         val p = prefs(c)
         val cal = Calendar.getInstance()
+        val dry = AutopilotLog.isDryRun(c)
 
         // 1) Due / overdue follow-up nudges (har 1 min me ek baar, per item dedupe)
-        if (now - p.getLong("last_due", 0L) >= DUE_INTERVAL_MS) {
+        if (moduleOn(c, "due") && now - p.getLong("last_due", 0L) >= DUE_INTERVAL_MS) {
             p.edit().putLong("last_due", now).apply()
             if (!FocusMode.isActive(c)) {
                 val items = FounderDesk.openItems(c)
@@ -108,41 +123,77 @@ object BackgroundAutopilot {
                     val tag = "nudged:${item.optString("id")}:$due"
                     if (p.getBoolean(tag, false)) continue
                     val body = item.optString("text").take(140)
-                    report(c, "Sir, '$body' ka time ho gaya hai. Kar lenge?", "Marcus · yaad dilana")
+                    if (dry) {
+                        AutopilotLog.record(c, "due", "(dry-run) yaad dilana tha: $body", dryRun = true)
+                        continue
+                    }
+                    report(c, "due", "Sir, '$body' ka time ho gaya hai. Kar lenge?", "Marcus · yaad dilana")
                     p.edit().putBoolean(tag, true).apply()
                 }
             }
         }
 
-        // 2) Subah 9 baje plan, shaam 7 baje wrap (ek baar per din)
-        val today = dayFmt.format(Date(now))
-        val hour = cal.get(Calendar.HOUR_OF_DAY)
-        if (now - p.getLong("last_digest", 0L) >= 55 * 60_000L) {
+        // 2) Subah 9 baje plan, shaam 7 baje review, raat 8:30 kaam ka hisaab (ek baar per din)
+        if (moduleOn(c, "digest") && now - p.getLong("last_digest", 0L) >= 55 * 60_000L) {
+            val today = dayFmt.format(Date(now))
+            val hour = cal.get(Calendar.HOUR_OF_DAY)
             val slot = when (hour) {
                 in 9..10 -> "morning"
                 in 19..20 -> "wrap"
+                in 20..21 -> "report"
                 else -> ""
             }
             if (slot.isNotBlank() && p.getString("digest:$today", "") != slot) {
-                val text = if (slot == "wrap") FounderDesk.wrap(c) else FounderDesk.board(c)
-                report(c, text, "Marcus · aaj ka plan", alert = false)
-                p.edit().putString("digest:$today", slot).putLong("last_digest", now).apply()
+                val text = when (slot) {
+                    "wrap" -> FounderDesk.wrap(c)
+                    "report" -> AutopilotLog.summary(c)
+                    else -> FounderDesk.board(c)
+                }
+                if (!dry) p.edit().putString("digest:$today", slot).putLong("last_digest", now).apply()
+                report(c, "digest", text, "Marcus · aaj ka hisaab", alert = false)
             }
         }
 
-        // 3) HTTPS watchlist + 4) persistent goal autopilot
-        val watchChanges = BackgroundWatchlist.check(c)
-        watchChanges.forEach { report(c, it, "Marcus · watchlist") }
+        // 3) HTTPS watchlist (badlaav / price / competitor)
+        if (moduleOn(c, "watchlist")) {
+            if (dry) AutopilotLog.record(c, "watchlist", "(dry-run) watchlist check", dryRun = true)
+            else BackgroundWatchlist.check(c).forEach { report(c, "watchlist", it, "Marcus · watchlist") }
+        }
 
+        // 4) Read-later local text save
+        if (moduleOn(c, "readlater")) {
+            if (dry) AutopilotLog.record(c, "readlater", "(dry-run) read-later fetch", dryRun = true)
+            else ReadLaterQueue.fetchPending(c).forEach { report(c, "readlater", it, "Marcus · read later", alert = false) }
+        }
+
+        // 5) Queued background flow ("background flow <kaam>")
+        if (moduleOn(c, "flow")) {
+            val queued = BackgroundFlows.pending(c)
+            if (!queued.isNullOrBlank() && !config.pairingPaused) {
+                if (dry) {
+                    AutopilotLog.record(c, "flow", "(dry-run) flow: ${queued.take(120)}", dryRun = true)
+                } else {
+                    BackgroundFlows.clearPending(c)
+                    report(c, "flow", BackgroundFlows.run(c, api, queued), "Marcus · background flow", alert = false)
+                }
+            }
+        }
+
+        // 6) Active persistent goal checkpoint se aage
         val goalId = AgentRuns.activeId(c)
-        if (!goalId.isNullOrBlank() && now - p.getLong("last_goal", 0L) >= GOAL_INTERVAL_MS &&
+        if (moduleOn(c, "goal") && !goalId.isNullOrBlank() &&
+            now - p.getLong("last_goal", 0L) >= GOAL_INTERVAL_MS &&
             !config.pairingPaused && !FocusMode.isActive(c)) {
             p.edit().putLong("last_goal", now).apply()
-            val outcome = runCatching {
-                AgentRuns.drive(c, api, "", OperatorProfileStore(c).profile.language, existingId = goalId)
-            }.getOrNull()
-            if (!outcome.isNullOrBlank()) {
-                report(c, "Sir, background me goal aage badha: ${outcome.take(240)}", "Marcus · goal", alert = false)
+            if (dry) {
+                AutopilotLog.record(c, "goal", "(dry-run) goal checkpoint", dryRun = true)
+            } else {
+                val outcome = runCatching {
+                    AgentRuns.drive(c, api, "", OperatorProfileStore(c).profile.language, existingId = goalId)
+                }.getOrNull()
+                if (!outcome.isNullOrBlank()) {
+                    report(c, "goal", "Sir, background me goal aage badha: ${outcome.take(240)}", "Marcus · goal", alert = false)
+                }
             }
         }
     }

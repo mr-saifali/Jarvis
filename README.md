@@ -8,6 +8,16 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ---
 
+## v4.6.0 — Background Flow, Price/Competitor Watch, Read-Later, Module Controls
+
+- **#10 Background Flow Autopilot:** `background flow <goal>` → Marcus hidden browser tabs me multi-step kaam chalaata hai, DOM change se verify karta hai aur bhej/confirm/pay steps par heads-up **Allow** maangta hai.
+- **#11 Price / Deal / Competitor Watch:** `price watch https://…`, `deal watch https://…`, `competitor watch https://… [keyword]` → local extraction + compare, sirf change/price-drop par alert; HTTPS-only, no upload.
+- **#12 Read-Later Queue:** `read later https://…`, `read later list`, `read later padho`, `read later hatao …` → hidden tab se page text phone par local save, baad me padhne ke liye.
+- **#15 Per-module toggles + Dry-run + Daily log:** `autopilot modules`, `autopilot <module> on|off`, `dry run on|off`, `aaj background me kya hua`; raat 20:30 IST ka auto activity report; Settings → Connections → Preferences me sab toggles.
+- **Incoming call auto-attend:** Android third-party apps ko incoming call answer karne ya call audio me TTS bhejne ki izazat nahi dete; Marcus isliye khud call nahi uthata. Missed-call/SMS auto-reply aur "busy" mode pehle se hain.
+
+---
+
 ## v4.5.0 — Ladka voice + Background Autopilot
 
 - **Ladka (male) voice lock:** `MarcusVoiceEngine` filters installed Android TTS voices to male names first (`Google UK English Male`, `en-IN-language`, `David`, `Rishi`, etc.), sets a deep commanding pitch `0.76` / rate `0.96`, and remembers the chosen voice. Settings → Connections → Preferences now has **Ladka · Confident**, the full installed voice list, and **Ladka voice lagao + test karo**. Exact voice availability still depends on the phone's installed TTS voice data.

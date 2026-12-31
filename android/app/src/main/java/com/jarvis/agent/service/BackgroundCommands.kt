@@ -2,34 +2,81 @@ package com.jarvis.agent.service
 
 import android.content.Context
 
-/** Chat commands for Marcus ka background autopilot aur HTTPS watchlist. */
+/** Chat/voice commands for Marcus ka Background Autopilot aur uske modules. */
 object BackgroundCommands {
     private val watchRx = Regex("""^(?:watch|watchlist add|background watch)\s+(https?://\S+)$""", RegexOption.IGNORE_CASE)
+    private val smartWatchRx = Regex(
+        """^(?:price|deal|competitor)\s+watch\s+(https?://\S+)(?:\s+(.+))?$""",
+        RegexOption.IGNORE_CASE
+    )
     private val unwatchRx = Regex("""^(?:unwatch|watchlist (?:remove|hatao|hatana))\s+(.+)$""", RegexOption.IGNORE_CASE)
     private val listRx = Regex("""^(?:watchlist|watch\s+list|background list|kaun se links dekh rahe ho)$""", RegexOption.IGNORE_CASE)
+    private val readLaterRx = Regex("""^read\s+later\s+(https?://\S+)$""", RegexOption.IGNORE_CASE)
+    private val readLaterRemoveRx = Regex("""^read\s+later\s+(?:hatao|remove|hatana)\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val readLaterListRx = Regex("""^read\s+later(?:\s+list|\s+dekho)?$""", RegexOption.IGNORE_CASE)
+    private val readLaterReadRx = Regex("""^read\s+later\s+padho$""", RegexOption.IGNORE_CASE)
+    private val flowRx = Regex("""^background\s+flow\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val flowStatusRx = Regex("""^background\s+flow\s+status$""", RegexOption.IGNORE_CASE)
+    private val logRx = Regex("""^(?:autopilot log|background log|aaj background me kya hua|background me kya hua)$""", RegexOption.IGNORE_CASE)
+    private val modulesRx = Regex("""^(?:autopilot modules|background modules)$""", RegexOption.IGNORE_CASE)
+    private val moduleToggleRx = Regex(
+        """^(?:autopilot|background)\s+(notifications|due|digest|watchlist|goal|readlater|flow)\s+(on|off|chalu|band)\s*(?:karo|kare|kar do)?$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val dryRunRx = Regex("""^(?:autopilot\s+)?dry\s*run\s+(on|off|chalu|band)\s*(?:karo|kare|kar do)?$""", RegexOption.IGNORE_CASE)
     private val statusRx = Regex("""^(?:background status|autopilot status|background kaise chal raha hai)$""", RegexOption.IGNORE_CASE)
     private val toggleRx = Regex("""^(?:background|autopilot)\s+(on|off|chalu|band|start|stop|shuru)\s*(?:karo|kare|kar do)?$""", RegexOption.IGNORE_CASE)
 
     fun handle(context: Context, prompt: String): String? {
         val p = prompt.trim()
         watchRx.matchEntire(p)?.let { return BackgroundWatchlist.add(context, it.groupValues[1]) }
+        smartWatchRx.matchEntire(p)?.let { m ->
+            val mode = m.groupValues[1].lowercase()
+            return BackgroundWatchlist.add(context, m.groupValues[2], mode, m.groupValues[3].orEmpty())
+        }
         unwatchRx.matchEntire(p)?.let { return BackgroundWatchlist.remove(context, it.groupValues[1]) }
         if (listRx.matches(p)) return BackgroundWatchlist.list(context)
+
+        readLaterRx.matchEntire(p)?.let { return ReadLaterQueue.add(context, it.groupValues[1]) }
+        readLaterRemoveRx.matchEntire(p)?.let { return ReadLaterQueue.remove(context, it.groupValues[1]) }
+        if (readLaterListRx.matches(p)) return ReadLaterQueue.list(context)
+        if (readLaterReadRx.matches(p)) return ReadLaterQueue.read(context)
+
+        if (flowStatusRx.matches(p)) return BackgroundFlows.lastStatus(context)
+        flowRx.matchEntire(p)?.let { return BackgroundFlows.queue(context, it.groupValues[1]) }
+
+        if (logRx.matches(p)) return AutopilotLog.summary(context)
+        if (modulesRx.matches(p)) return AutopilotLog.modulesStatus(context)
+        moduleToggleRx.matchEntire(p)?.let { m ->
+            val module = m.groupValues[1].lowercase()
+            val on = m.groupValues[2].lowercase() in setOf("on", "chalu")
+            AutopilotLog.setModuleEnabled(context, module, on)
+            return "Sir, background ka '$module' module ${if (on) "chalu" else "band"} kar diya."
+        }
+        dryRunRx.matchEntire(p)?.let { m ->
+            val on = m.groupValues[1].lowercase() in setOf("on", "chalu")
+            AutopilotLog.setDryRun(context, on)
+            return if (on) {
+                "Sir, dry-run chalu hai. Ab Marcus background me sirf dekhega aur log likhega, koi chat/notification/page change nahi karega."
+            } else "Sir, dry-run band kar diya. Ab background kaam wapas asli me chalega."
+        }
         toggleRx.matchEntire(p)?.let { m ->
             val on = m.groupValues[1].lowercase() in setOf("on", "chalu", "start", "shuru")
             BackgroundAutopilot.setEnabled(context, on)
             return if (on) {
-                "Ji sir, background autopilot chalu kar diya. Ab main khud kaam karta rahunga — notifications, due follow-ups, daily plan aur watchlist sambhal lunga."
+                "Ji sir, background autopilot chalu kar diya. Ab main khud kaam karta rahunga — notifications, due follow-ups, daily plan, price/watchlist, read-later aur flows."
             } else {
                 "Theek hai sir, background autopilot band kar diya. Jab bolo tab wapas chalu kar dunga."
             }
         }
         if (statusRx.matches(p)) {
             val on = BackgroundAutopilot.enabled(context)
-            val links = runCatching { org.json.JSONArray(context.getSharedPreferences("marcus_background_watchlist", Context.MODE_PRIVATE).getString("urls", "[]")) }
-                .getOrDefault(org.json.JSONArray()).length()
+            val links = runCatching {
+                org.json.JSONArray(context.getSharedPreferences("marcus_background_watchlist", Context.MODE_PRIVATE).getString("urls", "[]"))
+            }.getOrDefault(org.json.JSONArray()).length()
             return if (on) {
-                "Sir, background autopilot chal raha hai: notifications se auto-save, due follow-up yaad, subah 9 baje plan, shaam 7 baje review aur $links HTTPS links par nazar. Quiet hours 22:00–07:00 me chup rehta hoon."
+                "Sir, background autopilot chal raha hai: $links HTTPS links par nazar, notifications auto-save, due yaad, subah plan, shaam review, read-later aur background flows. " +
+                    AutopilotLog.modulesStatus(context) + " Quiet hours 22:00–07:00 me chup rehta hoon."
             } else "Sir, background autopilot band hai. 'background on' bolo to wapas shuru kar dunga."
         }
         return null
