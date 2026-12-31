@@ -2,6 +2,7 @@ package com.jarvis.agent.service
 
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -40,9 +41,5 @@ class MarcusReplyStyleTest {
         assertTrue(labels.contains("torch on"))
         val start = MarcusReplyStyle.startMessage(actions)
         assertNotEquals(MarcusReplyStyle.startMessage(actions), start)
-    }
-
-    private fun assertEquals(expected: Int, actual: Int) {
-        org.junit.Assert.assertEquals(expected, actual)
     }
 }
