@@ -11,6 +11,7 @@ import { modelTurn, configuredProviders, agentPresetConfig } from "./providers.m
 import { ALL_TOOLS, PHONE_TOOL_NAMES, runServerTool } from "./tools.mjs";
 import { verifyReply, criticPass, repairHint } from "./verify.mjs";
 import { balanceGuard, recordModelUsage, recordRunOutcome } from "./roi.mjs";
+import { localAnswer } from "./local-answers.mjs";
 import { PACK_BY_ID, packSystem, activeToolsFor, deterministicPackHints, resolvePacks, MAX_LOADED_PACKS } from "./packs.mjs";
 import { MemoryEngine } from "../memory/memory-engine.mjs";
 import { MARCUS_CHARTER } from "../persona/saif-core.mjs";
@@ -139,6 +140,29 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
   }
   if (!transcript.length) return { status: "error", error: "goal required" };
 
+  // 1b) Deterministic local facts (time/day/date/live weather) — 0 Brain tokens,
+  // no Arena request, works even when Arena balance is exhausted.
+  if (env.JARVIS_LOCAL_FACTS !== "false" && !toolResults?.length) {
+    const localGoal = goal || [...transcript].reverse().find((t) => t.role === "user")?.text || "";
+    const local = await localAnswer(localGoal, { now: new Date(started), env }).catch(() => null);
+    if (local) {
+      let roi = null;
+      try {
+        roi = await recordRunOutcome(store, {
+          deviceId, goal: localGoal, model: "local/deterministic", usage: {},
+          verification: { ok: true, issues: [], reply: local.text }, transcript, state,
+          outcome: "saved", savedUsd: 0, env
+        });
+      } catch { /* ROI optional */ }
+      events.push({ type: "local_fact", kind: local.kind, tokens: 0 });
+      return {
+        status: "done", reply: local.text, local: true, localKind: local.kind,
+        verification: { ok: true, issues: [], reply: local.text, evidenceCount: 0, repairs: 0 },
+        transcript, state, events, model: "local/deterministic", roi: roi?.row || null, tokens: 0, usd: 0
+      };
+    }
+  }
+
   // 2) Long-term memory for this request (best effort). In pack mode the
   // `memory` pack handles recall on demand, so no eager read on every prompt.
   let memories = "";
@@ -179,12 +203,16 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
       return { status: "continue", reason: "STEP_BUDGET_REACHED", transcript, state, events, model: state.model };
     }
     const activeSystem = packMode
-      ? packSystem({ language, loaded: state.loadedPacks, now: new Date() })
+      ? packSystem({ language, loaded: state.loadedPacks })
       : systemPrompt({ language, phone, memories, plan: state.plan });
     const activeTools = packMode ? activeToolsFor(state.loadedPacks) : ALL_TOOLS;
+    // Dynamic clock rides in the trailing user message so the system prefix
+    // stays byte-identical across turns and prompt caching can actually hit.
+    const stamp = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "full", timeStyle: "short" });
+    const wireTranscript = [{ role: "user", text: `[IST now: ${stamp}]` }, ...compact(transcript)];
     const turn = await modelTurn({
       system: activeSystem,
-      transcript: compact(transcript),
+      transcript: wireTranscript,
       tools: activeTools,
       maxTokens: 1024,
       env,

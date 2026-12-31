@@ -84,10 +84,10 @@ test("generic prompt sends only intro + catalog + fetch_packs, then loads reques
 
 test("deterministic pre-match loads the small pack on turn 1 with no extra round", async () => {
   const store = tmp();
-  assert.deepEqual(deterministicPackHints("aaj ka weather batao"), ["web_quick"]);
-  const stub = stubArena([{ text: "Sir, aaj 28°C hai." }]);
+  assert.deepEqual(deterministicPackHints("translate good morning to hindi"), ["web_quick"]);
+  const stub = stubArena([{ text: "Sir, 'Good morning' ka Hindi: 'Suprabhat'." }]);
   try {
-    const res = await runHarness({ goal: "aaj ka weather batao", store, env: baseEnv() });
+    const res = await runHarness({ goal: "translate good morning to hindi", store, env: baseEnv() });
     assert.equal(res.status, "done");
     assert.equal(stub.calls.length, 1);
     const tools = stub.calls[0].body.tools.map((t) => t.function.name);

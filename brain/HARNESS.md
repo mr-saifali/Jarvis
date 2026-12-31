@@ -111,6 +111,26 @@ effort, persistent mode, critic flag; the app's Settings shows providers too).
   a run can resume later. Nothing runs invisibly in the background, and
   sensitive phone actions still require Allow.
 
+### Local facts & Arena prompt caching
+
+- **Deterministic local facts** (`src/harness/local-answers.mjs`, Android `LocalFacts.kt`):
+  time, day/date, tomorrow and live weather (free Open-Meteo, no key) are answered
+  with **0 Brain tokens / 0 LLM calls**; phone-side time/day never even hits the
+  network. Compound requests are never hijacked. `JARVIS_LOCAL_FACTS=false`
+  restores the LLM path. Local answers still get an ROI row with `usd: 0`.
+- **Prompt-cache friendly prefix**: the system prompt carries **no per-turn
+  timestamp** — the IST clock rides as a small leading user line instead, so
+  `messages[0]` stays byte-identical across turns. Arena/OpenRouter-style
+  gateways receive `cache_control: {type:"ephemeral"}` (default ON,
+  `JARVIS_PROMPT_CACHE=false` to disable), with automatic retry without the
+  field if a strict provider rejects it with 400/422. Anthropic-format calls
+  keep their system/last-tool breakpoints. Real `cached_tokens` from Arena are
+  accumulated in `/api/arena/usage` (`cacheReadTokens`, `cachedCalls`) and
+  priced at the cache-read rate, never double-charged. Arena's `arena-auto`
+  router hides the served model, so a cache hit depends on the contestant model
+  and is not guaranteed; when it hits, the ~726-token context costs ~50–60
+  uncached-token equivalents instead of full price.
+
 ### Data Packs (on-demand context + tools)
 
 Default ON (`JARVIS_DATA_PACKS=false` restores the legacy 79-tool full-prompt mode).

@@ -54,10 +54,13 @@ export function estimateRunUsage(model = "arena-auto", usage = {}) {
   const output = Number(usage.output || usage.outputTokens || usage.completion_tokens || 0);
   const cacheRead = Number(usage.cacheRead || usage.cache_read_input_tokens || 0);
   const bare = String(model || "arena-auto").replace(/^[^/]+\//, "");
+  // Providers report prompt_tokens inclusive of cached_tokens; avoid double
+  // charging the cached part by pricing only the non-cached input at full rate.
+  const billableInput = Math.max(0, input - cacheRead);
   return {
     input, output, cacheRead,
     total: input + output,
-    usd: estimatedCostUsd(bare, { input, output, cacheRead })
+    usd: estimatedCostUsd(bare, { input: billableInput, output, cacheRead })
   };
 }
 
@@ -103,6 +106,8 @@ export async function recordModelUsage(store, { provider = "", model = "unknown"
   totals.autoTokens = Number(totals.autoTokens || 0) + (bucket === "auto" ? est.total : 0);
   totals.directTokens = Number(totals.directTokens || 0) + (bucket === "direct" ? est.total : 0);
   totals.calls = Number(totals.calls || 0) + 1;
+  totals.cacheReadTokens = Number(totals.cacheReadTokens || 0) + est.cacheRead;
+  if (est.cacheRead > 0) totals.cachedCalls = Number(totals.cachedCalls || 0) + 1;
   totals.updatedAt = new Date(at).toISOString();
   await store.updateSettings({ arenaUsage: totals });
   return { bucket, ...est, guard: balanceGuard(env, totals) };
