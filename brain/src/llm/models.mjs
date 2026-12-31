@@ -140,7 +140,12 @@ export function llmConfig(env = process.env) {
   const tiers = ["fast", "smart", "frontier", "vision"];
   // One shared route is convenient for a single explicitly selected local or
   // remote model. It is still an explicit operator choice, not a fallback.
-  const sharedModel = env.JARVIS_LLM_MODEL || (env.ARENA_API_KEY ? "arena-auto" : "");
+  // When ARENA_API_KEY is set, ARENA_MODEL is the single knob for normal chat,
+  // Harness and the tool agent. JARVIS_LLM_MODEL still wins if explicitly set.
+  const arenaDefault = env.ARENA_API_KEY
+    ? `arena:${String(env.ARENA_MODEL || "arena-auto").trim()}`
+    : "";
+  const sharedModel = env.JARVIS_LLM_MODEL || arenaDefault;
   if (sharedModel) {
     for (const tier of tiers) cfg.models[tier] = parseModelRef(sharedModel, env);
   }

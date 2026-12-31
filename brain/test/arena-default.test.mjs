@@ -28,6 +28,13 @@ test("bare arena-auto and arena:arena-auto both select the Arena provider", () =
   assert.equal(resolveModel("chat", prefixed).provider, "arena");
 });
 
+test("ARENA_MODEL alone switches normal chat, Harness and router together", () => {
+  const env = { ARENA_API_KEY: "arena-test-key", ARENA_MODEL: "cheap-direct-model" };
+  assert.equal(resolveModel("chat", llmConfig(env)).model, "cheap-direct-model");
+  assert.equal(configuredProviders(env)[0].model, "cheap-direct-model");
+  assert.equal(ProviderRouter.fromEnv(env).config.arena.model, "cheap-direct-model");
+});
+
 test("Gemini stays opt-in and never becomes the default when Arena key is set", () => {
   const cfg = llmConfig({ ARENA_API_KEY: "arena-test-key", GEMINI_API_KEY: "gemini-test-key" });
   assert.equal(resolveModel("chat", cfg).provider, "arena");
