@@ -3,10 +3,11 @@ package com.jarvis.agent.service
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.RemoteInput
 import android.content.Intent
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput
+import com.jarvis.agent.R
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.jarvis.agent.data.MarcusApiClient
@@ -51,7 +52,7 @@ class MarcusNotificationService : NotificationListenerService() {
             val sent = sendRemoteInput(svc, action, reply, "${pending.app} (${pending.sender}) founder reply")
             AutopilotLog.record(
                 context, "notifications",
-                if (sent) "${pending.sender} ($appLabelOf(pending.app)) ko aapke jawab ka reply bheja (delivery confirm nahi)"
+                if (sent) "${pending.sender} (${appLabelOf(pending.app)}) ko aapke jawab ka reply bheja (delivery confirm nahi)"
                 else "${pending.sender} ko follow-up bhejna nahi ho paya",
                 false
             )
