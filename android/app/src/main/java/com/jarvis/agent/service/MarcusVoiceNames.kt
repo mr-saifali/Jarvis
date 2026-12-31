@@ -4,8 +4,7 @@ package com.jarvis.agent.service
 object MarcusVoiceNames {
     private val MALE_NAME_HINTS = listOf(
         "male", "david", "daniel", "george", "fred", "alex", "rishi", "hemant",
-        "neel", "prabhat", "arjun", "dev", "google uk english male", "google us english male",
-        "en-in-language", "en-us-language"
+        "neel", "prabhat", "arjun", "dev", "google uk english male", "google us english male"
     )
     private val FEMALE_NAME_HINTS = listOf(
         "female", "samantha", "victoria", "karen", "zira", "susan", "serena", "leela", "kalpana"
