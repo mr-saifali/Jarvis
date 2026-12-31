@@ -12,10 +12,11 @@ Vercel → Project → Settings → Environment Variables, then **Redeploy**:
 | Name | Value |
 | --- | --- |
 | `ARENA_API_KEY` | your key from platform.arena.ai → API Keys |
-| `ARENA_MODEL` | optional; default `arena-auto`. Arena says `arena-auto` is tuned for coding, so for a chat/phone agent pick a tool-calling model ID from its Models page (direct models need paid funds) |
+| `ARENA_MODEL` | optional; default `arena-auto` (router, works with tool calling and router credits; tuned for coding). For an even cheaper fixed model, pick a tool-calling ID from `GET https://api.arena.ai/v1/models` — direct models need paid/promotional all-models funds |
 | `JARVIS_REMOTE_LLM_ENABLED` | `true` |
-| `JARVIS_REMOTE_HARD_CAPS` | `false`, so your Arena balance is the day/month limit (recommended for a personal agent: one task can take 5–15 model calls and the built-in hard caps top out at 100 requests/day) |
-| `JARVIS_REMOTE_USD_LIMIT_REQUEST` | `1` (per-call safety cap, stays on) |
+| `JARVIS_REMOTE_HARD_CAPS` | `true` for a fixed monthly bill, `false` to let only your Arena balance cap it |
+| `JARVIS_REMOTE_USD_LIMIT_REQUEST` / `_DAY` / `_MONTH` | `0.10` / `0.15` / `2` for a $2/month phone-agent budget (`arena-auto` is priced in `src/llm/models.mjs` at a conservative cheap $0.30 in / $2.50 out per M; real router bills at the model that answered) |
+| `JARVIS_DEFAULT_LLM_PROVIDER` / `JARVIS_LLM_MODEL` | `arena` / `arena-auto` (or unset both — an Arena key now defaults normal chat and the Harness to `arena-auto` instead of Gemini) |
 
 To keep local day/month caps instead, leave `JARVIS_REMOTE_HARD_CAPS` unset and set all of
 `JARVIS_REMOTE_REQUEST_LIMIT_DAY/_MONTH`, `JARVIS_REMOTE_TOKEN_LIMIT_DAY/_MONTH`,

@@ -199,6 +199,7 @@ const ADAPTERS = {
   openai: openAICompatible,
   "openai-compatible": openAICompatible,
   openrouter: openAICompatible,
+  arena: openAICompatible,
   fable: openAICompatible,
   meta: openAICompatible,
   anthropic: anthropicMessages,

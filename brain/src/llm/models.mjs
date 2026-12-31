@@ -52,6 +52,10 @@ export const PRICES = {
   // Review this entry when Google pricing changes; it is not a provider invoice.
   "gemini-3.8-flash": { input: 1.5, output: 7.5, cacheRead: 0.15 },
   "gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cacheRead: 0.03 },
+  // Arena router bills at the rate of the model that answered; this cheap
+  // conservative estimate keeps a $2/month budget usable for everyday phone
+  // agent turns. Check real routed rates on platform.arena.ai → Usage.
+  "arena-auto": { input: 0.3, output: 2.5, cacheRead: 0.03 },
   "muse-spark-1.3": { input: 1.25, output: 4.25, cacheRead: 0.1 },
   "muse-wonder-1.0": { input: 2, output: 8, cacheRead: 0.2 }
 };
@@ -71,8 +75,10 @@ export function computeCostUsd(model, usage = {}) {
   );
 }
 
-function parseModelRef(ref) {
+function parseModelRef(ref, env = process.env) {
   const text = String(ref || "").trim();
+  // `arena-auto` is Arena's documented router ID, not a lab model name to guess.
+  if (text === "arena-auto" && env?.ARENA_API_KEY) return { provider: "arena", model: "arena-auto" };
   const idx = text.indexOf(":");
   // Shared/tier routes must name both sides. In particular, a bare `gpt-*`
   // or `gemini-*` string must not silently select a provider from its name.
@@ -124,12 +130,19 @@ export function llmConfig(env = process.env) {
       baseUrl: env.META_BASE_URL || "https://api.meta.ai/v1"
     };
   }
+  if (env.ARENA_API_KEY) {
+    cfg.providers.arena = {
+      apiKey: env.ARENA_API_KEY,
+      baseUrl: env.ARENA_BASE_URL || "https://api.arena.ai/v1"
+    };
+  }
 
   const tiers = ["fast", "smart", "frontier", "vision"];
   // One shared route is convenient for a single explicitly selected local or
   // remote model. It is still an explicit operator choice, not a fallback.
-  if (env.JARVIS_LLM_MODEL) {
-    for (const tier of tiers) cfg.models[tier] = parseModelRef(env.JARVIS_LLM_MODEL);
+  const sharedModel = env.JARVIS_LLM_MODEL || (env.ARENA_API_KEY ? "arena-auto" : "");
+  if (sharedModel) {
+    for (const tier of tiers) cfg.models[tier] = parseModelRef(sharedModel, env);
   }
   const tierEnv = {
     fast: env.JARVIS_LLM_FAST_MODEL,
@@ -138,7 +151,7 @@ export function llmConfig(env = process.env) {
     vision: env.JARVIS_LLM_VISION_MODEL
   };
   for (const [tier, ref] of Object.entries(tierEnv)) {
-    if (ref) cfg.models[tier] = parseModelRef(ref);
+    if (ref) cfg.models[tier] = parseModelRef(ref, env);
   }
 
   // Full JSON override (advanced): {"providers":{...},"models":{...},"budget":{...}}
@@ -161,7 +174,7 @@ export function llmConfig(env = process.env) {
         }
       }
       for (const [tier, ref] of Object.entries(override.models || {})) {
-        if (typeof ref === "string") cfg.models[tier] = parseModelRef(ref);
+        if (typeof ref === "string") cfg.models[tier] = parseModelRef(ref, env);
         else if (ref && typeof ref === "object" && ref.model) {
           cfg.models[tier] = {
             provider: normalizeProvider(ref.provider),
