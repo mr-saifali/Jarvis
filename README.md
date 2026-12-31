@@ -31,8 +31,8 @@ Built around `identity/SAIF.md` + `identity/MARCUS.md` — one owner (Saif), evi
 
 ### Voice-driven GitHub dev agent (build → Allow → push → PR → CI → merge)
 - **Voice se code:** `"github pe feature banao: <goal>"` hands the goal to the Harness (`code_search`, `dev_sandbox`), then commits via `github_push` on an `arena/marcus-*` branch (never `main`), opens a PR via `github_pr`, and only merges when Saif explicitly says `"github merge <n>"`.
-- **Hard gates:** phone heads-up **Allow** for every push/PR/merge; GitHub token is server-side only (`JARVIS_GITHUB_TOKEN` in Vercel env, never sent from the phone); one configured repo (`JARVIS_GITHUB_REPO`); bounded text files only (no secrets/binaries/`.env`); no force-push; merge requires green CI check runs and clean mergeable state. Readiness: `"github status"`, `"github prs"`.
-- **Honest setup:** if `JARVIS_GITHUB_TOKEN` is not set on the Brain server, the agent reports setup required and performs no GitHub write. Nudge / Dynamic Island behavior is **unchanged**.
+- **Hard gates:** phone heads-up **Allow** for every push/PR/merge; GitHub token is server-side only (`JARVIS_GITHUB_TOKEN`, or its Vercel UI alias `GITHUB_TOKEN`, never sent from the phone); one configured repo (`JARVIS_GITHUB_REPO`, default `mr-saifali/Jarvis`); bounded text files only (no secrets/binaries/`.env`); no force-push; merge requires green CI check runs and clean mergeable state. Readiness: `"github status"`, `"github prs"`.
+- **Honest setup:** if neither `JARVIS_GITHUB_TOKEN` nor `GITHUB_TOKEN` is set on the Brain server, the agent reports setup required and performs no GitHub write. Nudge / Dynamic Island behavior is **unchanged**.
 
 ### Cloud screen elements (light phone, more elements)
 - **Cloud Deck (`CloudDeck`, `CloudDeckSync`):** add extra screen cards backed by allow-listed Brain endpoints — `"deck"`, `"deck add <title> /api/founder/board"`, `"deck refresh"`, `"deck remove <id>"`, plus `deck_list` / `deck_add` / `deck_refresh` harness tools. Server env `JARVIS_CLOUD_DECK` can add catalog cards without a new APK.
