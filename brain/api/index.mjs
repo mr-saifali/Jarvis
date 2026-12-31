@@ -1291,7 +1291,8 @@ export function createApiHandler(
       if (method === "GET" && pathname === "/api/agent/harness/status") {
         const { harnessStatus, harnessConfig } = await import("../src/harness/index.mjs");
         const providers = harnessStatus();
-        return sendJson(res, 200, { ok: true, configured: providers.length > 0, providers, config: harnessConfig() });
+        const { harnessReadiness } = await import("../src/harness/readiness.mjs");
+        return sendJson(res, 200, { ok: true, configured: providers.length > 0, providers, config: harnessConfig(), readiness: harnessReadiness() });
       }
       if (pathname === "/api/agent/runs" || /^\/api\/agent\/runs\/[^/]+(?:\/(step|pause))?$/.test(pathname)) {
         const { createAgentRun, advanceAgentRun, pauseAgentRun } = await import("../src/harness/runs.mjs");
@@ -1333,6 +1334,9 @@ export function createApiHandler(
           if (err.code === "HARNESS_NOT_CONFIGURED") {
             return sendJson(res, 503, { ok: false, code: "HARNESS_NOT_CONFIGURED", error: "No agent model configured on the Brain." });
           }
+          const { spendingHint } = await import("../src/harness/spending-hints.mjs");
+          const hint = spendingHint(err);
+          if (hint) return sendJson(res, hint.status, { ok: false, code: err.code, error: hint.message, retryAt: err.resetAt || undefined });
           return sendJson(res, err.status && err.status < 500 ? 400 : 503, { ok: false, code: err.code || "RUN_ERROR", error: String(err.message || err).slice(0, 400) });
         }
       }
@@ -1353,7 +1357,12 @@ export function createApiHandler(
           return sendJson(res, 200, { ok: true, ...result });
         } catch (err) {
           if (err.code === "HARNESS_NOT_CONFIGURED") {
-            return sendJson(res, 503, { ok: false, code: "HARNESS_NOT_CONFIGURED", error: "No agent model configured on the Brain (set ANTHROPIC_API_KEY + ANTHROPIC_MODEL, or OPENAI_API_KEY + OPENAI_MODEL)." });
+            return sendJson(res, 503, { ok: false, code: "HARNESS_NOT_CONFIGURED", error: "My lord, Brain par koi AI model set nahi hai. Vercel me ARENA_API_KEY (ya ANTHROPIC/OPENAI key + model) daal kar redeploy kijiye." });
+          }
+          const { spendingHint } = await import("../src/harness/spending-hints.mjs");
+          const hint = spendingHint(err);
+          if (hint) {
+            return sendJson(res, hint.status, { ok: false, code: err.code, error: hint.message, retryAt: err.resetAt || undefined });
           }
           return sendJson(res, err.status && err.status < 500 ? 400 : 503, { ok: false, code: err.code || "HARNESS_ERROR", error: String(err.message || err).slice(0, 400) });
         }

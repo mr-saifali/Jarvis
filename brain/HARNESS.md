@@ -5,6 +5,29 @@ self-repair → verify → answer, with Claude / OpenAI / Hugging Face and autom
 fallback between them. Marcus Genius v4.1 adds frontier presets, an optional
 critic pass, browser DOM computer-use, and persistent resumable runs.
 
+## Arena quick start (one key, many labs)
+
+Vercel → Project → Settings → Environment Variables, then **Redeploy**:
+
+| Name | Value |
+| --- | --- |
+| `ARENA_API_KEY` | your key from platform.arena.ai → API Keys |
+| `ARENA_MODEL` | optional; default `arena-auto`. Arena says `arena-auto` is tuned for coding, so for a chat/phone agent pick a tool-calling model ID from its Models page (direct models need paid funds) |
+| `JARVIS_REMOTE_LLM_ENABLED` | `true` |
+| `JARVIS_REMOTE_HARD_CAPS` | `false`, so your Arena balance is the day/month limit (recommended for a personal agent: one task can take 5–15 model calls and the built-in hard caps top out at 100 requests/day) |
+| `JARVIS_REMOTE_USD_LIMIT_REQUEST` | `1` (per-call safety cap, stays on) |
+
+To keep local day/month caps instead, leave `JARVIS_REMOTE_HARD_CAPS` unset and set all of
+`JARVIS_REMOTE_REQUEST_LIMIT_DAY/_MONTH`, `JARVIS_REMOTE_TOKEN_LIMIT_DAY/_MONTH`,
+`JARVIS_REMOTE_USD_LIMIT_DAY/_MONTH` (ceilings 100/1000, 250k/2M, $25/$100).
+
+With an Arena key, Arena is first in the agent loop and the default for normal chat;
+other configured keys stay behind it as fallback (`JARVIS_AGENT_PROVIDERS` /
+`JARVIS_DEFAULT_LLM_PROVIDER` override). Check `GET /api/agent/harness/status`:
+`readiness.ready` must be `true`; `readiness.problems` names any missing variable.
+On Vercel the spending ledger lives in the instance temp dir, so local caps count per warm
+instance, not globally.
+
 ## Vercel → Project → Settings → Environment Variables
 
 Models (set at least one pair; keys stay on Vercel, never in the app or repo):
@@ -50,8 +73,9 @@ Spending guard (remote calls are blocked until these are set):
 | `JARVIS_REMOTE_USD_LIMIT_REQUEST` / `_DAY` / `_MONTH` | `1` / `5` / `50` |
 
 Cost caps use the price table in `src/llm/models.mjs` (Astra 6.2/6.3 and Opus
-5.6 are priced there); a model missing from it is counted as $0, so add its
-price there for the USD caps to bite. Redeploy after changing variables.
+5.6 are priced there); a model missing from it (including `arena-auto`) is
+estimated conservatively at $20 input / $80 output per million tokens, so USD caps
+can trip early until you add its real price there. Redeploy after changing variables.
 Check: `GET /api/agent/harness/status` (returns configured providers + preset,
 effort, persistent mode, critic flag; the app's Settings shows providers too).
 

@@ -59,9 +59,19 @@ export function configuredProviders(env = process.env) {
       name: "huggingface", apiKey: env.HF_TOKEN || env.HUGGINGFACE_API_KEY, model: env.HF_MODEL,
       baseUrl: (env.HF_BASE_URL || "https://router.huggingface.co/v1").replace(/\/+$/, ""),
       effort: REASONING_MODEL_RE.test(env.HF_MODEL) ? effort : ""
+    } : null,
+    // Arena API: one key for many labs, OpenAI-compatible gateway.
+    arena: env.ARENA_API_KEY ? {
+      name: "arena", apiKey: env.ARENA_API_KEY, model: String(env.ARENA_MODEL || "arena-auto").trim(),
+      baseUrl: (env.ARENA_BASE_URL || "https://api.arena.ai/v1").replace(/\/+$/, ""),
+      effort: REASONING_MODEL_RE.test(env.ARENA_MODEL || "") ? effort : ""
     } : null
   };
-  const order = String(env.JARVIS_AGENT_PROVIDERS || preset?.defaultOrder || "anthropic,openai,huggingface")
+  const baseOrder = preset?.defaultOrder || "anthropic,openai,huggingface";
+  // With an Arena key and no explicit order, Arena goes first; the other
+  // configured providers stay behind it as fallback.
+  const defaultOrder = env.ARENA_API_KEY ? `arena,${baseOrder}` : baseOrder;
+  const order = String(env.JARVIS_AGENT_PROVIDERS || defaultOrder)
     .split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   return order.map((n) => all[n]).filter(Boolean);
 }
@@ -142,6 +152,7 @@ async function callAnthropic(p, { system, transcript, tools, maxTokens, signal }
 
 async function callOpenAICompatible(p, { system, transcript, tools, maxTokens, signal }) {
   const isOpenAI = p.name === "openai";
+  const useMaxTokens = p.name === "arena" ? !isOpenAI : !(isOpenAI || !p.effort);
   const res = await fetch(`${p.baseUrl}/chat/completions`, {
     method: "POST",
     redirect: "error",
@@ -154,7 +165,7 @@ async function callOpenAICompatible(p, { system, transcript, tools, maxTokens, s
         tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
         tool_choice: "auto"
       } : {}),
-      ...(isOpenAI || !p.effort ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }),
+      ...(useMaxTokens ? { max_tokens: maxTokens } : { max_completion_tokens: maxTokens }),
       ...(p.effort ? { reasoning_effort: p.effort } : {})
     })
   });
