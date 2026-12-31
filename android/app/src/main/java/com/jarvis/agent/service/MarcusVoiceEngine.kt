@@ -162,11 +162,10 @@ object MarcusVoiceEngine {
         else if (country == "US") score += 2.0
         if (languageTag.equals(voice.locale?.toLanguageTag(), ignoreCase = true)) score += 2.0
         if (dominant) {
-            if (voice.gender == Voice.MALE) score += 10.0
-            if (name.contains("male")) score += 4.0
+            if (name.contains("male")) score += 10.0
+            if (name.contains("female")) score -= 8.0
             if (name.contains("neural") || name.contains("natural") || name.contains("google")) score += 2.0
             if (name.contains("deep") || name.contains("command") || name.contains("indian")) score += 1.5
-            if (voice.gender == Voice.FEMALE) score -= 4.0
         }
         score += (voice.quality / 2.0)
         if (voice.isNetworkConnectionRequired) score -= 1.0
