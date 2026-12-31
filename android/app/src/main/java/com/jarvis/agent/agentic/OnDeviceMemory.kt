@@ -26,7 +26,8 @@ object OnDeviceMemory {
     fun snapshot(c: Context): PersonalMemory.Snapshot {
         val root = runCatching { JSONObject(prefs(c).getString(KEY_STATE, "{}")) }
             .getOrDefault(JSONObject())
-        val founderName = root.optString("founderName", "Sir").ifBlank { "Sir" }
+        val rawFounder = root.optString("founderName", "Sir") as String?
+        val founderName = rawFounder?.takeIf { it.isNotBlank() } ?: "Sir"
         val places = mutableListOf<PersonalMemory.Place>()
         runCatching {
             val arr = root.optJSONArray("places") ?: JSONArray()

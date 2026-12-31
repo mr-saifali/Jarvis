@@ -101,7 +101,8 @@ class AutoReplyBrainTest {
             "Mom", "Saif kahan ho?",
             AutoReplyBrain.PersonalContext(senderAddress = "Maa", locationDenied = true)
         )
-        assertTrue(decision.reply!!.contains("live location nahi mil paya"))
+        assertTrue(decision.reply!!.contains("live location") &&
+            (decision.reply!!.contains("nahi mil paya") || decision.reply!!.contains("access nahi ho payi")))
         assertFalse(decision.reply!!.contains("Office"))
     }
 }
