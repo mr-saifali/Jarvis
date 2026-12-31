@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object AutoReplyBrain {
     enum class Topic {
-        GREETING, THANKS, CONGRATS, TIME_MEETING, CALL, LOCATION_ETA,
+        GREETING, THANKS, CONGRATS, TIME_MEETING, CALL, LOCATION_ETA, AVAILABILITY_PLAN,
         DOCUMENT_INVOICE, WORK_STATUS, FAVOUR, QUESTION, GENERAL, MONEY, EMERGENCY
     }
 
@@ -23,6 +23,19 @@ object AutoReplyBrain {
         val urgent: Boolean = false,
         val hold: Boolean = false,
         val reason: String = ""
+    )
+
+    /** On-device personal signals gathered before composing a reply. */
+    data class PersonalContext(
+        val senderAddress: String = "",
+        val founderName: String = "Sir",
+        val placeName: String? = null,
+        val liveLocationLink: String? = null,
+        val locationDenied: Boolean = false,
+        val scheduleTight: Boolean = false,
+        val scheduleCount: Int = 0,
+        val customText: String = "",
+        val mode: String = "busy"
     )
 
     private val counters = Topic.values().associateWith { AtomicInteger() }
@@ -40,6 +53,16 @@ object AutoReplyBrain {
         "kal", "tomorrow", "meeting", "schedule", "time", "baje", "o'clock", "am", "pm",
         "appointment", "slot", "next week", "date", "monday", "tuesday", "wednesday",
         "thursday", "friday", "saturday", "sunday", "shaam", "subah", "dopahar"
+    )
+    private val LOCATION_ASK_WORDS = listOf(
+        "kahan ho", "kaha ho", "kahaan ho", "kidhar ho", "kahan hai sir", "kaha hai sir",
+        "where are you", "where r u", "location kya", "location bhej", "live location",
+        "abhi kahan", "abhi kidhar", "kis jagah", "kis place"
+    )
+    private val PLAN_WORDS = listOf(
+        "aane wale", "aane wala", "aane wale ho", "aaoge", "aa rahe", "aana hai", "aana hoga",
+        "milenge", "milna", "mil sakte", "free ho", "available ho", "aaj aa", "kal aa",
+        "come today", "coming today", "free today", "aaj mil", "ghar aa"
     )
     private val CALL_WORDS = listOf("call", "phone", "ring", "baat karna", "baat karunga", "dial", "contact karna")
     private val LOCATION_WORDS = listOf("kahan", "kaha", "where", "location", "aaoge", "aoge", "coming", "eta", "pahunch", "address", "office", "ghar", "cab", "pickup")
@@ -60,6 +83,8 @@ object AutoReplyBrain {
         if (short && GREETING_WORDS.any { lower.contains(it) }) return Topic.GREETING
         if (TIME_WORDS.any { lower.contains(it) }) return Topic.TIME_MEETING
         if (CALL_WORDS.any { lower.contains(it) }) return Topic.CALL
+        if (LOCATION_ASK_WORDS.any { lower.contains(it) }) return Topic.LOCATION_ETA
+        if (PLAN_WORDS.any { lower.contains(it) }) return Topic.AVAILABILITY_PLAN
         if (LOCATION_WORDS.any { lower.contains(it) }) return Topic.LOCATION_ETA
         if (DOCUMENT_WORDS.any { lower.contains(it) }) return Topic.DOCUMENT_INVOICE
         if (WORK_WORDS.any { lower.contains(it) }) return Topic.WORK_STATUS
@@ -67,6 +92,12 @@ object AutoReplyBrain {
         if (lower.contains("?") || listOf("kya", "kaise", "kab", "kyun", "kaun", "kahan", "what", "when", "how", "why", "who", "where").any { lower.contains(it) }) return Topic.QUESTION
         return Topic.GENERAL
     }
+
+    fun isLocationQuestion(title: String, text: String): Boolean =
+        LOCATION_ASK_WORDS.any { it in "$title $text".lowercase() }
+
+    fun isAvailabilityQuestion(title: String, text: String): Boolean =
+        PLAN_WORDS.any { it in "$title $text".lowercase() }
 
     /** Message ka chhota, insaan jaisa matlab — reply me dikhta hai ki padha hai. */
     fun topicSnippet(text: String): String {
@@ -196,7 +227,57 @@ object AutoReplyBrain {
             "Samajh gaya: '$s'. Sir aate hi pakka jawab de denge — Marcus",
             "'$s' ka message save kar liya, sir wapas aate hi dekhenge — Marcus"
         )
+        Topic.AVAILABILITY_PLAN -> listOf(
+            "Aaj sir ka schedule thoda tight hai, puchh kar btata hu — Marcus",
+            "Aaj ready nahi bol sakta, sir se confirm karke jawab dunga — Marcus"
+        )
         Topic.MONEY, Topic.EMERGENCY -> emptyList()
+    }
+
+    private fun liveReply(topic: Topic, personal: PersonalContext): String? {
+        val addr = personal.senderAddress.trim()
+        val prefix = if (addr.isNotBlank() && addr != "Sir") "$addr, " else ""
+        return when (topic) {
+            Topic.LOCATION_ETA -> when {
+                personal.placeName != null -> {
+                    val place = personal.placeName
+                    rotate(topic, listOf(
+                        "${prefix}Sir abhi '$place' par hain (live location). Jaise hi free honge khud reply karenge — Marcus",
+                        "${prefix}Live location se sir abhi '$place' me hain. Baad me sir khud batayenge — Marcus",
+                        "${prefix}Aapka message mil gaya: sir ki abhi ki jagah '$place' hai. Baaki details sir khud denge — Marcus",
+                        "${prefix}Sir abhi '$place' par hain. Main sir ki taraf se yahi confirm bata sakta hoon — Marcus",
+                        "${prefix}Exact live place: '$place'. Sir aate hi khud baat karenge — Marcus",
+                        "${prefix}Sir ka abhi ka place '$place' hai. Aage sir khud jawab denge — Marcus"
+                    ))
+                }
+                personal.liveLocationLink != null -> rotate(topic, listOf(
+                    "${prefix}Sir ki live location: ${personal.liveLocationLink} (exact place name phone me saved nahi hai). Baad me sir khud batayenge — Marcus",
+                    "${prefix}Location link mil gaya: ${personal.liveLocationLink}. Abhi exact naam confirm nahi hua, sir baad me likhenge — Marcus"
+                ))
+                personal.locationDenied -> rotate(topic, listOf(
+                    "${prefix}Abhi live location nahi mil paya (location permission ya GPS band hai). Sir se puchh kar jawab dunga — Marcus",
+                    "${prefix}Sir ki live location abhi access nahi ho payi. Sir aate hi khud bata denge — Marcus"
+                ))
+                else -> null
+            }
+            Topic.AVAILABILITY_PLAN -> if (personal.scheduleTight) {
+                rotate(topic, listOf(
+                    "${prefix}Aaj sir ka schedule thoda tight hai, puchh kar btata hu — Marcus",
+                    "${prefix}Aaj sir ke kaam thode tight hain, sir se confirm karke jawab de dunga — Marcus",
+                    "${prefix}Aaj time kam hai sir ka, puchh kar turant batata hu — Marcus",
+                    "${prefix}Schedule abhi thoda packed hai, sir se puchh kar confirm karke btata hu — Marcus",
+                    "${prefix}Aaj sir ka schedule tight hai, abhi pakka nahi bol sakta — puchh kar btata hu — Marcus",
+                    "${prefix}Aaj busy hain sir, aane ka confirm sir se le kar btata hu — Marcus"
+                ))
+            } else {
+                rotate(topic, listOf(
+                    "${prefix}Aaj schedule abhi clear lag raha hai, par sir se puchh kar confirm karke btata hu — Marcus",
+                    "${prefix}Aaj koi block nahi dikh raha, phir bhi sir se puchh kar pakka btata hu — Marcus",
+                    "${prefix}Aaj ka plan dekh liya, sir ki confirmation ke baad hi jawab dunga — Marcus"
+                ))
+            }
+            else -> null
+        }
     }
 
     /** Final contextual decision. Never invents facts or promises. */
@@ -205,7 +286,10 @@ object AutoReplyBrain {
         text: String,
         customText: String = "",
         mode: String = "busy"
-    ): Decision {
+    ): Decision = decide(title, text, PersonalContext(customText = customText, mode = mode))
+
+    /** Contextual decision using on-device personal memory / live signals. */
+    fun decide(title: String, text: String, personal: PersonalContext): Decision {
         val topic = classify(title, text)
         if (topic == Topic.EMERGENCY) {
             return Decision(topic, null, urgent = true, hold = true, reason = "Emergency message — auto-reply nahi, sir ko turant alert")
@@ -213,13 +297,13 @@ object AutoReplyBrain {
         if (topic == Topic.MONEY) {
             return Decision(topic, null, urgent = true, hold = true, reason = "Payment/money message — sir khud verify karke jawab denge")
         }
-        if (customText.isNotBlank()) {
-            return Decision(topic, customText.take(200), reason = "Operator ka apna reply")
+        if (personal.customText.isNotBlank()) {
+            return Decision(topic, personal.customText.take(200), reason = "Operator ka apna reply")
         }
         // Text nahi hai (sirf title/notification) to mode ki khud ki line;
         // jab bhi asli message dikhe, usi ke matlab ka alag contextual reply.
         if (text.isBlank()) {
-            val modeLine = when (mode) {
+            val modeLine = when (personal.mode) {
                 "driving" -> "Main abhi drive kar raha hoon 🚗 thodi der me reply karta hoon. — Marcus"
                 "sleep" -> "Abhi so raha hoon 😴 subah reply karunga. — Marcus"
                 "meeting" -> "Meeting me hoon, free hote hi reply karta hoon. — Marcus"
@@ -228,8 +312,12 @@ object AutoReplyBrain {
             }
             if (modeLine != null) return Decision(topic, modeLine, reason = "Mode reply (message body khaali tha)")
         }
+        val special = liveReply(topic, personal)
+        if (special != null) return Decision(topic, special, reason = "Personal on-device ${topic.name.lowercase()} reply")
         val snippet = topicSnippet(text.ifBlank { title })
-        val reply = rotate(topic, templates(topic, snippet))
+        val addr = personal.senderAddress.trim()
+        val prefix = if (addr.isNotBlank() && addr != "Sir") "$addr, " else ""
+        val reply = prefix + rotate(topic, templates(topic, snippet))
         return Decision(topic, reply, reason = "Contextual ${topic.name.lowercase()} reply")
     }
 }

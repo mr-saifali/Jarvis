@@ -173,6 +173,11 @@ class MarcusCommandProcessor(context: Context) {
     ): CommandOutcome {
         val input = rawInput.trim()
         val profile = profiles.profile
+        // Fast on-device learning: Marcus picks up the founder's name,
+        // relationships, address preferences and personal facts from normal chat.
+        com.jarvis.agent.agentic.OnDeviceMemory.observeFounderCommand(appContext, input)?.let { receipt ->
+            return finish(CommandOutcome(receipt, CommandState.LOCAL_ANSWER, profile), speakResponse)
+        }
         // No manual terminal mode: code execution happens only when the Brain
         // plans the run_sandbox_command tool action and the user approves it.
         if (input.isEmpty() || input.length > 1_000) {

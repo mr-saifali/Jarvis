@@ -59,4 +59,49 @@ class AutoReplyBrainTest {
         val decision = AutoReplyBrain.decide("Ravi", "Kya haal hai?", customText = "Sir busy hain, 1 ghante me call")
         assertEquals("Sir busy hain, 1 ghante me call", decision.reply)
     }
+
+    @Test
+    fun momLocationQuestionUsesExactOnDevicePlaceName() {
+        assertTrue(AutoReplyBrain.isLocationQuestion("Mom", "Saif kahan ho?"))
+        val decision = AutoReplyBrain.decide(
+            "Mom",
+            "Saif kahan ho?",
+            AutoReplyBrain.PersonalContext(senderAddress = "Ji Maa", placeName = "Boring Road, Patna")
+        )
+        assertEquals(AutoReplyBrain.Topic.LOCATION_ETA, decision.topic)
+        assertTrue(decision.reply!!.contains("Ji Maa"))
+        assertTrue(decision.reply!!.contains("Boring Road, Patna"))
+        assertTrue(decision.reply!!.contains("live location"))
+    }
+
+    @Test
+    fun friendAvailabilityQuestionChecksOnDeviceScheduleAndNeverPromises() {
+        assertTrue(AutoReplyBrain.isAvailabilityQuestion("Ravi", "Bhai aaj aane wale ho?"))
+        val tight = AutoReplyBrain.decide(
+            "Ravi",
+            "Bhai aaj aane wale ho?",
+            AutoReplyBrain.PersonalContext(senderAddress = "Bhai", scheduleTight = true, scheduleCount = 3)
+        )
+        assertEquals(AutoReplyBrain.Topic.AVAILABILITY_PLAN, tight.topic)
+        assertTrue(tight.reply!!.contains("puchh kar"))
+        assertTrue(tight.reply!!.contains("tight"))
+        assertFalse(tight.reply!!.contains("Haan aa raha hoon"))
+
+        val clear = AutoReplyBrain.decide(
+            "Ravi", "Bhai aaj aane wale ho?",
+            AutoReplyBrain.PersonalContext(scheduleTight = false)
+        )
+        assertTrue(clear.reply!!.contains("sir", ignoreCase = true))
+        assertFalse(clear.reply!!.contains("tight"))
+    }
+
+    @Test
+    fun locationDeniedIsReportedHonestlyWithoutGuessing() {
+        val decision = AutoReplyBrain.decide(
+            "Mom", "Saif kahan ho?",
+            AutoReplyBrain.PersonalContext(senderAddress = "Maa", locationDenied = true)
+        )
+        assertTrue(decision.reply!!.contains("live location nahi mil paya"))
+        assertFalse(decision.reply!!.contains("Office"))
+    }
 }

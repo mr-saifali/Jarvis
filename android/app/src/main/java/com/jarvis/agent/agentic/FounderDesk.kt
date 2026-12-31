@@ -195,6 +195,13 @@ object FounderDesk {
         return Triple(overdue, todayDue, backlog)
     }
 
+    /** On-device today schedule load used by Marcus when friends ask "aaj aaoge?". */
+    fun todayLoad(c: Context): Int {
+        val (overdue, todayDue, _) = buckets(c)
+        val focusBonus = runCatching { if (FocusMode.isActive(c)) 2 else 0 }.getOrDefault(0)
+        return overdue.size + todayDue.size + focusBonus
+    }
+
     /** Open items for the background autopilot (due nudges). */
     fun openItems(c: Context): JSONArray {
         val items = read(c)

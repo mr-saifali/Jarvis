@@ -32,6 +32,16 @@ object BackgroundCommands {
     private val autoReplyStopRx = Regex("""^autoreply\s+(?:off|band|stop)$""", RegexOption.IGNORE_CASE)
     private val statusRx = Regex("""^(?:background status|autopilot status|background kaise chal raha hai)$""", RegexOption.IGNORE_CASE)
     private val toggleRx = Regex("""^(?:background|autopilot)\s+(on|off|chalu|band|start|stop|shuru)\s*(?:karo|kare|kar do)?$""", RegexOption.IGNORE_CASE)
+    private val savePlaceRx = Regex(
+        """^(?:save\s+place|yahan|yahin|here)\s+([A-Za-z][A-Za-z0-9 .'-]{1,38}?)(?:\s+(?:save\s+karo|save|location\s+save\s+karo|abhi))?$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val savePlaceCoordsRx = Regex(
+        """^(?:save\s+place)\s+([A-Za-z][A-Za-z0-9 .'-]{1,38}?)\s+(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val placesRx = Regex("""^(?:saved\s+places?|mere\s+places?|places\s+dekho|meri\s+locations?)$""", RegexOption.IGNORE_CASE)
+    private val memoryRx = Regex("""^(?:personal\s+memory|memory\s+stats|tum\s+mujhe\s+kitna\s+jaanti\s+ho|meri\s+memory)$""", RegexOption.IGNORE_CASE)
 
     fun handle(context: Context, prompt: String): String? {
         val p = prompt.trim()
@@ -91,12 +101,34 @@ object BackgroundCommands {
         autoReplyStartRx.matchEntire(p)?.let { m ->
             val mins = m.groupValues[1].toIntOrNull()?.coerceIn(1, 480)
             com.jarvis.agent.agentic.AutoReplyMode.start(context, "busy", mins)
-            return "Sir, WhatsApp/message auto-reply flow chalu kar diya${mins?.let { " ($it min)" } ?: ""}. Ads, sponsors, brands, groups aur OTP/bank messages ko kabhi reply nahi hoga — sirf asli 1:1 chats ko."
+            return "Sir, WhatsApp/message auto-reply flow chalu kar diya${mins?.let { " ($it min)" } ?: ""}. Har 1:1 personal message padh kar alag human Hinglish jawab; maa/papa ko live saved place name, dost ko schedule check karke. Ads, sponsors, brands, groups aur OTP/bank/payment ko kabhi reply nahi. Sab sirf phone par."
         }
         autoReplyStopRx.matchEntire(p)?.let {
             com.jarvis.agent.agentic.AutoReplyMode.stop(context)
             return "Sir, auto-reply flow band kar diya."
         }
+        savePlaceCoordsRx.matchEntire(p)?.let { m ->
+            return com.jarvis.agent.agentic.OnDeviceMemory.savePlace(
+                context, m.groupValues[1], m.groupValues[2].toDouble(), m.groupValues[3].toDouble()
+            )
+        }
+        savePlaceRx.matchEntire(p)?.let { m ->
+            if (!com.jarvis.agent.agentic.LocationSkill.hasPermission(context)) {
+                return "Sir, live place save karne ke liye location permission chahiye: Settings → Connections → Device access → Location. " +
+                    "Ya bolo \"save place ${m.groupValues[1].trim()} 25.5941,85.1376\"."
+            }
+            val loc = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                com.jarvis.agent.agentic.LocationSkill.current(context)
+            }
+            return if (loc == null) {
+                "Sir, abhi GPS/location fix nahi mil paya. Thodi der me dobara bolo ya coordinates ke saath save karo."
+            } else com.jarvis.agent.agentic.OnDeviceMemory.savePlace(
+                context, m.groupValues[1].trim(), loc.latitude, loc.longitude
+            )
+        }
+        if (placesRx.matches(p)) return com.jarvis.agent.agentic.OnDeviceMemory.placesText(context)
+        if (memoryRx.matches(p)) return com.jarvis.agent.agentic.OnDeviceMemory.summary(context)
+        com.jarvis.agent.agentic.OnDeviceMemory.observeFounderCommand(context, p)?.let { return it }
         if (statusRx.matches(p)) {
             val on = BackgroundAutopilot.enabled(context)
             val links = runCatching {

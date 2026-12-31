@@ -914,7 +914,7 @@ internal fun ConnectionsPage(
             item { HarnessCard(context, onStatus) }
             item { AgentAbilitiesCard() }
             item { ScreenRecallCard(context, onStatus) }
-            item { AutoReplyCard(context, onStatus) }
+            item { AutoReplyCard(context, onRequestPermissions, onStatus) }
             item { ExpenseCard(context, onStatus) }
             item { GmailCard(context, onStatus) }
             item {
@@ -1488,13 +1488,20 @@ private fun ScreenRecallCard(context: Context, onStatus: (String, Boolean) -> Un
 
 /** Driving / busy / sleep auto-reply. */
 @Composable
-private fun AutoReplyCard(context: Context, onStatus: (String, Boolean) -> Unit) {
+private fun AutoReplyCard(
+    context: Context,
+    onRequestPermissions: (Array<String>) -> Unit,
+    onStatus: (String, Boolean) -> Unit
+) {
     var on by remember { mutableStateOf(com.jarvis.agent.agentic.AutoReplyMode.isActive(context)) }
     var custom by remember { mutableStateOf(com.jarvis.agent.agentic.AutoReplyMode.customText(context)) }
+    var placeName by remember { mutableStateOf("") }
+    var memoryText by remember { mutableStateOf(com.jarvis.agent.agentic.OnDeviceMemory.summary(context)) }
+    fun refreshMemory() { memoryText = com.jarvis.agent.agentic.OnDeviceMemory.summary(context) }
     MarcusCard {
         PreferenceRow(
             "Auto-reply flow (WhatsApp / Messages)",
-            "Sirf asli insaan ki 1:1 personal chat ko ek baar reply. Ads, Zudio jaise sponsor/brand messages, broadcasts, groups, OTP/bank/delivery ko kabhi reply nahi. Bolo \"autoreply on\", \"autoreply allow Ravi\", \"autoreply block Zudio\", \"autoreply rules\".",
+            "Har 1:1 personal message padh kar alag human Hinglish reply. Maa/papa ko live saved place name, dost ko on-device schedule check karke. Zudio jaise ads/sponsors, brands, groups, OTP/bank/payment ko kabhi reply nahi. Sab sirf isi phone me — personal chats cloud par nahi jaati.",
             on
         ) {
             on = it
@@ -1537,6 +1544,81 @@ private fun AutoReplyCard(context: Context, onStatus: (String, Boolean) -> Unit)
             com.jarvis.agent.agentic.AutoReplyMode.rulesText(context),
             color = MarcusColors.current.secondaryText, fontSize = 11.sp, lineHeight = 16.sp
         )
+        androidx.compose.material3.HorizontalDivider()
+        Text("On-device personal memory", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        Text(
+            "Marcus aapka naam, rishte, saved places aur facts sirf isi phone me seekhta hai. " +
+                "Bolo \"mera naam Saif hai\", \"meri maa ko Ji Maa bolna\", \"Ravi mera dost hai\", \"yaad rakh blood group = O+\".",
+            color = MarcusColors.current.secondaryText, fontSize = 11.sp, lineHeight = 16.sp
+        )
+        Text(memoryText, color = MarcusColors.current.secondaryText, fontSize = 11.sp, lineHeight = 16.sp)
+        if (!com.jarvis.agent.agentic.LocationSkill.hasPermission(context)) {
+            MarcusSecondaryButton("Location permission do (live place ke liye)", {
+                onRequestPermissions(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedTextField(
+                value = placeName, onValueChange = { placeName = it.take(40) },
+                label = { Text("Abhi ka place naam (Home / Office)") },
+                modifier = Modifier.weight(1f), singleLine = true
+            )
+            MarcusSecondaryButton("Yahan save", {
+                if (placeName.isBlank()) {
+                    onStatus("Pehle place ka naam likho (jaise Home).", false)
+                } else {
+                    val loc = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                        com.jarvis.agent.agentic.LocationSkill.current(context)
+                    }
+                    onStatus(
+                        if (loc == null) "Sir, abhi location fix nahi mila. GPS/location permission check karo."
+                        else com.jarvis.agent.agentic.OnDeviceMemory.savePlace(
+                            context, placeName, loc.latitude, loc.longitude
+                        ),
+                        false
+                    )
+                    placeName = ""
+                    refreshMemory()
+                }
+            }, enabled = placeName.isNotBlank(), modifier = Modifier.weight(0.7f))
+        }
+        Text(
+            com.jarvis.agent.agentic.OnDeviceMemory.placesText(context),
+            color = MarcusColors.current.secondaryText, fontSize = 11.sp, lineHeight = 16.sp
+        )
+        var sharePolicy by remember {
+            mutableStateOf(com.jarvis.agent.agentic.OnDeviceMemory.locationPolicy(context))
+        }
+        MarcusSecondaryButton("Live location share: $sharePolicy (tap to change)", {
+            sharePolicy = when (sharePolicy) {
+                "FAMILY" -> "ALL"
+                "ALL" -> "OFF"
+                else -> "FAMILY"
+            }
+            com.jarvis.agent.agentic.OnDeviceMemory.observeFounderCommand(context, "location share ${sharePolicy.lowercase()}")
+            refreshMemory()
+            onStatus("Sir, live location sharing: $sharePolicy (sirf isi phone me set hai).", false)
+        })
+        var geocodeOn by remember {
+            mutableStateOf(com.jarvis.agent.agentic.OnDeviceMemory.systemGeocodeEnabled(context))
+        }
+        PreferenceRow(
+            "System reverse-geocode (default band)",
+            "Band hone par sirf aapke phone me saved place names use hote hain — koi network lookup nahi. On karne par Android ka system geocoder coordinates dekh sakta hai.",
+            geocodeOn
+        ) { v ->
+            geocodeOn = v
+            com.jarvis.agent.agentic.OnDeviceMemory.observeFounderCommand(
+                context, "system geocode ${if (v) "on" else "off"}"
+            )
+            refreshMemory()
+            onStatus("Sir, system reverse-geocode ${if (v) "on" else "band"}.", false)
+        }
     }
 }
 

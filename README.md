@@ -8,6 +8,15 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ---
 
+## v4.7.0 — On-device Genius Learner, Live Place for Family, Schedule-aware Replies (zero personal-cloud upload)
+
+- **"Saif kahan ho?" from Maa:** `MarcusNotificationService` reads live GPS on the phone (`LocationSkill.current`), matches it against Marcus's **own saved place book** (`OnDeviceMemory` + `PersonalMemory.nearestPlace`, offline Haversine) and replies with the exact place name, e.g. `"Ji Maa, Sir abhi 'Boring Road, Patna' par hain (live location)… — Marcus"`. System Geocoder (which may hit a network service) is **off by default** and opt-in only; if no saved place and no permission/fix, Marcus honestly says exact place could not be confirmed — never guesses. Family (Maa/Papa/Didi or learned family contacts) gets location by default; `location share on|off|family` controls it.
+- **"Bhai aaj aane wale ho?" from a friend:** reads the founder's **on-device** `FounderDesk` today load + Focus Mode and replies like `"Bhai, Aaj sir ka schedule thoda tight hai, puchh kar btata hu — Marcus"`, while raising an on-device founder confirmation notification so "puchh kar btata hu" is actually true. No ETA or arrival promise is invented.
+- **Fast personal learner (100% on-device):** `PersonalMemory` + `OnDeviceMemory` learn the founder's name (`"mera naam Saif hai"`), relationships (`"Ravi mera dost hai"`), forms of address (`"meri maa ko Ji Maa bolna"`), explicit facts (`"yaad rakh blood group = O+"`), saved places (`"yahan Home save karo"`, `"save place Office 25.5941,85.1376"`) and familiarity from repeated 1:1 chats. Secrets (OTP/PIN/password) are never memorised. Commands: `personal memory`, `saved places`, `location share on|off|family`, `system geocode on|off`. Settings → AutoReplyCard shows learned counts, saved places, permission button and privacy toggles.
+- **No personal data leak:** personal 1:1 messaging notifications are **never forwarded** to the cloud Brain; all learning, location matching, schedule checks and auto-replies stay in SharedPreferences / memory on the phone (`allowBackup=false`). Advertising/non-personal notifications keep their existing opt-in cloud path.
+
+---
+
 ## v4.6.2 — Contextual Human Auto-Reply (ads/sponsors blocked, no identical "busy" spam)
 
 - **Personal-only auto-reply:** `AutoReplyGuard` blocks brand/sponsor/advertiser names (Zudio, Amazon, Flipkart, etc.), numeric shortcodes, promotional text (`% off`, `shop now`, `promo code`, `unsubscribe`, `sponsored`), WhatsApp channels/broadcasts/groups, and OTP/bank/transaction/delivery notifications. Only real 1:1 personal chats in WhatsApp / Telegram / SMS / Instagram / Messenger receive one reply per person. Allow/block lists override the default decision.
