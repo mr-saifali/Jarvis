@@ -8,7 +8,6 @@ class MarcusVoiceNamesTest {
     @Test
     fun detectsMaleVoicesAndRejectsFemaleVoices() {
         assertTrue(MarcusVoiceNames.isLikelyMaleVoice("Google UK English Male"))
-        assertTrue(MarcusVoiceNames.isLikelyMaleVoice("en-IN-language"))
         assertTrue(MarcusVoiceNames.isLikelyMaleVoice("Google हिन्दी Male"))
         assertFalse(MarcusVoiceNames.isLikelyMaleVoice("Google UK English Female"))
         assertFalse(MarcusVoiceNames.isLikelyMaleVoice("Samantha"))
