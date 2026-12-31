@@ -247,6 +247,7 @@ internal fun MemoryPage(
             item { MarcusCoreCard() }
             item { PersonalMemoryCard(context) }
             item { SaifOSCard(context) }
+            item { BrowserMultiTaskCard(context) }
             item {
                 MarcusCard {
                     OutlinedTextField(
@@ -1917,6 +1918,43 @@ private fun SaifOSCard(context: Context) {
                 "promises · work report · learn: <topic> · revise · reviewed <topic> 4 · connections · " +
                 "decide: <sawal> | A / B · choose <id> <option> · decision review · projects · " +
                 "project Diemenu ship <kaam> · craft <text>",
+            color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp
+        )
+    }
+}
+
+/** Browser multi-task dashboard: parallel background tasks, sessions, briefs, handoffs. */
+@Composable
+private fun BrowserMultiTaskCard(context: Context) {
+    val tasks = com.jarvis.agent.browser.BrowserTaskRunner.tasks(context)
+    val sessions = com.jarvis.agent.browser.BrowserSessionStore.sessions(context)
+    val handoff = com.jarvis.agent.browser.BrowserSessionStore.pendingHandoff(context)
+    MarcusCard {
+        Text("Marcus browser · multi-task", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        Text(
+            "3 background browser tasks parallel, har task ka alag hidden tab + DOM index. " +
+                "Screen aapki free, cookies Jarvis Browser ke saath shared, 0 Brain tokens.",
+            color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp
+        )
+        Text(
+            "Active: ${com.jarvis.agent.browser.BrowserTaskLogic.isActiveCount(tasks)} / " +
+                "${com.jarvis.agent.browser.BrowserTaskLogic.MAX_CONCURRENT} · Tabs: " +
+                "${com.jarvis.agent.browser.BrowserDomController.tabCount()} · Saved sessions: ${sessions.size}",
+            color = MarcusColors.current.text, fontSize = 12.sp, lineHeight = 16.sp
+        )
+        if (handoff != null) {
+            Text("Handoff pending: ${handoff.label.take(60)}", color = MarcusColors.current.text, fontSize = 11.sp)
+            Text(handoff.note.take(160), color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp)
+        }
+        tasks.take(4).forEach { t ->
+            Text("• ${t.id} [${t.status}/${t.kind}/${t.tabId}] ${t.label.take(70)}",
+                color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+        androidx.compose.material3.HorizontalDivider()
+        Text(
+            "Commands: browser task <goal> @https://... · browser tasks · browser results <id> · " +
+                "browser task pause <id> · browser task resume <id> · browser research <goal> @url1 @url2 · " +
+                "browser visual · browser sessions · browser resume · browser handoff · browser brief",
             color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp
         )
     }

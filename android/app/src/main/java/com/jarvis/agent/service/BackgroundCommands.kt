@@ -43,7 +43,7 @@ object BackgroundCommands {
     private val placesRx = Regex("""^(?:saved\s+places?|mere\s+places?|places\s+dekho|meri\s+locations?)$""", RegexOption.IGNORE_CASE)
     private val memoryRx = Regex("""^(?:personal\s+memory|memory\s+stats|tum\s+mujhe\s+kitna\s+jaanti\s+ho|meri\s+memory)$""", RegexOption.IGNORE_CASE)
 
-    fun handle(context: Context, prompt: String): String? {
+    suspend fun handle(context: Context, prompt: String): String? {
         val p = prompt.trim()
         watchRx.matchEntire(p)?.let { return BackgroundWatchlist.add(context, it.groupValues[1]) }
         smartWatchRx.matchEntire(p)?.let { m ->
@@ -139,6 +139,7 @@ object BackgroundCommands {
                     AutopilotLog.modulesStatus(context) + " Quiet hours 22:00–07:00 me chup rehta hoon."
             } else "Sir, background autopilot band hai. 'background on' bolo to wapas shuru kar dunga."
         }
+        com.jarvis.agent.browser.BrowserCommands.handle(context, p)?.let { return it }
         com.jarvis.agent.agentic.ExecutionEngine.handle(context, p)?.let { return it }
         com.jarvis.agent.agentic.LearningEngine.handle(context, p)?.let { return it }
         com.jarvis.agent.agentic.DecisionJournal.handle(context, p)?.let { return it }

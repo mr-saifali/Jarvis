@@ -9,17 +9,21 @@ const BROWSER_TOOLS = [
   "browser_fill", "browser_press", "browser_select", "browser_check",
   "browser_hover", "browser_scroll", "browser_page_text", "browser_find",
   "browser_extract", "browser_back", "browser_forward", "browser_reload",
-  "browser_tabs", "browser_show", "browser_hide"
+  "browser_tabs", "browser_show", "browser_hide",
+  "browser_tasks", "browser_checkpoint", "browser_research", "browser_visual", "browser_handoff"
 ];
 
 test("full human-like background browser toolset is exposed to the agent", () => {
   for (const name of BROWSER_TOOLS) assert.ok(PHONE_TOOL_NAMES.has(name), `missing ${name}`);
-  assert.equal(PHONE_TOOLS.length, 47);
-  assert.equal(ALL_TOOLS.length, 65);
+  assert.equal(PHONE_TOOLS.length, 52);
+  assert.equal(ALL_TOOLS.length, 70);
   assert.equal(PHONE_TOOLS.find((t) => t.name === "browser_navigate").parameters.properties.show.type, "boolean");
   assert.ok(PHONE_TOOLS.find((t) => t.name === "browser_click").parameters.properties.selector);
   assert.ok(PHONE_TOOLS.find((t) => t.name === "browser_click").parameters.properties.text);
   assert.ok(PHONE_TOOLS.find((t) => t.name === "browser_tabs").parameters.properties.tab_id);
+  assert.ok(PHONE_TOOLS.find((t) => t.name === "browser_navigate").parameters.properties.task_id);
+  assert.ok(PHONE_TOOLS.find((t) => t.name === "browser_tasks").parameters.required.includes("action"));
+  assert.ok(PHONE_TOOLS.find((t) => t.name === "browser_research").parameters.properties.urls);
 });
 
 test("agent drives the background browser like a human and verifies before answering", async () => {
