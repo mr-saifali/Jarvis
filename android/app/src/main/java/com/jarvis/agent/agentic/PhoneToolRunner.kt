@@ -227,7 +227,7 @@ class PhoneToolRunner(context: Context) {
                 val ua = a.optJSONArray("urls") ?: org.json.JSONArray()
                 for (i in 0 until ua.length()) ua.optString(i).takeIf { it.startsWith("https://") }?.let { urls.add(it) }
                 val spec = BrowserTaskLogic.parseSpec(
-                    listOf(goal) + urls.map { "@$it" },
+                    (listOf(goal) + urls.map { "@$it" }).joinToString(" "),
                     a.optString("kind", "")
                 ) ?: return "Give a goal or URLs to start a browser task."
                 val t = BrowserTaskRunner.enqueue(app, spec)
@@ -256,11 +256,8 @@ class PhoneToolRunner(context: Context) {
             }
             "read", "resume" -> {
                 val s = BrowserSessionStore.find(app, id) ?: return "Session '$id' nahi mila."
-                "${s.id} [${s.status}] ${s.label}
-URL: ${s.lastUrl}
-Checkpoint: ${s.checkpoint.ifBlank { "(none)" }}
-" +
-                    "Note: ${s.note.ifBlank { "(none)" }}"
+                "${s.id} [${s.status}] ${s.label}\nURL: ${s.lastUrl}\n" +
+                    "Checkpoint: ${s.checkpoint.ifBlank { "(none)" }}\nNote: ${s.note.ifBlank { "(none)" }}"
             }
             "close" -> if (BrowserSessionStore.remove(app, id)) "Session $id band kar diya." else "Session '$id' nahi mila."
             else -> "Unknown browser_checkpoint action '$action'. Use list, save, read or close."
