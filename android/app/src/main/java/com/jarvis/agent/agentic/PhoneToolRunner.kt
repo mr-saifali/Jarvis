@@ -2,7 +2,12 @@ package com.jarvis.agent.agentic
 
 import android.content.Context
 import com.jarvis.agent.browser.BrowserDomController
+import com.jarvis.agent.browser.BrowserHandoff
 import com.jarvis.agent.browser.BrowserInspectStore
+import com.jarvis.agent.browser.BrowserResearch
+import com.jarvis.agent.browser.BrowserSessionStore
+import com.jarvis.agent.browser.BrowserTaskLogic
+import com.jarvis.agent.browser.BrowserTaskRunner
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.service.DeviceActionExecutor
