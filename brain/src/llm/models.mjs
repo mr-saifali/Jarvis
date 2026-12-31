@@ -43,6 +43,8 @@ export const PRICES = {
   "gpt-6-astra": { input: 10, output: 50, cacheRead: 1 },
   "gpt-6.2-astra": { input: 8, output: 40, cacheRead: 0.4 },
   "gpt-6.3-astra": { input: 8, output: 40, cacheRead: 0.4 },
+  // OpenAI GPT-6 Luna list price (also used when routed via Arena API).
+  "gpt-6-luna": { input: 0.1, output: 0.5, cacheRead: 0.01 },
   "gpt-5.6": { input: 1.25, output: 10, cacheRead: 0.1 },
   "gpt-4o-mini": { input: 0.15, output: 0.6, cacheRead: 0.0075 },
   "gemini-2.5-flash": { input: 0.3, output: 2.5, cacheRead: 0.03 },

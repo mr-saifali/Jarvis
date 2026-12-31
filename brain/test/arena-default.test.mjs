@@ -35,6 +35,21 @@ test("ARENA_MODEL alone switches normal chat, Harness and router together", () =
   assert.equal(ProviderRouter.fromEnv(env).config.arena.model, "cheap-direct-model");
 });
 
+test("ARENA_MODEL=gpt-6-luna routes directly to Arena with real Luna pricing", () => {
+  const env = { ARENA_API_KEY: "arena-test-key", ARENA_MODEL: "gpt-6-luna" };
+  assert.equal(resolveModel("chat", llmConfig(env)).provider, "arena");
+  assert.equal(resolveModel("chat", llmConfig(env)).model, "gpt-6-luna");
+  assert.equal(configuredProviders(env)[0].model, "gpt-6-luna");
+  assert.equal(ProviderRouter.fromEnv(env).config.arena.model, "gpt-6-luna");
+  // Without a price entry, the spending guard would estimate $20/$80 per M
+  // and block normal requests under the $0.50/day phone cap.
+  assert.equal(priceFor("gpt-6-luna").input, 0.1);
+  assert.equal(priceFor("gpt-6-luna").output, 0.5);
+  assert.equal(priceFor("gpt-6-luna").cacheRead, 0.01);
+  const typical = estimatedCostUsd("gpt-6-luna", { input: 3000, output: 1024 });
+  assert.ok(typical < 0.01, `typical Luna call should be under a cent, got $${typical}`);
+});
+
 test("Gemini stays opt-in and never becomes the default when Arena key is set", () => {
   const cfg = llmConfig({ ARENA_API_KEY: "arena-test-key", GEMINI_API_KEY: "gemini-test-key" });
   assert.equal(resolveModel("chat", cfg).provider, "arena");
