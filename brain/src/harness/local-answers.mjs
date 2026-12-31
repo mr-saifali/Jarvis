@@ -34,8 +34,8 @@ export function localIntent(goal = "") {
     return "weather";
   }
   if (/^(?:(?:abhi|kya|kitne|kitni|current|now|exact)\s+)?(?:baje|time|samay)\s*(?:kya hai|hua|bat ao|batao|bataiye|dikhao)?$|^(?:kitne\s+baje|kya\s+time|current\s+time|what\s+time\s+is\s+it|abhi\s+kitne\s+baje)\b/.test(g)) return "time";
-  if (/^(?:aaj|today)\s+(?:kaun\s+sa\s+din|kya\s+din|kya\s+tareekh|kitni\s+tareekh|date|day|ka\s+date|ka\s+din)\b|^what\s+day\s+is\s+it\b/.test(g)) return "day";
-  if (/^kal\s+(?:kaun\s+sa\s+din|kya\s+din|kya\s+hoga)\b|^tomorrow'?s\s+day\b/.test(g)) return "tomorrow";
+  if (/^(?:(?:aaj|today)\s+(?:kaun\s+sa\s+din|kya\s+din|kya\s+tareekh|kitni\s+tareekh|date|day|ka\s+date|ka\s+din)|what\s+day\s+is\s+it)(?:\s+(?:hai|batao|bataiye|dikhao|kya))?$/.test(g)) return "day";
+  if (/^(?:kal\s+(?:kaun\s+sa\s+din|kya\s+din|kya\s+hoga)|tomorrow'?s\s+day)(?:\s+(?:hai|batao|bataiye|hoga))?$/.test(g)) return "tomorrow";
   return null;
 }
 
