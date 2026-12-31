@@ -225,8 +225,9 @@ class PhoneToolRunner(context: Context) {
             val title = a.optString("title")
             val card = CloudDeckLogic.validate(CloudDeckLogic.Card(
                 CloudDeckLogic.slug(title), title, a.optString("endpoint"), a.optInt("refresh_sec", 600)
-            )) ?: "Sirf allow-listed Brain endpoints cloud card ban sakte hain: " + CloudDeckLogic.allowlist.take(5).joinToString(", ")
-            CloudDeckStore.add(app, card)
+            ))
+            if (card == null) "Sirf allow-listed Brain endpoints cloud card ban sakte hain: " + CloudDeckLogic.allowlist.take(5).joinToString(", ")
+            else CloudDeckStore.add(app, card)
         }
         "deck_refresh" -> CloudDeckSync.refresh(app, a.optString("id", ""))
         else -> "Unknown phone tool $name"

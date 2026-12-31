@@ -29,7 +29,7 @@ object CloudDeckLogic {
         "/api/capabilities/expansion", "/api/abilities"
     )
     const val MAX_CARDS = 12
-    private const val MAX_PAYLOAD = 4_000
+    const val MAX_PAYLOAD = 4_000
 
     fun slug(title: String): String =
         title.lowercase().replace(Regex("""[^a-z0-9]+"""), "-").trim('-').take(32).ifBlank { "card" }
