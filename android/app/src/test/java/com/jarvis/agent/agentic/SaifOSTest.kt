@@ -120,8 +120,7 @@ class SaifOSTest {
         assertEquals(1, first.size)
         assertEquals(listOf("weather", "remember"), first[0].steps)
         val matched = WinRoutineLogic.match(first, "weather check karo yaad rakh lo")
-        assertNotNull(matched)
-        assertEquals("Aaj ka weather check karo aur yaad rakh lo", matched!!.goal)
+        assertEquals("Aaj ka weather check karo aur yaad rakh lo", matched?.goal)
         assertNull(WinRoutineLogic.match(first, "invoice bhej do"))
         // Unsafe-only wins never become replay routines.
         val unsafe = WinRoutineLogic.promote(
