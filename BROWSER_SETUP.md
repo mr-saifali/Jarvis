@@ -176,6 +176,38 @@ This is container-level isolation, not a full VM/browser sandbox.
 
 ---
 
+## 5. Optional Obscura engine for agent searches (Chrome/WebView unchanged)
+
+The visible Jarvis Browser, background WebView tabs, Chrome handoff and
+multi-screen panes stay exactly as they are. Only the agent's `web_search` and
+`read_web_page` tools can optionally use [Obscura](https://github.com/h4ckf0r0day/obscura),
+a lightweight headless Rust browser engine (V8, CDP, stealth/tracker blocking,
+private-IP SSRF guard) that loads pages far faster than headless Chrome.
+
+Run Obscura on the same host as the Brain (local Docker or bare binary), then
+set Brain env (never in the APK):
+
+```bash
+# CLI mode (simplest):
+OBSCURA_BIN=/usr/local/bin/obscura
+# or CDP mode against `obscura serve --port 9222 --stealth`:
+OBSCURA_CDP_URL=ws://127.0.0.1:9222/devtools/browser
+OBSCURA_CDP_TOKEN=<optional token>
+OBSCURA_TIMEOUT_MS=8000
+```
+
+`brain/src/skills/obscura.mjs` enforces public http(s) URLs only, caps output
+at 2 MB and applies a hard timeout. If Obscura is missing or errors,
+`web_search` falls back to DuckDuckGo and `read_web_page` falls back to
+`fetchPublic` automatically — the agent never loses web access. Vercel
+serverless cannot ship the native Rust binary, so leave these env vars unset
+there (or point them at a trusted self-hosted Obscura endpoint).
+
+`GET /api/obscura/status` reports `{ enabled, mode, ... }` without exposing
+tokens (requires the normal device/owner auth).
+
+---
+
 ## Verification checklist
 
 - `npm test` in `brain/` — Brain suite.

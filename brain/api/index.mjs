@@ -527,7 +527,7 @@ export function createApiHandler(
         code: deviceAuthFailureCode(req)
       });
       const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/ui-step", "/api/agent/mail/summarize", "/api/agent/mail/draft", "/api/agent/ask-context", "/api/agent/run", "/api/agent/harness/status", "/api/agent/runs",
-"/api/founder/brief", "/api/founder/board", "/api/founder/capture", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/roi", "/api/roi/digest", "/api/roi/outcome", "/api/arena/usage", "/api/routines", "/api/routines/replay", "/api/github/status", "/api/github/prs", "/api/deck", "/api/deck/data", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
+"/api/founder/brief", "/api/founder/board", "/api/founder/capture", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/obscura/status", "/api/roi", "/api/roi/digest", "/api/roi/outcome", "/api/arena/usage", "/api/routines", "/api/routines/replay", "/api/github/status", "/api/github/prs", "/api/deck", "/api/deck/data", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
       const identityCommandAction = /^\/api\/commands\/[^/]+\/(approve|cancel)$/.test(pathname);
       const identityAutomationAction = /^\/api\/agent\/automations\/[^/]+(?:\/toggle)?$/.test(pathname);
       const identityRunAction = /^\/api\/agent\/runs\/[^/]+(?:\/(step|pause))?$/.test(pathname);
@@ -545,6 +545,10 @@ export function createApiHandler(
         } catch (error) {
           return sendModelError(res, error, 503);
         }
+      }
+      if (method === "GET" && pathname === "/api/obscura/status") {
+        const { obscuraStatus } = await load("../src/skills/obscura.mjs");
+        return sendJson(res, 200, obscuraStatus());
       }
       // ---------------- Tier 1: Outcome/ROI ledger, Arena usage & 0-token routines ----------------
       if (pathname === "/api/roi" || pathname === "/api/roi/digest" || pathname === "/api/arena/usage" ||

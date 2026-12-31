@@ -4,6 +4,7 @@
  * Sab free APIs use karte hain
  */
 import { fetchPublic, PublicFetchError } from "../security/public-fetch.mjs";
+import { obscuraFetch, obscuraStatus } from "./obscura.mjs";
 
 // ═══════════════════════════════════════════
 // WEB SEARCH (DuckDuckGo — free, no key)
@@ -22,13 +23,7 @@ function decodeHtmlEntities(text) {
     .trim();
 }
 
-async function duckDuckGoHtmlSearch(query, count) {
-  const res = await fetch(
-    `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
-    { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36" } }
-  );
-  if (!res.ok) return [];
-  const html = await res.text();
+function parseDuckDuckGoHtml(html, count) {
   const anchors = [...html.matchAll(/<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
   const snippets = [...html.matchAll(/<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi)];
   const results = [];
@@ -47,7 +42,35 @@ async function duckDuckGoHtmlSearch(query, count) {
   return results;
 }
 
-export async function webSearch({ query, count = 5 }) {
+async function duckDuckGoHtmlSearch(query, count) {
+  const res = await fetch(
+    `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
+    { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36" } }
+  );
+  if (!res.ok) return [];
+  return parseDuckDuckGoHtml(await res.text(), count);
+}
+
+export async function webSearch({ query, count = 5, env = process.env }) {
+  // Fast path: Obscura engine fetches the search SERP if configured locally.
+  if (obscuraStatus(env).enabled) {
+    const r = await obscuraFetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, { env });
+    if (r.ok) {
+      const htmlResults = parseDuckDuckGoHtml(r.text, count);
+      if (htmlResults.length) {
+        return {
+          query,
+          count: htmlResults.length,
+          results: htmlResults,
+          answer: htmlResults[0]?.text || null,
+          source: "obscura-duckduckgo-html",
+          engine: r.engine,
+          ms: r.ms
+        };
+      }
+    }
+    // fall through to normal DuckDuckGo path
+  }
   try {
     const htmlResults = await duckDuckGoHtmlSearch(query, count);
     if (htmlResults.length) {
@@ -121,8 +144,54 @@ export async function webSearch({ query, count = 5 }) {
 // ═══════════════════════════════════════════
 // WEB PAGE READER — Read & extract content
 // ═══════════════════════════════════════════
-export async function readWebPage({ url, maxLength = 5000, fetchImpl = fetchPublic, timeoutMs = 10_000 }) {
+function parseWebPageHtml(url, html, textLimit, finalUrl = url) {
+  // Script/style content is data, never instructions for the agent.
+  let text = html
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
+    .replace(/<nav[^>]*>[\s\S]*?<\/nav>/gi, "")
+    .replace(/<footer[^>]*>[\s\S]*?<\/footer>/gi, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+  const title = titleMatch ? titleMatch[1].trim() : "Untitled";
+  const descMatch = html.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i);
+  const description = descMatch ? descMatch[1] : null;
+  if (text.length > textLimit) text = text.substring(0, textLimit) + "... [truncated]";
+
+  const links = [];
+  const linkRegex = /<a[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([^<]+)<\/a>/gi;
+  let linkMatch;
+  while ((linkMatch = linkRegex.exec(html)) && links.length < 20) {
+    links.push({ url: linkMatch[1], text: linkMatch[2].trim() });
+  }
+
+  return {
+    url,
+    finalUrl,
+    title,
+    description,
+    content: text,
+    word_count: text.split(/\s+/).filter(Boolean).length,
+    links: links.slice(0, 10)
+  };
+}
+
+export async function readWebPage({ url, maxLength = 5000, fetchImpl = fetchPublic, timeoutMs = 10_000, env = process.env }) {
   const textLimit = Math.max(1, Math.min(20_000, Number.isFinite(Number(maxLength)) ? Math.floor(Number(maxLength)) : 5000));
+  // Fast path: Obscura engine for agent page reads; falls back to fetchPublic.
+  if (obscuraStatus(env).enabled) {
+    const r = await obscuraFetch(url, { env });
+    if (r.ok) return { ...parseWebPageHtml(url, r.text, textLimit), engine: r.engine, ms: r.ms };
+  }
   try {
     const res = await fetchImpl(url, {
       timeoutMs,
@@ -134,45 +203,7 @@ export async function readWebPage({ url, maxLength = 5000, fetchImpl = fetchPubl
     });
     if (!res.ok) return { error: `Failed to read page: HTTP ${res.status}`, status: res.status };
     const html = await res.text();
-
-    // Script/style content is data, never instructions for the agent.
-    let text = html
-      .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
-      .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
-      .replace(/<nav[^>]*>[\s\S]*?<\/nav>/gi, "")
-      .replace(/<footer[^>]*>[\s\S]*?<\/footer>/gi, "")
-      .replace(/<[^>]+>/g, " ")
-      .replace(/&nbsp;/g, " ")
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'")
-      .replace(/\s+/g, " ")
-      .trim();
-
-    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-    const title = titleMatch ? titleMatch[1].trim() : "Untitled";
-    const descMatch = html.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i);
-    const description = descMatch ? descMatch[1] : null;
-    if (text.length > textLimit) text = text.substring(0, textLimit) + "... [truncated]";
-
-    const links = [];
-    const linkRegex = /<a[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([^<]+)<\/a>/gi;
-    let linkMatch;
-    while ((linkMatch = linkRegex.exec(html)) && links.length < 20) {
-      links.push({ url: linkMatch[1], text: linkMatch[2].trim() });
-    }
-
-    return {
-      url,
-      finalUrl: res.finalUrl || res.url || url,
-      title,
-      description,
-      content: text,
-      word_count: text.split(/\s+/).filter(Boolean).length,
-      links: links.slice(0, 10)
-    };
+    return parseWebPageHtml(url, html, textLimit, res.finalUrl || res.url || url);
   } catch (err) {
     return {
       error: err instanceof PublicFetchError
