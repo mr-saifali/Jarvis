@@ -139,6 +139,10 @@ object BackgroundCommands {
                     AutopilotLog.modulesStatus(context) + " Quiet hours 22:00–07:00 me chup rehta hoon."
             } else "Sir, background autopilot band hai. 'background on' bolo to wapas shuru kar dunga."
         }
+        com.jarvis.agent.agentic.ExecutionEngine.handle(context, p)?.let { return it }
+        com.jarvis.agent.agentic.LearningEngine.handle(context, p)?.let { return it }
+        com.jarvis.agent.agentic.DecisionJournal.handle(context, p)?.let { return it }
+        com.jarvis.agent.agentic.ProjectRooms.handle(context, p)?.let { return it }
         return null
     }
 }

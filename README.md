@@ -8,6 +8,21 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ---
 
+## v4.9.0 — Saif OS: Execution Guard, Learning Engine, Decision Journal, Project Rooms, Encrypted Memory, Release Guard
+
+Built around `identity/SAIF.md` + `identity/MARCUS.md` — one owner (Saif), evidence over assumptions, work over talk.
+
+- **Execution guard (`ExecutionEngine`, 0 tokens):** `park: <idea>` parks a new idea without switching context (during Focus Mode it automatically parks and returns to the active commitment); `abhi ye karo: <kaam>` sets **one** commitment with a 15-min first step; `promise: <vaada>` + `promises` / `shaam ka check` keeps Saif's promises to himself candidly; `ship: <kaam>` + `work report` counts real shipped work, never plans.
+- **Learning engine (`LearningEngine`, 0 tokens):** `learn: <topic>`, `revise`, `reviewed <topic> <1-5>` → on-device spaced repetition across disciplines; `connections` shows 2 cross-discipline links from Saif's own topics/ideas, labeled "andaza — tum verify karo".
+- **Decision journal (`DecisionJournal`, 0 tokens):** `decide: <sawal> | A / B` lays out options + trade-offs, `choose <id> <option>` records **Saif's own call**, `decision review` checks it after 14 days. Marcus never executes big decisions.
+- **Project rooms (`ProjectRooms` + `CraftReview`):** seeded with `Diemenu` and `Marcus`; `projects`, `project <name> ship|next|link`, `craft <text>` checks "how it works / looks & feels / user impact / evidence vs assumption". Reviews only, no silent edits.
+- **Confirmation follow-up loop:** "puchh kar btata hu" now posts a notification with a **Quick Reply** + Skip; Saif's own words are relayed back verbatim (`AutoReplyBrain.followUpReply`) with honest "delivery confirm nahi" logging.
+- **Private by default:** `OnDeviceVault` (Android Keystore AES-256-GCM) encrypts personal memory and all new stores at rest on the phone (graceful app-private fallback); `MarcusCore` portable export now includes the vault and new stores; `looksLikeInstructionAttack` treats prompt-injection text in chats as data, never as instructions (unit-tested).
+- **Release guard (CI):** `main` merges no longer auto-publish an APK. Release runs only via manual `workflow_dispatch` with "Publish a signed APK" checked, or when `JARVIS_RELEASE_ENABLED=true` is explicitly set in repository variables.
+- **Settings → Memory:** Personal Memory screen (view/edit/delete learned facts, places, contact styles, reset) + Saif OS card (one commitment, parked ideas, promises, learning, decisions, projects).
+
+---
+
 ## v4.7.1 — Zero-Token Self-Learning (learns automatically, local-only, bounded)
 
 - **Khud se seekhta hai, bina sikhaye:** `LocalLearner` har allowed 1:1 message, founder command, local operator profile aur already-fetched GPS fix se automatically seekhta hai — naive teaching commands ki zarurat nahi. Example: Maa ka `"Saif kahan ho?"` se Marcus khud aapka naam **Saif** seekh leta hai; `"Ravi ko message bhej"` se Ravi ko contact ke roop me pehchanta hai; baar-baar aane wale GPS points 120 m radius me offline place clusters banate hain (naam sirf aap de sakte ho).

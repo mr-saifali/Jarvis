@@ -24,7 +24,8 @@ object OnDeviceMemory {
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun snapshot(c: Context): PersonalMemory.Snapshot {
-        val rawState = prefs(c).getString(KEY_STATE, "{}") ?: "{}"
+        val rawState = OnDeviceVault.getString(c, KEY_STATE)
+            ?: prefs(c).getString(KEY_STATE, "{}") ?: "{}"
         val root = runCatching { JSONObject(rawState) }.getOrDefault(JSONObject())
         val rawFounder = root.optString("founderName", "Sir") as String?
         val founderName = rawFounder?.takeIf { it.isNotBlank() } ?: "Sir"
@@ -148,7 +149,9 @@ object OnDeviceMemory {
                 .put("address", v.address).put("messages", v.messages).put("updatedAt", v.updatedAt))
         }
         root.put("places", places).put("facts", facts).put("styles", styles)
-        prefs(c).edit().putString(KEY_STATE, root.toString()).apply()
+        val encoded = root.toString()
+        if (OnDeviceVault.putString(c, KEY_STATE, encoded)) prefs(c).edit().remove(KEY_STATE).apply()
+        else prefs(c).edit().putString(KEY_STATE, encoded).apply()
     }
 
     /** Learns from every founder command; returns a short receipt for teaching commands. */
@@ -261,6 +264,51 @@ object OnDeviceMemory {
             "Khud se: ${LocalLearner.stats(s)} " +
             "Location sharing: ${locationPolicy(c)}, system geocode: ${if (systemGeocodeEnabled(c)) "on" else "band"}. " +
             "Sab data sirf isi phone me hai — cloud par kuch nahi bheja."
+    }
+
+    // --- Founder controls for the personal memory screen (local-only) ---
+
+    fun setFounderName(c: Context, name: String) {
+        val snap = snapshot(c)
+        val clean = name.trim().take(30)
+        save(c, snap.copy(founderName = clean.ifBlank { "Sir" }.replaceFirstChar { it.uppercase() }))
+    }
+
+    fun deleteFact(c: Context, key: String) {
+        val snap = snapshot(c)
+        save(c, snap.copy(facts = snap.facts - key.trim().lowercase()))
+    }
+
+    fun deletePlace(c: Context, name: String) {
+        val snap = snapshot(c)
+        save(c, snap.copy(places = snap.places.filterNot { it.name.equals(name.trim(), ignoreCase = true) }))
+    }
+
+    fun deleteStyle(c: Context, key: String) {
+        val snap = snapshot(c)
+        save(c, snap.copy(styles = snap.styles - key.trim().lowercase()))
+    }
+
+    fun clearAll(c: Context) {
+        prefs(c).edit().remove(KEY_STATE).apply()
+    }
+
+    fun factsText(c: Context): String {
+        val facts = snapshot(c).facts
+        return if (facts.isEmpty()) "Koi personal fact yaad nahi hai." else
+            facts.entries.sortedBy { it.key }.joinToString("\n") { "• ${it.key}: ${it.value.value}" }
+    }
+
+    fun stylesText(c: Context): String {
+        val styles = snapshot(c).styles
+        return if (styles.isEmpty()) "Koi contact style yaad nahi hai." else
+            styles.entries.sortedBy { it.value.name }.joinToString("\n") { "• ${it.value.name}: ${it.value.address.ifBlank { "-" }}${it.value.relation.let { r -> if (r.isNotBlank()) " ($r)" else "" }} · ${it.value.messages} messages" }
+    }
+
+    fun anchorsText(c: Context): String {
+        val anchors = snapshot(c).anchors
+        return if (anchors.isEmpty()) "Koi frequent place cluster abhi nahi bana." else
+            anchors.joinToString("\n") { "• ${it.label.ifBlank { "Aksar wali jagah (naam nahi diya)" }} · ${"%.4f".format(it.lat)}, ${"%.4f".format(it.lng)} · ${it.hits}x" }
     }
 
     fun answer(c: Context, prompt: String): String? {
