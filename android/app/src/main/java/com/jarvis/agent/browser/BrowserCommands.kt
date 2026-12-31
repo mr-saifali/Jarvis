@@ -50,6 +50,26 @@ object BrowserCommands {
 
     suspend fun handle(c: Context, prompt: String): String? {
         val p = prompt.trim()
+        if (Regex("""^(?:browser\s+)?(?:multi[\s-]?step(?:\s+task)?|workflow)\s+status(?:\s+(.+))?$""", RegexOption.IGNORE_CASE).matches(p)) {
+            return BrowserWorkflowRunner.status(c, BrowserWorkflowLogic.statusRx.matchEntire(p)?.groupValues?.get(1).orEmpty())
+        }
+        Regex("""^(?:browser\s+)?(?:multi[\s-]?step|workflow)\s+(?:pause|rok\s+do)(?:\s+(.+))?$""", RegexOption.IGNORE_CASE).matchEntire(p)?.let {
+            return BrowserWorkflowRunner.pause(c, it.groupValues[1].orEmpty())
+        }
+        Regex("""^(?:browser\s+)?(?:multi[\s-]?step|workflow)\s+(?:resume|aage\s+badho)(?:\s+(.+))?$""", RegexOption.IGNORE_CASE).matchEntire(p)?.let {
+            return BrowserWorkflowRunner.resume(c, it.groupValues[1].orEmpty())
+        }
+        Regex("""^(?:browser\s+)?(?:multi[\s-]?step|workflow)\s+(?:results?|brief)(?:\s+(.+))?$""", RegexOption.IGNORE_CASE).matchEntire(p)?.let {
+            return BrowserWorkflowLogic.summary(BrowserWorkflowRunner.find(c, it.groupValues[1].orEmpty())
+                ?: return "Koi workflow nahi mila.")
+        }
+        BrowserWorkflowLogic.startRx.matchEntire(p)?.let { m ->
+            val line = m.groupValues[1].trim()
+            val spec = BrowserTaskLogic.parseSpec(line) ?: return "Workflow ka goal ya https URL do."
+            val wf = BrowserWorkflowRunner.start(c, spec.goal, BrowserWorkflowLogic.fromGoal(spec.goal, spec.urls))
+            return "Multi-step browser workflow ${wf.id} shuru (${wf.steps.size} steps, har step ke baad verify): ${spec.goal.take(90)}. " +
+                "'workflow status' se dekho."
+        }
         if (tasksListRx.matches(p)) return BrowserTaskRunner.status(c)
         taskResultsRx.matchEntire(p)?.let { return BrowserTaskRunner.results(c, it.groupValues[1]) }
         taskPauseRx.matchEntire(p)?.let { m ->

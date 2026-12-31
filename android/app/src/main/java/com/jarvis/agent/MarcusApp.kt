@@ -59,7 +59,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Top-level destinations. Chat is home; Settings and Browser are full-screen pages. */
-private enum class MarcusRoute { CHAT, SETTINGS, BROWSER }
+private enum class MarcusRoute { CHAT, SETTINGS, BROWSER, MULTISCREEN }
 
 /**
  * App root (v3): owns navigation between Chat and Settings, the
@@ -100,6 +100,13 @@ fun MarcusApp(
                 routeName = MarcusRoute.BROWSER.name
                 com.jarvis.agent.browser.JarvisBrowserBridge.consume()
             }
+        }
+    }
+
+    // Voice/typed multi-screen commands from Marcus's expanded view open the workspace.
+    LaunchedEffect(Unit) {
+        com.jarvis.agent.browser.MultiScreenBridge.request.collect { command ->
+            routeName = MarcusRoute.MULTISCREEN.name
         }
     }
 
@@ -240,6 +247,10 @@ fun MarcusApp(
                         browserQuery = ""
                         routeName = MarcusRoute.CHAT.name
                     },
+                    modifier = Modifier.fillMaxSize()
+                )
+                MarcusRoute.MULTISCREEN -> com.jarvis.agent.browser.MultiScreenWorkspace(
+                    onClose = { routeName = MarcusRoute.CHAT.name },
                     modifier = Modifier.fillMaxSize()
                 )
                 MarcusRoute.SETTINGS -> MarcusSettingsSheet(

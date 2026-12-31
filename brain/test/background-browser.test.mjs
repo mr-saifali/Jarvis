@@ -11,13 +11,14 @@ const BROWSER_TOOLS = [
   "browser_extract", "browser_back", "browser_forward", "browser_reload",
   "browser_tabs", "browser_show", "browser_hide",
   "browser_tasks", "browser_checkpoint", "browser_research", "browser_visual", "browser_handoff",
-  "github_status", "github_push", "github_pr", "github_merge", "deck_list", "deck_add", "deck_refresh"
+  "github_status", "github_push", "github_pr", "github_merge", "deck_list", "deck_add", "deck_refresh",
+  "browser_workflow", "browser_windows"
 ];
 
 test("full human-like background browser toolset is exposed to the agent", () => {
   for (const name of BROWSER_TOOLS) assert.ok(PHONE_TOOL_NAMES.has(name), `missing ${name}`);
-  assert.equal(PHONE_TOOLS.length, 59);
-  assert.equal(ALL_TOOLS.length, 77);
+  assert.equal(PHONE_TOOLS.length, 61);
+  assert.equal(ALL_TOOLS.length, 79);
   assert.equal(PHONE_TOOLS.find((t) => t.name === "browser_navigate").parameters.properties.show.type, "boolean");
   assert.ok(PHONE_TOOLS.find((t) => t.name === "browser_click").parameters.properties.selector);
   assert.ok(PHONE_TOOLS.find((t) => t.name === "browser_click").parameters.properties.text);

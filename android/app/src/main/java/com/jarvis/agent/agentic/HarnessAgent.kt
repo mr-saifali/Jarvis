@@ -153,6 +153,8 @@ object HarnessAgent {
         "browser_research" -> "Multi-site research brief bana raha hoon"
         "browser_visual" -> "Page ka visual/layout check kar raha hoon"
         "browser_handoff" -> "Browser handoff sambhal raha hoon"
+        "browser_workflow" -> "Multi-step browser workflow chala raha hoon"
+        "browser_windows" -> "On-screen browser screens sambhal raha hoon"
         "github_status" -> "GitHub dev readiness check kar raha hoon"
         "github_push" -> "GitHub pe Allow ke baad push kar raha hoon"
         "github_pr" -> "GitHub PR khol raha hoon"

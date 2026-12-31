@@ -38,6 +38,12 @@ Built around `identity/SAIF.md` + `identity/MARCUS.md` — one owner (Saif), evi
 - **Cloud Deck (`CloudDeck`, `CloudDeckSync`):** add extra screen cards backed by allow-listed Brain endpoints — `"deck"`, `"deck add <title> /api/founder/board"`, `"deck refresh"`, `"deck remove <id>"`, plus `deck_list` / `deck_add` / `deck_refresh` harness tools. Server env `JARVIS_CLOUD_DECK` can add catalog cards without a new APK.
 - **Low phone load:** the phone stores only card metadata plus small bounded encrypted JSON snapshots (≤4000 chars/card, ≤12 cards, TTL, offline "purana cache" label) — no extra WebView, no heavy native compute, 0 Brain tokens to display.
 
+### Multi-Screen Workspace (up to 6 live browser screens) + Multi-Step Browser Workflows
+- **6 panes at once (`MultiScreenWorkspace`, `MultiWindowLogic`):** a grid of up to 6 live in-app WebView tab panes plus phone-app tiles, with one-tap **Expand / Shrink / Tile / Switch / Close**, preserved WebView instances (no reload on resize), saved layout on-device, 0 Brain tokens. Top-bar mic or voice from Marcus's expanded view adds/switches screens hands-free: `"multi screen kholo"`, `"naya screen <url/query>"`, `"app screen <name>"`, `"screen expand w2"`, `"sab screen chhote karo"`, `"screen band karo <id>"`. Also reachable from Settings → Memory → "6 tak live screen ek saath kholo".
+- **App panes are honest:** stock Android does not allow an app to embed another app's live UI inside its own window, so an APP pane shows the app name + Accessibility screen-text readout and a one-tap "Kholun" action that brings the real app to the foreground (or say `"<app> kholo"`). `browser_windows` lets the Harness manage panes too.
+- **Multi-step browser workflows (`BrowserWorkflowRunner`):** `"workflow <goal> @url1 @url2"` (or `browser_workflow` tool with an explicit `[{action, value, label}]` step list) runs ordered steps in a dedicated tab, **verifies after every action**, checkpoints to the encrypted session store, hands off on CAPTCHA/login/upload/payment, and produces a structured brief. Commands: `workflow status|pause|resume|results`.
+- **Nudge / Dynamic Island:** unchanged — no nudge or island file was modified.
+
 ---
 
 ## v4.7.1 — Zero-Token Self-Learning (learns automatically, local-only, bounded)

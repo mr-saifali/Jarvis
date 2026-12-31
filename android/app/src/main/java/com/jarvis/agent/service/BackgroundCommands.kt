@@ -164,6 +164,19 @@ object BackgroundCommands {
         Regex("""^(?:cloud\s+)?(?:deck|cloud\s+card)\s+refresh(?:\s+(.+))?$""", RegexOption.IGNORE_CASE).matchEntire(p)?.let { m ->
             return com.jarvis.agent.agentic.CloudDeckSync.refresh(context, m.groupValues[1].orEmpty())
         }
+        com.jarvis.agent.browser.MultiWindowLogic.parseVoice(p)?.let { cmd ->
+            com.jarvis.agent.browser.MultiScreenBridge.dispatch(context, cmd)
+            val receipt = when (cmd) {
+                is com.jarvis.agent.browser.MultiWindowLogic.Command.AddApp ->
+                    "${cmd.app} app tile jod raha hoon. Android dusre app ki live screen is window ke andar embed nahi kar deta — tile se 'Kholun' ya '${cmd.app} kholo' se asli app khulegi."
+                is com.jarvis.agent.browser.MultiWindowLogic.Command.AddWeb ->
+                    "Naya browser screen khol raha hoon: ${cmd.url.take(80)}. Expand/Shrink/Grid tap se control karo, ya bolo 'multi screen'."
+                is com.jarvis.agent.browser.MultiWindowLogic.Command.OpenGrid ->
+                    "Multi-screen workspace khul raha hai — 6 tak live browser screens ek saath, expand/shrink/switch aapke control me."
+                else -> "Multi-screen command chal raha hai."
+            }
+            return receipt
+        }
         com.jarvis.agent.browser.BrowserCommands.handle(context, p)?.let { return it }
         com.jarvis.agent.agentic.ExecutionEngine.handle(context, p)?.let { return it }
         com.jarvis.agent.agentic.LearningEngine.handle(context, p)?.let { return it }

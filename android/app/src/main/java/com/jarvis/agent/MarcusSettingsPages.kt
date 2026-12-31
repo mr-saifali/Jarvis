@@ -1943,6 +1943,9 @@ private fun BrowserMultiTaskCard(context: Context) {
                 "${com.jarvis.agent.browser.BrowserDomController.tabCount()} · Saved sessions: ${sessions.size}",
             color = MarcusColors.current.text, fontSize = 12.sp, lineHeight = 16.sp
         )
+        TextButton(onClick = {
+            com.jarvis.agent.browser.MultiScreenBridge.dispatch(context, com.jarvis.agent.browser.MultiWindowLogic.Command.OpenGrid())
+        }) { Text("6 tak live screen ek saath kholo →", fontSize = 11.sp) }
         if (handoff != null) {
             Text("Handoff pending: ${handoff.label.take(60)}", color = MarcusColors.current.text, fontSize = 11.sp)
             Text(handoff.note.take(160), color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp)

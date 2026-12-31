@@ -8,6 +8,11 @@ import com.jarvis.agent.browser.BrowserResearch
 import com.jarvis.agent.browser.BrowserSessionStore
 import com.jarvis.agent.browser.BrowserTaskLogic
 import com.jarvis.agent.browser.BrowserTaskRunner
+import com.jarvis.agent.browser.BrowserWorkflowLogic
+import com.jarvis.agent.browser.BrowserWorkflowRunner
+import com.jarvis.agent.browser.MultiScreenBridge
+import com.jarvis.agent.browser.MultiWindowLogic
+import com.jarvis.agent.browser.MultiWindowStore
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.service.DeviceActionExecutor
@@ -230,6 +235,8 @@ class PhoneToolRunner(context: Context) {
             else CloudDeckStore.add(app, card)
         }
         "deck_refresh" -> CloudDeckSync.refresh(app, a.optString("id", ""))
+        "browser_workflow" -> browserWorkflow(a)
+        "browser_windows" -> browserWindows(a)
         else -> "Unknown phone tool $name"
         }
     }
@@ -318,6 +325,54 @@ class PhoneToolRunner(context: Context) {
             }
             else -> "Unknown browser_handoff action. Use scan, show or resume."
         }
+    }
+
+    private suspend fun browserWorkflow(a: JSONObject): String {
+        val action = a.optString("action", "status").lowercase()
+        val id = a.optString("workflow_id", "")
+        return when (action) {
+            "start", "new" -> {
+                val goal = a.optString("goal").ifBlank { "Multi-step browser task" }
+                val steps = mutableListOf<BrowserWorkflowLogic.Step>()
+                val sa = a.optJSONArray("steps") ?: org.json.JSONArray()
+                for (i in 0 until sa.length()) {
+                    val s = sa.optJSONObject(i) ?: continue
+                    steps.add(BrowserWorkflowLogic.Step(
+                        BrowserWorkflowLogic.normalizeAction(s.optString("action")),
+                        s.optString("value"), s.optString("label")
+                    ))
+                }
+                val urls = mutableListOf<String>()
+                val ua = a.optJSONArray("urls") ?: org.json.JSONArray()
+                for (i in 0 until ua.length()) ua.optString(i).takeIf { it.startsWith("https://") }?.let { urls.add(it) }
+                val finalSteps = if (steps.isEmpty()) BrowserWorkflowLogic.fromGoal(goal, urls) else steps
+                val wf = BrowserWorkflowRunner.start(app, goal, finalSteps)
+                "Multi-step workflow ${wf.id} shuru (${wf.steps.size} steps, har step ke baad verify). 'browser_workflow action=status' se progress dekho."
+            }
+            "status" -> BrowserWorkflowRunner.status(app, id)
+            "pause" -> BrowserWorkflowRunner.pause(app, id)
+            "resume" -> BrowserWorkflowRunner.resume(app, id)
+            "cancel" -> BrowserWorkflowRunner.cancel(app, id)
+            "results" -> BrowserWorkflowRunner.find(app, id)?.let { BrowserWorkflowLogic.summary(it) } ?: "Workflow '$id' nahi mila."
+            else -> "Unknown browser_workflow action '$action'. Use start, status, pause, resume, cancel or results."
+        }
+    }
+
+    private fun browserWindows(a: JSONObject): String {
+        val action = a.optString("action", "list").lowercase()
+        val id = a.optString("pane_id", "")
+        val command = when (action) {
+            "list", "status" -> return MultiWindowLogic.summary(MultiWindowStore.load(app))
+            "open", "add" -> MultiWindowLogic.Command.AddWeb(a.optString("url"), a.optString("title"))
+            "add_app" -> MultiWindowLogic.Command.AddApp(a.optString("app"))
+            "expand" -> MultiWindowLogic.Command.Expand(id)
+            "shrink" -> MultiWindowLogic.Command.Shrink(id)
+            "tile", "grid" -> MultiWindowLogic.Command.Tile()
+            "close" -> MultiWindowLogic.Command.Close(id)
+            "switch" -> MultiWindowLogic.Command.Switch(id)
+            else -> return "Unknown browser_windows action '$action'. Use list, open, add_app, expand, shrink, tile, close or switch."
+        }
+        return MultiScreenBridge.dispatch(app, command)
     }
 
     private suspend fun phoneAction(action: String, value: String, `when`: String): String {
