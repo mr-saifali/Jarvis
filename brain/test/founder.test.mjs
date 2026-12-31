@@ -27,10 +27,10 @@ test("founder board ranks overdue, due today and top 3, and brief is determinist
   const now = new Date("2026-12-30T10:00:00.000Z"); // 15:30 IST
   const past = new Date("2026-12-29T10:00:00.000Z").toISOString();
   const laterToday = new Date("2026-12-30T13:00:00.000Z").toISOString(); // 18:30 IST
-  await addCapture(store, { text: "followup: Ravi ko quote bhejna", deviceId: "p1", now });
-  await store.updateCapture((await store.listCaptures(10))[0].id, { due_at: past });
-  await addCapture(store, { text: "todo: invoice final karo", deviceId: "p1", now });
-  await store.updateCapture((await store.listCaptures(10))[0].id, { due_at: laterToday });
+  const overdueItem = await addCapture(store, { text: "followup: Ravi ko quote bhejna", deviceId: "p1", now });
+  await store.updateCapture(overdueItem.id, { due_at: past });
+  const todayItem = await addCapture(store, { text: "todo: invoice final karo", deviceId: "p1", now });
+  await store.updateCapture(todayItem.id, { due_at: laterToday });
   await addCapture(store, { text: "idea: #ai onboarding", deviceId: "p1", now });
   await addCapture(store, { text: "bug: checkout pe 500", deviceId: "p1", now });
 
@@ -46,7 +46,7 @@ test("founder board ranks overdue, due today and top 3, and brief is determinist
   assert.match(brief.text, /Top 3 next actions/);
   assert.match(brief.text, /Ravi ko quote/);
 
-  const done = await completeCapture(store, { text: "Ravi ko quote", deviceId: "p1" });
+  const done = await completeCapture(store, { text: "Ravi ko quote", deviceId: "p1", now });
   assert.equal(done.status, "done");
   assert.equal((await founderBoard(store, { deviceId: "p1", now })).overdue.length, 0);
   assert.equal((await founderBrief(store, { deviceId: "p1", mode: "wrap", now })).counts.doneToday, 1);

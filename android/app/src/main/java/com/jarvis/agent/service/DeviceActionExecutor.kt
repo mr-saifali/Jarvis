@@ -140,7 +140,7 @@ class DeviceActionExecutor(private val context: Context) {
             withContext(Dispatchers.Main) {
                 MarcusVoiceEngine.speak(
                     context,
-                    "Android accepted, ${operator.name}. $lastLabel. Check the affected app for the final effect.",
+                    MarcusReplyStyle.doneMessage(resultActions),
                     operator.language
                 )
             }

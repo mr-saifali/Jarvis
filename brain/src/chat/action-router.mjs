@@ -13,6 +13,7 @@ import { chat } from "./session.mjs";
 import { handleDirectMarcusRequest, stripWakeWord, resolveOperatorProfile } from "../marcus-request.mjs";
 import { createDeviceAutomation } from "../device-automation.mjs";
 import { failureHint } from "../llm/failure-hints.mjs";
+import { nextReply } from "./reply-style.mjs";
 
 // Action keywords — ye words dikhe toh command hai, question nahi
 const ACTION_KEYWORDS = {
@@ -50,7 +51,7 @@ const ACTION_KEYWORDS = {
   make_call: ["call karo", "phone karo", "call mom", "call dad", "phone lagao", "call "],
   
   // Media
-  play_music: ["play music", "music chalu", "gaana chalao", "play song", "music play", "music bajao", "song chalao"],
+  play_music: ["play music", "music chalu", "gaana chalao", "gana chalao", "play song", "music play", "music bajao", "song chalao"],
   pause_music: ["pause music", "music band", "rok do", "pause karo", "gaana roko", "music roko"],
   next_song: ["next song", "agla gaana", "next track", "agla song"],
   prev_song: ["previous song", "pichla gaana", "previous track", "pichla song"],
@@ -244,8 +245,8 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
         const hint = failureHint(err);
         actionResult = { error: err.message, ...(hint || {}) };
         actionSummary = hint
-          ? `${hint.reason}. ${hint.fix} Nothing was queued.`
-          : `Command not accepted: ${err.message}`;
+          ? `${hint.reason} ${hint.fix}`
+          : "Ye kaam abhi nahi ho paya, thoda sa clear karke dobara bolo.";
       })
     );
   }
@@ -255,56 +256,44 @@ export async function routeAndExecute(store, { message, sessionId, deviceId = "a
   // Wait for both to complete
   await Promise.all(promises);
 
-  // Step 4: Build an honest reply for pure actions (queued is not executed).
+  // Step 4: Reply like a person, in simple Hinglish. Never say "done" before the phone confirms.
   if (intent.type === "action" && !needsReply) {
     const commandStatus = actionResult?.command?.status;
     if (actionResult && !actionResult.error) {
+      const detail = (actionResult.command?.result_message || "")
+        .trim()
+        .replace(/[.!?]+$/, "");
       if (commandStatus === "awaiting_approval") {
-        reply = `Understood, ${profile.name}. This sensitive action is waiting for your explicit approval. Nothing has been sent or changed yet.`;
+        reply = `${nextReply("approval")} ${detail || ""}`.trim();
       } else if (commandStatus === "queued") {
-        const detail = (actionResult.command?.result_message || "The steps are queued for this phone")
-          .trim()
-          .replace(/[.!?]+$/, "");
-        const confirmation = /not confirmed|acknowledg/i.test(detail)
-          ? ""
-          : " Execution is not confirmed until the handset acknowledges it.";
-        reply = `Command received, ${profile.name}. ${detail}.${confirmation}`;
+        reply = `${nextReply("start")} ${detail || "phone par bhej diya"}`.trim();
       } else if (commandStatus === "failed") {
-        reply = `I could not complete that command, ${profile.name}. ${actionResult.command?.result_message || actionSummary}`;
+        reply = `${nextReply("fail")} ${detail || actionSummary || "ye nahi chal paya"}`.trim();
       } else if (commandStatus === "completed") {
-        reply = `Completed: ${actionResult.command?.result_message || actionSummary}`;
+        reply = `${nextReply("done")} ${detail || actionSummary}`.trim();
       } else if (commandStatus) {
-        reply = `Command status is ${commandStatus}, ${profile.name}. ${actionResult.command?.result_message || actionSummary} No completion is being assumed.`;
+        reply = `${nextReply("start")} ${detail || actionSummary}`.trim();
       } else {
-        reply = actionSummary;
+        reply = `${nextReply("start")} ${actionSummary}`.trim();
       }
       if (actionResult.kind === "briefing") reply = actionResult.summary;
       if (actionResult.kind === "schedule") {
         reply = actionResult.duplicate
-          ? `Existing schedule: ${actionResult.task?.name || "Task"}. ${actionResult.summary}`
-          : `Schedule created: ${actionResult.task?.name || "Task"}. ${actionResult.summary}`;
+          ? `Ye reminder pehle se set hai: ${actionResult.task?.name || "Task"}.`
+          : `Reminder set ho gaya: ${actionResult.task?.name || "Task"}.`;
       }
       if (actionResult.kind === "rule") {
         reply = actionResult.duplicate
-          ? `Existing rule: ${actionResult.rule?.name || "Rule"}. ${actionResult.summary}`
-          : `Automation rule created: ${actionResult.rule?.name || "Rule"}. ${actionResult.summary}`;
+          ? `Ye rule pehle se bana hai: ${actionResult.rule?.name || "Rule"}.`
+          : `Rule bana diya: ${actionResult.rule?.name || "Rule"}.`;
       }
     } else {
       reply = `Nahi ho paya: ${actionSummary}`;
     }
   }
 
-  // Make agent participation visible instead of silently falling back.
   const agentStatus = actionResult?.agentStatus || null;
   const agentReason = actionResult?.agentReason || "";
-  if (agentStatus && !actionResult?.error && !reply.includes("Agent:")) {
-    const line = agentStatus === "model"
-      ? "Agent: model plan."
-      : agentStatus === "deterministic"
-        ? "Agent: known command, deterministic path."
-        : `Agent: deterministic fallback (${agentReason || "model plan unavailable"}).`;
-    reply = `${reply}\n${line}`.trim();
-  }
   const hint = actionResult?.code || actionResult?.reason
     ? { code: actionResult.code, reason: actionResult.reason, fix: actionResult.fix }
     : null;

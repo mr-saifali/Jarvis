@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.OperatorProfile
+import com.jarvis.agent.data.MarcusVoiceStyle
+import com.jarvis.agent.service.MarcusVoiceEngine
 import com.jarvis.agent.quick.AssistantSetup
 import com.jarvis.agent.service.MarcusAccessibilityService
 import com.jarvis.agent.service.MarcusNotificationService
@@ -925,6 +927,44 @@ internal fun ConnectionsPage(
                     PreferenceRow("Local-first safe commands", "Run safe commands on-device first", localFirst) {
                         localFirst = it
                         onLocalFirstChange(it)
+                    }
+                    var voiceStyle by remember { mutableStateOf(config.voiceStyle) }
+                    Text(
+                        "Marcus ki awaaz",
+                        color = MarcusColors.current.text,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = voiceStyle == MarcusVoiceStyle.DOMINANT,
+                            onClick = {
+                                voiceStyle = MarcusVoiceStyle.DOMINANT
+                                config.voiceStyle = MarcusVoiceStyle.DOMINANT
+                                MarcusVoiceEngine.applyStyle(context)
+                            },
+                            label = { Text("Confident / Dominant", fontSize = 12.sp) }
+                        )
+                        FilterChip(
+                            selected = voiceStyle == MarcusVoiceStyle.SOFT,
+                            onClick = {
+                                voiceStyle = MarcusVoiceStyle.SOFT
+                                config.voiceStyle = MarcusVoiceStyle.SOFT
+                                MarcusVoiceEngine.applyStyle(context)
+                            },
+                            label = { Text("Soft", fontSize = 12.sp) }
+                        )
+                    }
+                    Text(
+                        "Phone me installed TTS voices me se sabse gehri male voice apne aap chuni jaati hai.",
+                        color = MarcusColors.current.secondaryText,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    TextButton(onClick = {
+                        MarcusVoiceEngine.speak(context, "Bss abhi krta hu sir. Done boss.", operatorProfile.language)
+                    }) {
+                        Text("Awaaz test karo", color = MarcusColors.current.accent, fontSize = 12.sp)
                     }
                 }
             }

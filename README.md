@@ -8,6 +8,17 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ---
 
+## v4.4.0 — Human replies, fast execution, confident voice
+
+- **Zero robotic words in chat:** no `Queued`, `Agent:`, `receipt`, `status`, `step(s)` or `NOT CONFIRMED` lines. Simple Hinglish only: `"Bss abhi krta hu sir… volume 45%, gaana play bhej diya. Phone se OK aate hi batata hoon."` → after the phone confirms, the same chat bubble becomes `"Done boss. volume 45%, gaana play ho gaya."`
+- **15 + 15 rotating lines:** 15 start lines and 15 done lines (plus fail/approval variants) cycle in a loop, so the same reply never repeats back-to-back.
+- **Fast multi-task execution:** 2–3 tasks are planned into one action batch; the moment a chat reply arrives, `BackgroundHeartbeat.wake()` triggers the foreground bridge immediately (no 15-second poll wait), and the foreground heartbeat is now 3 seconds.
+- **Offline shorthand:** `"45 gana chalao"` → volume 45% + media play in one deterministic batch, no model call needed.
+- **Confident / Dominant voice (default):** Android TTS automatically picks the deepest available male Indian/English voice with lower pitch (`0.76`) and measured rate (`0.96`). Settings → Connections → Preferences has **Confident / Dominant** vs **Soft** and an **Awaaz test karo** button. Voice quality still depends on the TTS voices installed on the phone.
+- **Honesty kept:** start lines never claim completion; `"Done boss"` appears only after the phone's execution acknowledgement (or on-device local success).
+
+---
+
 ## Project Structure
 
 ```

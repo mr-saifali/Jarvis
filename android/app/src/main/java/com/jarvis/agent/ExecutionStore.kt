@@ -8,6 +8,7 @@ import com.jarvis.agent.service.AutonomyMode
 import com.jarvis.agent.service.CommandActionReceipt
 import com.jarvis.agent.service.CommandOutcome
 import com.jarvis.agent.service.CommandState
+import com.jarvis.agent.service.MarcusReplyStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -243,6 +244,37 @@ object ExecutionStore {
         persist()
     }
 
+    /**
+     * Phone se aayi execution confirmation ko usi chat reply me badal deta hai,
+     * taaki "Bss abhi krta hu sir…" ka jawab "Done boss" me badal jaye.
+     */
+    fun resolveCommandAck(commandId: String, completed: Boolean, actions: JSONArray): String? {
+        val target = synchronized(this) {
+            _entries.value.firstOrNull {
+                it.outcome?.commandId == commandId && it.outcome.state == CommandState.QUEUED
+            }
+        } ?: return null
+        val prior = target.outcome ?: return null
+        val receipts = (0 until actions.length()).mapNotNull { index ->
+            val action = actions.optJSONObject(index) ?: return@mapNotNull null
+            CommandActionReceipt(
+                label = MarcusReplyStyle.friendlyActionLabel(action),
+                type = action.optString("type", ""),
+                status = action.optString("status", if (completed) "done" else "failed"),
+                detail = "",
+                source = "android"
+            )
+        }
+        val message = if (completed) MarcusReplyStyle.doneMessage(actions) else MarcusReplyStyle.failMessage(actions)
+        val updated = prior.copy(
+            message = message,
+            state = if (completed) CommandState.COMPLETED else CommandState.FAILED,
+            actionReceipts = receipts.ifEmpty { prior.actionReceipts }
+        )
+        replaceOutcome(target.id, updated, if (completed) "Ho gaya" else "Nahi chal paya")
+        return message
+    }
+
     private fun append(id: String, event: ExecutionEvent) {
         synchronized(this) {
             _entries.update { rows -> rows.map { row -> if (row.id == id) row.copy(events = row.events + event) else row } }
@@ -258,18 +290,18 @@ object ExecutionStore {
  * never presented as done) in everyday words.
  */
 internal fun friendlyStatusLabel(state: CommandState): String = when (state) {
-    CommandState.LOCAL_ANSWER -> "Answered on this phone"
-    CommandState.LOCAL_EXECUTED -> "Done — ran on this phone"
-    CommandState.LOCAL_FAILED -> "Needs attention"
-    CommandState.BRAIN_ANSWER -> "Answered"
-    CommandState.QUEUED -> "Queued — not done yet"
-    CommandState.APPROVAL -> "Waiting for your approval"
-    CommandState.CANCELLED -> "Cancelled"
-    CommandState.COMPLETED -> "Done"
-    CommandState.FAILED -> "Failed"
-    CommandState.SANDBOX_SUCCEEDED -> "Sandbox finished"
-    CommandState.SANDBOX_FAILED -> "Sandbox failed"
-    CommandState.ERROR -> "Not confirmed"
+    CommandState.LOCAL_ANSWER -> "Jawab mil gaya"
+    CommandState.LOCAL_EXECUTED -> "Ho gaya"
+    CommandState.LOCAL_FAILED -> "Thoda issue aaya"
+    CommandState.BRAIN_ANSWER -> "Jawab mil gaya"
+    CommandState.QUEUED -> "Bhej diya · abhi kar raha hu"
+    CommandState.APPROVAL -> "Approve ka intezaar"
+    CommandState.CANCELLED -> "Cancel kar diya"
+    CommandState.COMPLETED -> "Ho gaya"
+    CommandState.FAILED -> "Nahi chal paya"
+    CommandState.SANDBOX_SUCCEEDED -> "Ho gaya"
+    CommandState.SANDBOX_FAILED -> "Nahi chal paya"
+    CommandState.ERROR -> "Thoda issue aaya"
 }
 
 @Composable

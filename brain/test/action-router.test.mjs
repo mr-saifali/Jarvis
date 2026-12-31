@@ -75,7 +75,7 @@ test("duplicate chat schedules are idempotent and unsafe schedules are rejected"
   await request(store, prompt);
   const duplicate = await request(store, prompt);
   assert.equal(duplicate.actionResult.duplicate, true);
-  assert.match(duplicate.reply, /Existing schedule/);
+  assert.match(duplicate.reply, /pehle se set hai/);
   assert.equal((await store.listTasks()).length, 1);
 
   const unsafe = await request(store, "Every day at 08:00 send sms to Mom saying hello");
@@ -84,16 +84,30 @@ test("duplicate chat schedules are idempotent and unsafe schedules are rejected"
   assert.equal((await store.listCommands()).length, 0);
 });
 
-test("device actions retain queued receipts and honest execution language", async (t) => {
+test("device actions keep queued receipts and explain status in plain Hinglish", async (t) => {
   const store = await setup(t);
   const result = await request(store, "torch on");
   assert.equal(result.actionResult.kind, "command");
   assert.equal(result.actionResult.command.status, "queued");
   assert.equal(result.actionResult.command.device_id, "android-a");
   assert.equal(result.executed, false);
-  assert.match(result.reply, /not confirmed|acknowledges/i);
+  assert.match(result.reply, /bhej diya|OK aate hi/);
+  assert.doesNotMatch(result.reply, /Queued|Agent:|deterministic|Execution is not confirmed|step\(s\)|acknowledg/i);
   assert.doesNotMatch(result.reply, /it\.\./);
   assert.equal((await store.listCommands()).length, 1);
+});
+
+test("action replies name the actual steps without engineering jargon", async (t) => {
+  const store = await setup(t);
+  const result = await request(store, "volume 45 aur gana chalao");
+  assert.equal(result.actionResult.command.status, "queued");
+  assert.match(result.reply, /Volume|45/);
+  assert.match(result.reply, /gana|play/i);
+  assert.match(result.reply, /phone se/i);
+  assert.doesNotMatch(result.reply, /Queued|Agent:|step\(s\)|acknowledg|deterministic|not confirmed/i);
+
+  const next = await request(store, "volume 50 aur gana chalao");
+  assert.notEqual(next.reply.split(" ")[0], result.reply.split(" ")[0]);
 });
 
 /** Opt this test in to a mocked Gemini; returns the request bodies it received. */

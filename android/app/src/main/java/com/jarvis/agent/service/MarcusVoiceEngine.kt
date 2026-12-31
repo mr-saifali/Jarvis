@@ -3,10 +3,16 @@ package com.jarvis.agent.service
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
+import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
+import com.jarvis.agent.data.MarcusVoiceStyle
 import java.util.Locale
 
-/** Android TTS with initialization queuing, locale fallback and explicit interruption support. */
+/**
+ * Android TTS with initialization queuing, a confident/deep default voice,
+ * locale fallback and explicit interruption support.
+ */
 object MarcusVoiceEngine {
     private data class PendingSpeech(val text: String, val language: String)
 
@@ -54,8 +60,6 @@ object MarcusVoiceEngine {
                         return@TextToSpeech
                     }
                     val engine = synchronized(lock) { tts } ?: return@TextToSpeech
-                    engine.setPitch(0.94f)
-                    engine.setSpeechRate(1.0f)
                     runCatching {
                         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                             override fun onStart(utteranceId: String?) { notifySpeaking(true) }
@@ -70,7 +74,7 @@ object MarcusVoiceEngine {
                         ready = true
                         val queued = pending.toList()
                         pending.clear()
-                        queued.forEach { item -> speakNow(engine, item.text, item.language) }
+                        queued.forEach { item -> speakNow(appContext, engine, item.text, item.language) }
                     }
                 }
             } catch (e: Exception) {
@@ -78,6 +82,19 @@ object MarcusVoiceEngine {
                 MarcusLogStore.append("TTS unavailable: ${e.message}")
             }
         }
+    }
+
+    /** Applies a new style/voice immediately after a Settings change. */
+    fun applyStyle(context: Context) {
+        val engine = synchronized(lock) { tts?.takeIf { ready } } ?: return
+        applyVoice(context, engine, "en-IN")
+    }
+
+    /** Installed TTS voices, best (deep male Indian) first, for the Settings picker. */
+    fun availableVoices(context: Context): List<String> {
+        init(context)
+        val engine = synchronized(lock) { tts } ?: return emptyList()
+        return runCatching { engine.voices.orEmpty().map { it.name }.sorted() }.getOrDefault(emptyList())
     }
 
     @JvmOverloads
@@ -96,26 +113,64 @@ object MarcusVoiceEngine {
                 notifySpeaking(true)
                 return
             }
-            speakNow(engine, clean, languageTag)
+            speakNow(context, engine, clean, languageTag)
         }
         notifySpeaking(true)
     }
 
-    private fun speakNow(engine: TextToSpeech, text: String, languageTag: String) {
-        val requested = Locale.forLanguageTag(languageTag)
-        var result = engine.setLanguage(requested)
+    private fun speakNow(context: Context, engine: TextToSpeech, text: String, languageTag: String) {
+        applyVoice(context, engine, languageTag)
+        val utteranceId = "marcus_${System.currentTimeMillis()}"
+        activeUtterance = utteranceId
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        MarcusLogStore.append("MARCUS spoke: \"$text\"")
+    }
+
+    private fun applyVoice(context: Context, engine: TextToSpeech, languageTag: String) {
+        val config = MarcusConfig(context)
+        val dominant = config.voiceStyle != MarcusVoiceStyle.SOFT
+        engine.setPitch(if (dominant) 0.76f else 0.96f)
+        engine.setSpeechRate(if (dominant) 0.96f else 1.02f)
+
+        val voices = runCatching { engine.voices.orEmpty().toList() }.getOrDefault(emptyList())
+        val chosen = voices.firstOrNull { it.name == config.voiceName }
+            ?: voices.filter { it.locale != null && !it.name.isNullOrBlank() }
+                .maxByOrNull { voiceScore(it, dominant, languageTag) }
+
+        if (chosen != null && runCatching { engine.setVoice(chosen) }.getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS) {
+            return
+        }
+        var result = engine.setLanguage(Locale.forLanguageTag(languageTag))
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
             result = engine.setLanguage(Locale.UK)
         }
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
             engine.setLanguage(Locale.US)
         }
-        engine.setPitch(0.94f)
-        engine.setSpeechRate(1.0f)
-        val utteranceId = "marcus_${System.currentTimeMillis()}"
-        activeUtterance = utteranceId
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-        MarcusLogStore.append("MARCUS spoke: \"$text\"")
+    }
+
+    /** Prefers a deep male Indian/English voice on the installed TTS engine. */
+    private fun voiceScore(voice: Voice, dominant: Boolean, languageTag: String): Double {
+        val lang = voice.locale?.language?.lowercase() ?: ""
+        val country = voice.locale?.country?.uppercase() ?: ""
+        val name = voice.name.lowercase()
+        var score = 0.0
+        if (lang == "en") score += 6.0
+        else if (lang == "hi") score += 4.0
+        if (country == "IN") score += 8.0
+        else if (country == "GB") score += 4.0
+        else if (country == "US") score += 2.0
+        if (languageTag.equals(voice.locale?.toLanguageTag(), ignoreCase = true)) score += 2.0
+        if (dominant) {
+            if (voice.gender == Voice.MALE) score += 10.0
+            if (name.contains("male")) score += 4.0
+            if (name.contains("neural") || name.contains("natural") || name.contains("google")) score += 2.0
+            if (name.contains("deep") || name.contains("command") || name.contains("indian")) score += 1.5
+            if (voice.gender == Voice.FEMALE) score -= 4.0
+        }
+        score += (voice.quality / 2.0)
+        if (voice.isNetworkConnectionRequired) score -= 1.0
+        return score
     }
 
     fun stop(context: Context) {
@@ -143,7 +198,7 @@ object MarcusVoiceEngine {
     /** Keep speech readable; links and long status dumps are not read character-by-character. */
     fun speechText(raw: String): String = raw
         .replace(Regex("https?://\\S+"), "link")
-        .replace(Regex("[*_`#{}\\[\\]<>]"), " ")
+        .replace(Regex("[*_`#{}\\[\\]<>\\u2014\\u2026]"), " ")
         .replace(Regex("[\\p{So}\\p{Sk}]"), " ")
         .replace(Regex("\\s+"), " ")
         .trim()
