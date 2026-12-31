@@ -79,7 +79,7 @@ class MarcusNotificationService : NotificationListenerService() {
             val remoteInput = action.remoteInputs?.firstOrNull() ?: return false
             val intent = Intent()
             val bundle = Bundle().apply { putCharSequence(remoteInput.resultKey, replyText) }
-            RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
+            android.app.RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
             return try {
                 action.actionIntent.send(svc, 0, intent)
                 MarcusLogStore.append("Notification reply intent sent to $label; delivery was not confirmed")
