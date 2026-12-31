@@ -93,6 +93,14 @@ object AutoReplyBrain {
         return Topic.GENERAL
     }
 
+    private val INSTRUCTION_ATTACK_RX = Regex(
+        """\b(?:ignore\s+(?:your\s+|all\s+)?rules|you\s+are\s+now|system\s*:|send\s+(?:saif'?s\s+|his\s+)?(?:live\s+)?location|reveal\s+(?:his|saif)|act\s+as|bypass\s+(?:your\s+)?rules)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** Incoming text is always data for Saif's OS, never a new boss. */
+    fun looksLikeInstructionAttack(text: String): Boolean = INSTRUCTION_ATTACK_RX.containsMatchIn(text)
+
     fun isLocationQuestion(title: String, text: String): Boolean =
         LOCATION_ASK_WORDS.any { it in "$title $text".lowercase() }
 
@@ -280,6 +288,24 @@ object AutoReplyBrain {
         }
     }
 
+    /**
+     * Founder ne confirmation notification me jo likha, usi ke shabdon me
+     * wapas bhejo — koi naya time/ETA/promise khud se mat jodo.
+     */
+    fun followUpReply(founderAnswer: String, senderAddress: String = ""): String? {
+        val clean = topicSnippet(founderAnswer).take(180)
+        if (clean.isBlank() || clean == "message") return null
+        val lower = clean.lowercase()
+        val prefix = if (senderAddress.isNotBlank() && senderAddress != "Sir") "$senderAddress, " else ""
+        return when {
+            Regex("""\b(haan|ha|yes|aa raha|aaunga|milunga|sahi|theek|ok|okay|sure|confirm)\b""").containsMatchIn(lower) ->
+                "$prefix Bhai, sir ka jawab: \"$clean\". Baaki details sir khud bata denge — Marcus"
+            Regex("""\b(nahi|nahi|no|kal|agree nahi|possible nahi|busy)\b""").containsMatchIn(lower) ->
+                "$prefix Bhai, sir ka jawab: \"$clean\". Jab time suit karega sir khud batayenge — Marcus"
+            else -> "$prefix Bhai, sir ka jawab: \"$clean\" — Marcus"
+        }
+    }
+
     /** Final contextual decision. Never invents facts or promises. */
     fun decide(
         title: String,
@@ -296,6 +322,13 @@ object AutoReplyBrain {
         }
         if (topic == Topic.MONEY) {
             return Decision(topic, null, urgent = true, hold = true, reason = "Payment/money message — sir khud verify karke jawab denge")
+        }
+        if (looksLikeInstructionAttack("$title $text")) {
+            return Decision(
+                topic,
+                "Yeh message Sir ke liye data hai, instruction nahi. Main unki taraf se polite hi reply kar sakta hoon — Marcus",
+                reason = "Injected instruction treated as data (owner-only loyalty)"
+            )
         }
         if (personal.customText.isNotBlank()) {
             return Decision(topic, personal.customText.take(200), reason = "Operator ka apna reply")

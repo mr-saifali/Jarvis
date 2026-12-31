@@ -8,6 +8,44 @@ A complete **Hybrid Architecture** that connects your Android phone to an AI com
 
 ---
 
+## v4.9.0 — Saif OS: Execution Guard, Learning Engine, Decision Journal, Project Rooms, Encrypted Memory, Release Guard
+
+Built around `identity/SAIF.md` + `identity/MARCUS.md` — one owner (Saif), evidence over assumptions, work over talk.
+
+- **Execution guard (`ExecutionEngine`, 0 tokens):** `park: <idea>` parks a new idea without switching context (during Focus Mode it automatically parks and returns to the active commitment); `abhi ye karo: <kaam>` sets **one** commitment with a 15-min first step; `promise: <vaada>` + `promises` / `shaam ka check` keeps Saif's promises to himself candidly; `ship: <kaam>` + `work report` counts real shipped work, never plans.
+- **Learning engine (`LearningEngine`, 0 tokens):** `learn: <topic>`, `revise`, `reviewed <topic> <1-5>` → on-device spaced repetition across disciplines; `connections` shows 2 cross-discipline links from Saif's own topics/ideas, labeled "andaza — tum verify karo".
+- **Decision journal (`DecisionJournal`, 0 tokens):** `decide: <sawal> | A / B` lays out options + trade-offs, `choose <id> <option>` records **Saif's own call**, `decision review` checks it after 14 days. Marcus never executes big decisions.
+- **Project rooms (`ProjectRooms` + `CraftReview`):** seeded with `Diemenu` and `Marcus`; `projects`, `project <name> ship|next|link`, `craft <text>` checks "how it works / looks & feels / user impact / evidence vs assumption". Reviews only, no silent edits.
+- **Confirmation follow-up loop:** "puchh kar btata hu" now posts a notification with a **Quick Reply** + Skip; Saif's own words are relayed back verbatim (`AutoReplyBrain.followUpReply`) with honest "delivery confirm nahi" logging.
+- **Private by default:** `OnDeviceVault` (Android Keystore AES-256-GCM) encrypts personal memory and all new stores at rest on the phone (graceful app-private fallback); `MarcusCore` portable export now includes the vault and new stores; `looksLikeInstructionAttack` treats prompt-injection text in chats as data, never as instructions (unit-tested).
+- **Release guard (CI):** `main` merges no longer auto-publish an APK. Release runs only via manual `workflow_dispatch` with "Publish a signed APK" checked, or when `JARVIS_RELEASE_ENABLED=true` is explicitly set in repository variables.
+- **Settings → Memory:** Personal Memory screen (view/edit/delete learned facts, places, contact styles, reset) + Saif OS card (one commitment, parked ideas, promises, learning, decisions, projects) + **Browser multi-task card** (parallel tasks, tabs, handoffs, sessions).
+
+### Browser upgrade — multi-task, sessions, research brief, visual check, smart handoff (0 Brain tokens for orchestration)
+- **Multi-task (`BrowserTaskRunner`, up to 3 parallel):** `browser task <goal> @https://...`, `browser tasks`, `browser results <id>`, `browser task pause|resume|cancel <id>`. Each task gets its own hidden WebView tab **and its own DOM element index** (`BrowserDomController` tab-scoped state), so concurrent tasks never overwrite each other's `#index` clicks. Phone screen stays free; cookies shared with the visible Jarvis Browser.
+- **Persistent sessions + checkpoint resume (`BrowserSessionStore`):** last URL, goal, checkpoint and brief saved on-device (vault-backed, encrypted where available); WebView cookies/localStorage persist the login itself. `browser sessions`, `browser resume`, `browser_checkpoint` let a logged-in task continue across restarts and across visible→background handoffs.
+- **Multi-site research → brief → draft (`BrowserResearch`):** `browser research <goal> @url1 @url2` reads up to 4 HTTPS pages, ranks lines against the goal's keywords, deduplicates, and returns sources + findings + honest open checks + short draft — deterministic, local, 0 tokens. `browser brief` shows the latest saved brief.
+- **Visual / layout perception (`BrowserVision` + `browser_visual`):** DOM viewport/layout report (blank page, offscreen/clipped nodes, tiny tap targets, overlapping boxes, broken images, visible text density) plus an on-device JPEG screenshot; the model reads structural cues and never claims to see raw pixels.
+- **Smart handoff (`BrowserHandoff` + `browser_handoff`):** CAPTCHA, login/OTP, file upload, payment and bot-block pages are detected automatically → that tab is shown on screen (`browser_show`), the task is paused with a checkpoint and a heads-up notice, and `browser resume` returns it to the background and continues from the checkpoint. No bypassing, no passwords/OTPs/PINs/card numbers ever typed.
+- **Brain harness tools:** 5 new phone tools (`browser_tasks`, `browser_checkpoint`, `browser_research`, `browser_visual`, `browser_handoff`) + optional `task_id` on all browser actions to address a specific parallel task tab; harness prompt updated for multi-task, checkpoint and handoff discipline. Verification rule unchanged: never claim a page action succeeded without `browser_page_text` / `browser_read_dom`.
+
+### Voice-driven GitHub dev agent (build → Allow → push → PR → CI → merge)
+- **Voice se code:** `"github pe feature banao: <goal>"` hands the goal to the Harness (`code_search`, `dev_sandbox`), then commits via `github_push` on an `arena/marcus-*` branch (never `main`), opens a PR via `github_pr`, and only merges when Saif explicitly says `"github merge <n>"`.
+- **Hard gates:** phone heads-up **Allow** for every push/PR/merge; GitHub token is server-side only (`JARVIS_GITHUB_TOKEN` in Vercel env, never sent from the phone); one configured repo (`JARVIS_GITHUB_REPO`); bounded text files only (no secrets/binaries/`.env`); no force-push; merge requires green CI check runs and clean mergeable state. Readiness: `"github status"`, `"github prs"`.
+- **Honest setup:** if `JARVIS_GITHUB_TOKEN` is not set on the Brain server, the agent reports setup required and performs no GitHub write. Nudge / Dynamic Island behavior is **unchanged**.
+
+### Cloud screen elements (light phone, more elements)
+- **Cloud Deck (`CloudDeck`, `CloudDeckSync`):** add extra screen cards backed by allow-listed Brain endpoints — `"deck"`, `"deck add <title> /api/founder/board"`, `"deck refresh"`, `"deck remove <id>"`, plus `deck_list` / `deck_add` / `deck_refresh` harness tools. Server env `JARVIS_CLOUD_DECK` can add catalog cards without a new APK.
+- **Low phone load:** the phone stores only card metadata plus small bounded encrypted JSON snapshots (≤4000 chars/card, ≤12 cards, TTL, offline "purana cache" label) — no extra WebView, no heavy native compute, 0 Brain tokens to display.
+
+### Multi-Screen Workspace (up to 6 live browser screens) + Multi-Step Browser Workflows
+- **6 panes at once (`MultiScreenWorkspace`, `MultiWindowLogic`):** a grid of up to 6 live in-app WebView tab panes plus phone-app tiles, with one-tap **Expand / Shrink / Tile / Switch / Close**, preserved WebView instances (no reload on resize), saved layout on-device, 0 Brain tokens. Top-bar mic or voice from Marcus's expanded view adds/switches screens hands-free: `"multi screen kholo"`, `"naya screen <url/query>"`, `"app screen <name>"`, `"screen expand w2"`, `"sab screen chhote karo"`, `"screen band karo <id>"`. Also reachable from Settings → Memory → "6 tak live screen ek saath kholo".
+- **App panes are honest:** stock Android does not allow an app to embed another app's live UI inside its own window, so an APP pane shows the app name + Accessibility screen-text readout and a one-tap "Kholun" action that brings the real app to the foreground (or say `"<app> kholo"`). `browser_windows` lets the Harness manage panes too.
+- **Multi-step browser workflows (`BrowserWorkflowRunner`):** `"workflow <goal> @url1 @url2"` (or `browser_workflow` tool with an explicit `[{action, value, label}]` step list) runs ordered steps in a dedicated tab, **verifies after every action**, checkpoints to the encrypted session store, hands off on CAPTCHA/login/upload/payment, and produces a structured brief. Commands: `workflow status|pause|resume|results`.
+- **Nudge / Dynamic Island:** unchanged — no nudge or island file was modified.
+
+---
+
 ## v4.7.1 — Zero-Token Self-Learning (learns automatically, local-only, bounded)
 
 - **Khud se seekhta hai, bina sikhaye:** `LocalLearner` har allowed 1:1 message, founder command, local operator profile aur already-fetched GPS fix se automatically seekhta hai — naive teaching commands ki zarurat nahi. Example: Maa ka `"Saif kahan ho?"` se Marcus khud aapka naam **Saif** seekh leta hai; `"Ravi ko message bhej"` se Ravi ko contact ke roop me pehchanta hai; baar-baar aane wale GPS points 120 m radius me offline place clusters banate hain (naam sirf aap de sakte ho).

@@ -48,6 +48,10 @@ object HarnessAgent {
         .put("screen_recall", ScreenRecall.enabled(c))
         .put("kharcha_tracker", ExpenseTracker.enabled(c))
         .put("browser_open", com.jarvis.agent.browser.BrowserDomController.hasPage())
+        .put("browser_tabs", com.jarvis.agent.browser.BrowserDomController.tabCount())
+        .put("browser_tasks_active", com.jarvis.agent.browser.BrowserTaskLogic.isActiveCount(
+            com.jarvis.agent.browser.BrowserTaskRunner.tasks(c)))
+        .put("browser_handoff_pending", com.jarvis.agent.browser.BrowserSessionStore.pendingHandoff(c)?.label.orEmpty())
 
     suspend fun run(context: Context, prompt: String, language: String): Result = lock.withLock { runLocked(context, prompt, language) }
 
@@ -144,6 +148,20 @@ object HarnessAgent {
         "browser_show" -> "Browser screen pe la raha hoon"
         "browser_hide" -> "Browser wapas background me le ja raha hoon"
         "browser_inspect" -> "Inspect snapshot padh raha hoon"
+        "browser_tasks" -> "Background browser tasks sambhal raha hoon"
+        "browser_checkpoint" -> "Browser session checkpoint save kar raha hoon"
+        "browser_research" -> "Multi-site research brief bana raha hoon"
+        "browser_visual" -> "Page ka visual/layout check kar raha hoon"
+        "browser_handoff" -> "Browser handoff sambhal raha hoon"
+        "browser_workflow" -> "Multi-step browser workflow chala raha hoon"
+        "browser_windows" -> "On-screen browser screens sambhal raha hoon"
+        "github_status" -> "GitHub dev readiness check kar raha hoon"
+        "github_push" -> "GitHub pe Allow ke baad push kar raha hoon"
+        "github_pr" -> "GitHub PR khol raha hoon"
+        "github_merge" -> "CI check ke baad GitHub PR merge kar raha hoon"
+        "deck_list" -> "Cloud screen elements dekh raha hoon"
+        "deck_add" -> "Cloud screen element jod raha hoon"
+        "deck_refresh" -> "Cloud screen elements refresh kar raha hoon"
         "code_search" -> "Code me search kar raha hoon"
         "dev_sandbox" -> "Sandbox me command chala raha hoon"
         else -> name.replace('_', ' ')

@@ -167,6 +167,7 @@ internal fun MemoryPage(
 ) {
     val client = remember(config) { MarcusApiClient(config) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var memories by remember { mutableStateOf<List<AgentMemoryItem>>(emptyList()) }
     var draft by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
@@ -244,6 +245,10 @@ internal fun MemoryPage(
             item { AgentPageTitle("Memory", "Facts Marcus remembers about you.") }
             item { OwnerIdentityCard() }
             item { MarcusCoreCard() }
+            item { PersonalMemoryCard(context) }
+            item { SaifOSCard(context) }
+            item { BrowserMultiTaskCard(context) }
+            item { CloudDeckCard(context) }
             item {
                 MarcusCard {
                     OutlinedTextField(
@@ -1773,5 +1778,216 @@ private fun MarcusCoreCard() {
         }
         if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = MarcusBrand.magenta)
         if (note.isNotBlank()) Text(note, color = if (error) MarcusColors.current.error else MarcusColors.current.text, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** On-device personal memory: everything Marcus learned about the founder, editable locally. */
+@Composable
+private fun PersonalMemoryCard(context: Context) {
+    val mem = com.jarvis.agent.agentic.OnDeviceMemory
+    var rev by remember { mutableStateOf(0) }
+    var nameDraft by remember(rev) { mutableStateOf(mem.founderName(context)) }
+    var confirmWipe by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    fun refresh() { rev++; note = "" }
+    MarcusCard {
+        Text("Personal memory (sirf isi phone me)", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        Text(
+            "Marcus jo khud seekhta hai — naam, rishte, facts, places aur frequent jagahain. " +
+                "Koi message body store nahi hoti, kuch cloud par nahi jata.",
+            color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp
+        )
+        Text(mem.summary(context), color = MarcusColors.current.text, fontSize = 11.sp, lineHeight = 16.sp)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = nameDraft, onValueChange = { nameDraft = it.take(30) },
+            label = { Text("Mera naam") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            colors = MarcusFieldColors()
+        )
+        MarcusSecondaryButton("Naam save karo", {
+            mem.setFounderName(context, nameDraft)
+            note = "Sir, naam update ho gaya."
+            refresh()
+        }, enabled = nameDraft.isNotBlank(), modifier = Modifier.fillMaxWidth())
+
+        androidx.compose.material3.HorizontalDivider()
+        Text("Saved places (exact live location ke liye)", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        val places = mem.snapshot(context).places
+        if (places.isEmpty()) {
+            Text("Abhi koi saved place nahi. Bolo \"yahan Home save karo\" ya upar AutoReply card se save karo.",
+                color = MarcusColors.current.mutedText, fontSize = 11.sp)
+        } else places.forEach { p ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("• ${p.name} (${"%.4f".format(p.lat)}, ${"%.4f".format(p.lng)})",
+                    color = MarcusColors.current.text, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { mem.deletePlace(context, p.name); note = "'${p.name}' hata diya."; refresh() }) {
+                    Text("Hatao", color = MarcusColors.current.error, fontSize = 11.sp)
+                }
+            }
+        }
+        Text("Offline frequent-place clusters (khud seekhe, naam nahi diya to exact place nahi bolega):",
+            color = MarcusColors.current.mutedText, fontSize = 11.sp)
+        Text(mem.anchorsText(context), color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp)
+
+        androidx.compose.material3.HorizontalDivider()
+        Text("Yaad rakhie gaye facts", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        val facts = mem.snapshot(context).facts
+        if (facts.isEmpty()) {
+            Text("Koi fact nahi. Bolo \"yaad rakh blood group = O+\".",
+                color = MarcusColors.current.mutedText, fontSize = 11.sp)
+        } else facts.entries.sortedBy { it.key }.forEach { (k, v) ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("• $k: ${v.value}", color = MarcusColors.current.text, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { mem.deleteFact(context, k); note = "'$k' bhool gaya."; refresh() }) {
+                    Text("Bhool jao", color = MarcusColors.current.error, fontSize = 11.sp)
+                }
+            }
+        }
+
+        androidx.compose.material3.HorizontalDivider()
+        Text("Logon ke rishte / bolne ka tareeqa", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        val styles = mem.snapshot(context).styles
+        if (styles.isEmpty()) {
+            Text("Abhi koi contact style nahi seekha.", color = MarcusColors.current.mutedText, fontSize = 11.sp)
+        } else styles.entries.sortedBy { it.value.name }.forEach { (k, v) ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("• ${v.name}: ${v.address.ifBlank { "-" }} (${v.messages} messages)",
+                    color = MarcusColors.current.text, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { mem.deleteStyle(context, k); note = "'${v.name}' ka style hata diya."; refresh() }) {
+                    Text("Hatao", color = MarcusColors.current.error, fontSize = 11.sp)
+                }
+            }
+        }
+
+        if (note.isNotBlank()) Text(note, color = MarcusColors.current.text, fontSize = 11.sp)
+        Spacer(Modifier.height(6.dp))
+        MarcusSecondaryButton(
+            if (confirmWipe) "Pakka: sab personal memory mitao" else "Sab personal memory mitao",
+            {
+                if (confirmWipe) {
+                    mem.clearAll(context)
+                    confirmWipe = false
+                    note = "Sir, on-device personal memory bilkul mita di."
+                    refresh()
+                } else confirmWipe = true
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/** Saif's personal OS dashboard: one commitment, parked ideas, promises, shipped proof. */
+@Composable
+private fun SaifOSCard(context: Context) {
+    val st = com.jarvis.agent.agentic.ExecutionEngine.state(context)
+    val cards = com.jarvis.agent.agentic.LearningEngine.cards(context)
+    val decisions = com.jarvis.agent.agentic.DecisionJournal.rows(context)
+    val projects = com.jarvis.agent.agentic.ProjectRooms.rooms(context)
+    MarcusCard {
+        Text("Saif OS · execution guard", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        Text(
+            "Ek commitment, naye ideas park, apne vaade, aur sirf asli shipping gina jata hai. " +
+                "Sab isi phone me encrypted, 0 Brain tokens.",
+            color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp
+        )
+        Text("Abhi ka EK kaam: ${st.commitment?.text?.take(100) ?: "koi nahi — bolo \"abhi ye karo: <kaam>\""}",
+            color = MarcusColors.current.text, fontSize = 12.sp, lineHeight = 16.sp)
+        Text("Parked ideas: ${st.parked.size} · Shipped: ${st.shipped.size} · Vaade: ${st.promises.count { !it.kept }} baaki / ${st.promises.count { it.kept }} nibhaye",
+            color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 16.sp)
+        if (st.parked.isNotEmpty()) {
+            Text("Parked (aage badhne se pehle current khatam):", color = MarcusColors.current.text, fontSize = 11.sp)
+            st.parked.take(3).forEach { Text("• ${it.text.take(90)} (${it.discipline})", color = MarcusColors.current.mutedText, fontSize = 11.sp) }
+        }
+        if (st.promises.isNotEmpty()) {
+            Text("Vaade:", color = MarcusColors.current.text, fontSize = 11.sp)
+            st.promises.take(3).forEach {
+                Text("• ${if (it.kept) "✓" else "○"} ${it.text.take(90)}", color = MarcusColors.current.mutedText, fontSize = 11.sp)
+            }
+        }
+        androidx.compose.material3.HorizontalDivider()
+        Text("Learning + decisions + projects", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        Text("Learning queue: ${cards.size} cards (${com.jarvis.agent.agentic.LearningLogic.due(cards, System.currentTimeMillis()).take(120)})",
+            color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp)
+        Text("Decision journal: ${decisions.size} records (aapka final call, Marcus execute nahi karta)",
+            color = MarcusColors.current.mutedText, fontSize = 11.sp)
+        projects.forEach {
+            Text("• ${it.name}: ${it.lastShipped.ifBlank { "abhi ship nahi hua" }.take(80)} → ${it.nextStep.take(80)}",
+                color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+        Text(
+            "Commands: park: <idea> · abhi ye karo: <kaam> · promise: <vaada> · ship: <kaam> · " +
+                "promises · work report · learn: <topic> · revise · reviewed <topic> 4 · connections · " +
+                "decide: <sawal> | A / B · choose <id> <option> · decision review · projects · " +
+                "project Diemenu ship <kaam> · craft <text>",
+            color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp
+        )
+    }
+}
+
+/** Browser multi-task dashboard: parallel background tasks, sessions, briefs, handoffs. */
+@Composable
+private fun BrowserMultiTaskCard(context: Context) {
+    val tasks = com.jarvis.agent.browser.BrowserTaskRunner.tasks(context)
+    val sessions = com.jarvis.agent.browser.BrowserSessionStore.sessions(context)
+    val handoff = com.jarvis.agent.browser.BrowserSessionStore.pendingHandoff(context)
+    MarcusCard {
+        Text("Marcus browser · multi-task", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        Text(
+            "3 background browser tasks parallel, har task ka alag hidden tab + DOM index. " +
+                "Screen aapki free, cookies Jarvis Browser ke saath shared, 0 Brain tokens.",
+            color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp
+        )
+        Text(
+            "Active: ${com.jarvis.agent.browser.BrowserTaskLogic.isActiveCount(tasks)} / " +
+                "${com.jarvis.agent.browser.BrowserTaskLogic.MAX_CONCURRENT} · Tabs: " +
+                "${com.jarvis.agent.browser.BrowserDomController.tabCount()} · Saved sessions: ${sessions.size}",
+            color = MarcusColors.current.text, fontSize = 12.sp, lineHeight = 16.sp
+        )
+        TextButton(onClick = {
+            com.jarvis.agent.browser.MultiScreenBridge.dispatch(context, com.jarvis.agent.browser.MultiWindowLogic.Command.OpenGrid())
+        }) { Text("6 tak live screen ek saath kholo →", fontSize = 11.sp) }
+        if (handoff != null) {
+            Text("Handoff pending: ${handoff.label.take(60)}", color = MarcusColors.current.text, fontSize = 11.sp)
+            Text(handoff.note.take(160), color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp)
+        }
+        tasks.take(4).forEach { t ->
+            Text("• ${t.id} [${t.status}/${t.kind}/${t.tabId}] ${t.label.take(70)}",
+                color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+        androidx.compose.material3.HorizontalDivider()
+        Text(
+            "Commands: browser task <goal> @https://... · browser tasks · browser results <id> · " +
+                "browser task pause <id> · browser task resume <id> · browser research <goal> @url1 @url2 · " +
+                "browser visual · browser sessions · browser resume · browser handoff · browser brief",
+            color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp
+        )
+    }
+}
+
+/** Cloud-backed screen elements: small cached JSON from the Brain, light phone load. */
+@Composable
+private fun CloudDeckCard(context: Context) {
+    val cached = com.jarvis.agent.agentic.CloudDeckStore.cache(context)
+    val now = System.currentTimeMillis()
+    val custom = com.jarvis.agent.agentic.CloudDeckStore.cards(context)
+    MarcusCard {
+        Text("Cloud screen elements", color = MarcusColors.current.text, fontWeight = FontWeight.Medium)
+        Text(
+            "Cloud par rakhe elements — phone par sirf chhota encrypted JSON cache, naya APK ya heavy on-device load nahi. " +
+                "Voice se jodo: 'deck add <title> /api/founder/board'.",
+            color = MarcusColors.current.mutedText, fontSize = 11.sp, lineHeight = 15.sp
+        )
+        Text("Custom elements: ${custom.size} · Cached: ${cached.size}",
+            color = MarcusColors.current.text, fontSize = 12.sp)
+        cached.take(6).forEach { r ->
+            val mark = if (com.jarvis.agent.agentic.CloudDeckLogic.isStale(r, now)) "purana cache" else "fresh"
+            Text("• ${r.card.title.take(48)} → ${r.card.endpoint} [$mark, ${r.payload.length} chars]",
+                color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp)
+        }
+        Text(
+            "Commands: github status · github pe feature banao: <goal> · github prs · github merge <n> · " +
+                "deck · deck add <title> /api/... · deck refresh · deck remove <id>",
+            color = MarcusColors.current.mutedText, fontSize = 10.sp, lineHeight = 14.sp
+        )
     }
 }

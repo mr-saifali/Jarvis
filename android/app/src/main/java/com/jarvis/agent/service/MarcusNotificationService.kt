@@ -1,9 +1,13 @@
 package com.jarvis.agent.service
 
 import android.app.Notification
-import android.app.RemoteInput
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
+import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput
+import com.jarvis.agent.R
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.jarvis.agent.data.MarcusApiClient
@@ -34,6 +38,27 @@ class MarcusNotificationService : NotificationListenerService() {
 
         private val replyActions = ConcurrentHashMap<String, Notification.Action>()
         private val replyActionsByKey = ConcurrentHashMap<String, Notification.Action>()
+        private val pendingActions = ConcurrentHashMap<String, Notification.Action>()
+
+        /** Founder answer → his own words sent back on his behalf. Never invents facts. */
+        fun sendPendingFollowup(context: android.content.Context, id: String, answer: String) {
+            val pending = com.jarvis.agent.agentic.PendingReplyStore.get(context, id) ?: return
+            com.jarvis.agent.agentic.PendingReplyStore.remove(context, id)
+            val action = pendingActions.remove(id) ?: return
+            val reply = com.jarvis.agent.agentic.AutoReplyBrain.followUpReply(
+                answer, com.jarvis.agent.agentic.OnDeviceMemory.addressFor(context, pending.sender)
+            ) ?: return
+            val svc = instance ?: return
+            val sent = sendRemoteInput(svc, action, reply, "${pending.app} (${pending.sender}) founder reply")
+            AutopilotLog.record(
+                context, "notifications",
+                if (sent) "${pending.sender} (${appLabelOf(pending.app)}) ko aapke jawab ka reply bheja (delivery confirm nahi)"
+                else "${pending.sender} ko follow-up bhejna nahi ho paya",
+                false
+            )
+        }
+
+        private fun appLabelOf(pkg: String): String = pkg.substringAfterLast('.')
 
         private fun cacheReplyAction(key: String, legacyKey: String, action: Notification.Action) {
             if (replyActions.size >= MAX_CACHED_REPLY_ACTIONS || replyActionsByKey.size >= MAX_CACHED_REPLY_ACTIONS) {
@@ -54,7 +79,7 @@ class MarcusNotificationService : NotificationListenerService() {
             val remoteInput = action.remoteInputs?.firstOrNull() ?: return false
             val intent = Intent()
             val bundle = Bundle().apply { putCharSequence(remoteInput.resultKey, replyText) }
-            RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
+            android.app.RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
             return try {
                 action.actionIntent.send(svc, 0, intent)
                 MarcusLogStore.append("Notification reply intent sent to $label; delivery was not confirmed")
@@ -240,6 +265,7 @@ class MarcusNotificationService : NotificationListenerService() {
         // "Saif kahan ho?" → live on-device GPS + founder's own saved place name (exact).
         if (first.topic == com.jarvis.agent.agentic.AutoReplyBrain.Topic.LOCATION_ETA &&
             com.jarvis.agent.agentic.AutoReplyBrain.isLocationQuestion(title, text) &&
+            !com.jarvis.agent.agentic.AutoReplyBrain.looksLikeInstructionAttack(text) &&
             com.jarvis.agent.agentic.OnDeviceMemory.shareLocationWith(applicationContext, sender, allowed)
         ) {
             scope.launch {
@@ -271,15 +297,67 @@ class MarcusNotificationService : NotificationListenerService() {
         if (first.topic == com.jarvis.agent.agentic.AutoReplyBrain.Topic.AVAILABILITY_PLAN &&
             com.jarvis.agent.agentic.AutoReplyBrain.isAvailabilityQuestion(title, text)
         ) {
-            // "Puchh kar btata hu" is only honest if Marcus actually asks the founder.
-            com.jarvis.agent.agentic.AgentApprovals.result(
-                applicationContext, "Confirm availability · $sender",
-                "\"${text.take(160)}\" ($appLabel) — maine reply kiya ki aap se puchh kar batayega. " +
-                    "Aaj ka on-device schedule load: $load."
-            )
+            // "Puchh kar btata hu" is only honest if Marcus actually asks the founder
+            // and sends his own answer back with a one-tap Quick Reply.
+            askFounderConfirmation(sbn.packageName, sender, appLabel, text, replyAction, load)
         }
         deliverAutoReply(sender, text, appLabel, replyAction, personal, "contextual")
     }
+
+    private fun askFounderConfirmation(
+        pkg: String,
+        sender: String,
+        appLabel: String,
+        text: String,
+        replyAction: Notification.Action,
+        load: Int
+    ) {
+        val id = "cf_" + System.currentTimeMillis() + "_" + sender.hashCode().toString().replace("-", "")
+        com.jarvis.agent.agentic.PendingReplyStore.add(
+            applicationContext,
+            com.jarvis.agent.agentic.PendingReplyStore.Pending(id, pkg, sender, appLabel, text.take(160))
+        )
+        companionPendingActions[id] = replyAction
+        com.jarvis.agent.agentic.AgentApprovals.ensureChannel(applicationContext)
+        val replyIntent = PendingIntent.getBroadcast(
+            this, id.hashCode(),
+            Intent(this, com.jarvis.agent.agentic.AutoReplyFollowupReceiver::class.java).putExtra("pending_id", id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val skipIntent = PendingIntent.getBroadcast(
+            this, id.hashCode() + 1,
+            Intent(this, com.jarvis.agent.agentic.AutoReplyFollowupReceiver::class.java)
+                .putExtra("pending_id", id).putExtra("skip", true),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = NotificationCompat.Builder(this, com.jarvis.agent.agentic.AgentApprovals.CHANNEL)
+            .setSmallIcon(R.drawable.marcus_logo)
+            .setContentTitle("Confirm availability · $sender")
+            .setContentText("\"${text.take(140)}\" ($appLabel) · aaj schedule load: $load")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                "\"${text.take(200)}\" ($appLabel)\nMaine reply kiya ki aap se puchh kar batayega. " +
+                    "Apna jawab likho ('Haan aa raha hoon' / 'Aaj nahi') — usi shabdon me wapas bhej dunga."
+            ))
+            .setAutoCancel(true)
+            .addAction(NotificationCompat.Action.Builder(
+                R.drawable.marcus_logo,
+                "Jawab do",
+                replyIntent
+            ).addRemoteInput(RemoteInput.Builder("reply_text").setLabel("Aapka jawab").build()).build())
+            .addAction(R.drawable.marcus_logo, "Chhodo", skipIntent)
+            .build()
+        runCatching {
+            (getSystemService(NotificationManager::class.java)).notify(Math.abs(id.hashCode()), n)
+        }.onFailure {
+            com.jarvis.agent.agentic.AgentApprovals.result(
+                applicationContext, "Confirm availability · $sender",
+                "\"${text.take(160)}\" ($appLabel) — jawab likho: \"Haan / Nahi\" to main wapas bhej dunga."
+            )
+        }
+    }
+
+    private val companionPendingActions: ConcurrentHashMap<String, Notification.Action>
+        get() = pendingActions
 
     private fun deliverAutoReply(
         sender: String,
@@ -305,6 +383,7 @@ class MarcusNotificationService : NotificationListenerService() {
         if (instance === this) instance = null
         replyActions.clear()
         replyActionsByKey.clear()
+        pendingActions.clear()
         super.onDestroy()
     }
 

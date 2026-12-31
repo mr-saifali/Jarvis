@@ -31,6 +31,7 @@ object MarcusCore {
     val PORTABLE_PREFS = listOf(
         "jarvis_operator_profile",
         "marcus_on_device_memory",
+        "marcus_on_device_vault",
         "marcus_founder_desk",
         "personal_desk",
         "marcus_contact_aliases",
@@ -43,7 +44,12 @@ object MarcusCore {
         "marcus_background_flows",
         "marcus_read_later",
         "marcus_harness",
-        "marcus_wake_cue"
+        "marcus_wake_cue",
+        "marcus_execution_guard",
+        "marcus_learning_queue",
+        "marcus_decision_journal",
+        "marcus_project_rooms",
+        "marcus_pending_replies"
     )
 
     // ---------- pure crypto (JVM-testable) ----------

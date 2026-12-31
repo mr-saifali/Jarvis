@@ -48,6 +48,7 @@ object BackgroundHeartbeat {
             OperatorProfileStore(context).profile
         )
         ExecutionStore.init(context.applicationContext)
+        runCatching { com.jarvis.agent.browser.BrowserTaskRunner.start(context) }
         runCatching { BackgroundAutopilot.tick(context, config, client) }
             .onFailure { log("Autopilot check skipped: ${it.message?.take(120)}") }
         for (cmd in commands) {

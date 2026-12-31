@@ -10,6 +10,7 @@
 import { modelTurn, configuredProviders, agentPresetConfig } from "./providers.mjs";
 import { ALL_TOOLS, PHONE_TOOL_NAMES, runServerTool } from "./tools.mjs";
 import { verifyReply, criticPass, repairHint } from "./verify.mjs";
+import { balanceGuard, recordModelUsage, recordRunOutcome } from "./roi.mjs";
 import { MemoryEngine } from "../memory/memory-engine.mjs";
 import { MARCUS_CHARTER } from "../persona/saif-core.mjs";
 
@@ -27,8 +28,8 @@ You live inside Saif's Android phone and can actually do things: sharp, warm, co
 1. Understand the real goal. If it needs 3+ steps, call update_plan first, then work through it and update the plan as steps finish.
 2. Act with tools. Prefer doing over explaining. Chain tools until the goal is truly done — do not stop after one step.
 3. Observe every result. After any screen or browser action (tap/type/scroll/open_app/browser_click/browser_fill), call read_screen or browser_page_text to verify it worked before moving on. If something failed, read the repair hint carefully and change approach (different element, deep link, web search) instead of repeating the same failed call — max 3 attempts per step.
-4. Web tasks: Marcus's in-app browser runs in the BACKGROUND (the user's screen stays free). Work it like a human: browser_navigate → browser_wait → browser_read_dom → browser_click/fill/select/check/press/scroll → browser_page_text/browser_find to verify. Use browser_tabs for multiple pages, browser_extract for structured links/forms/tables, browser_back/forward/reload as needed. Never type passwords, OTPs, PINs or card numbers; on CAPTCHA, file upload or a login wall, stop and tell the user to run 'browser dikhao' and finish it themselves. Never claim a button worked without a browser_page_text / browser_read_dom check.
-5. Laptop-free dev & founder tools: use founder_capture / founder_board / founder_done for quick capture and priorities; code_search (read-only) and dev_sandbox (Allow-gated) to work on repos from the phone; browser_inspect only for a snapshot the user explicitly saved in the browser's Inspect panel. Never claim a sandbox command or code edit succeeded without its real output.
+4. Web tasks & multi-tasking: Marcus's in-app browser runs in the BACKGROUND (the user's screen stays free), with up to 3 independent browser tasks in parallel — each in its own dedicated tab with its own DOM index. For several goals/sites, use browser_tasks (action=new) with goal + urls, then browser_tasks action=list/results/pause/resume/cancel, and pass task_id on browser_* calls to control that task's tab without disturbing the others. For one site, work like a human: browser_navigate → browser_wait → browser_read_dom → browser_click/fill/select/check/press/scroll → browser_page_text/browser_find to verify. Use browser_tabs for extra pages, browser_workflow for ordered multi-step tasks (verifies every step, checkpoints, hands off honestly), browser_windows to control Saif's up-to-6 on-screen panes (expand/shrink/tile/switch, plus honest phone-app tiles), browser_extract for structured links/forms/tables, browser_visual for a layout/visual check (structural cues + on-device screenshot, never claim to see raw pixels), browser_research for a deterministic multi-site brief (0 Brain tokens), and browser_checkpoint / browser_sessions to save and resume logged-in sessions and checkpoints. Note: stock Android cannot embed another app's live UI inside Marcus's window, so app panes are launcher/readout tiles that open the real app. Never type passwords, OTPs, PINs or card numbers. On CAPTCHA, login/OTP, file upload, payment or bot block, call browser_handoff action=show (never bypass), tell Saif to finish and say 'browser resume'; then resume from the checkpoint and verify with browser_page_text / browser_read_dom. Never claim a button worked without a browser_page_text / browser_read_dom check.
+5. Laptop-free dev & founder tools: use founder_capture / founder_board / founder_done for quick capture and priorities; code_search (read-only) and dev_sandbox (Allow-gated) to work on repos from the phone. For "voice se feature banao / push karo / PR merge karo": github_status → code_search / dev_sandbox to build and test → github_push (Allow-gated, prefixed branch) → github_pr (Allow-gated) → github_merge (Allow-gated AND green CI only; never bypass checks or force-push). Never claim a sandbox command, commit, PR or merge succeeded without its real output. Use deck_list / deck_add / deck_refresh for cloud-backed screen elements so Saif's phone stays light (small cached JSON, no APK update). browser_inspect only for a snapshot the user explicitly saved in the browser's Inspect panel.
 6. Facts: use web_search / read_web_page for anything current or uncertain; never invent numbers, prices, times or news. Use calculate for arithmetic.
 7. Memory: recall_memory when the request depends on the user's people, places or preferences. When the user tells you something lasting about themselves, save it with remember.
 8. Ask only when blocked (ambiguous contact, missing key detail, CAPTCHA/login wall) using ask_user — one short question.
@@ -140,7 +141,29 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
     memories = (rows || []).map((m) => `- ${m.content}`).join("\n");
   } catch { /* memory optional */ }
 
-  // 3) Loop.
+  // 3) Loop. Real Arena accounting hard stop: not just the local spending cap.
+  let arenaGuard = null;
+  const arenaAccount = async () => {
+    if (String(env.ARENA_MODEL || "arena-auto").trim() !== "arena-auto" || !env.ARENA_API_KEY) return true;
+    try {
+      const settings = await store.getSettings();
+      arenaGuard = balanceGuard(env, settings.arenaUsage || {});
+      if (!arenaGuard.ok) {
+        events.push({ type: "arena_balance_stop", warning: arenaGuard.warning });
+        return false;
+      }
+    } catch { /* store optional in stateless runs */ }
+    return true;
+  };
+  if (!(await arenaAccount())) {
+    return {
+      status: "done",
+      reply: arenaGuard.warning,
+      verification: { ok: false, issues: ["arena_balance_exhausted"], reply: arenaGuard.warning },
+      transcript, state, events, model: state.model, arenaGuard
+    };
+  }
+
   while (Date.now() - started < TIME_BUDGET_MS) {
     if (state.steps >= maxSteps) {
       return { status: "continue", reason: "STEP_BUDGET_REACHED", transcript, state, events, model: state.model };
@@ -155,6 +178,13 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
     });
     state.steps += 1;
     state.model = `${turn.provider}/${turn.model}`;
+    try {
+      const acc = await recordModelUsage(store, { provider: turn.provider, model: turn.model, usage: turn.usage, env });
+      if (acc?.guard && !acc.guard.ok) {
+        events.push({ type: "arena_balance_stop", warning: acc.guard.warning });
+        arenaGuard = acc.guard;
+      }
+    } catch { /* usage accounting must never break the reply */ }
     const calls = (turn.calls || []).filter((c) => c?.name).slice(0, 6).map((c) => ({ ...c, id: c.id || newId() }));
     transcript.push({ role: "assistant", text: turn.text || "", calls });
 
@@ -163,12 +193,23 @@ export async function runHarness({ goal, transcript = [], state = {}, toolResult
       const critic = await criticPass({ draft, transcript, env, language });
       const finalReply = critic.used ? critic.reply : draft;
       const verification = verifyReply({ reply: finalReply, transcript, state });
+      let roi = null;
+      try {
+        const runGoal = goal || [...transcript].reverse().find((t) => t.role === "user")?.text || "";
+        roi = await recordRunOutcome(store, {
+          deviceId, goal: runGoal, model: state.model, usage: turn.usage,
+          verification, transcript, state, env
+        });
+      } catch { /* ROI ledger must never break the reply */ }
       return {
         status: "done",
         reply: verification.reply,
         verification: { ...verification, critic },
         transcript, state, events,
         model: state.model,
+        roi: roi?.row || null,
+        promotedRoutine: roi?.routine || null,
+        arenaGuard: arenaGuard && (arenaGuard.low || arenaGuard.exhausted) ? arenaGuard : undefined,
         attempts: turn.attempts
       };
     }

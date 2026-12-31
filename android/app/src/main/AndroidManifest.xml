@@ -161,6 +161,7 @@
         <!-- Auto-Start after Device Reboot -->
         <receiver android:name=".worker.ReminderActions" android:exported="false" />
         <receiver android:name=".agentic.AgentApprovalReceiver" android:exported="false" />
+        <receiver android:name=".agentic.AutoReplyFollowupReceiver" android:exported="false" />
 
         <receiver
             android:name=".worker.BootReceiver"

@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish a signed APK to the latest GitHub Release"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -94,8 +99,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Releases never auto-publish on merge. Set the repository variable
+  # JARVIS_RELEASE_ENABLED=true only when ready, or run this workflow
+  # manually with "Publish a signed APK" checked.
   release:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        (github.event_name == 'workflow_dispatch' && inputs.publish_release == true) ||
+        (github.event_name != 'workflow_dispatch' && vars.JARVIS_RELEASE_ENABLED == 'true')
+      )
     needs: [test-brain, build-apk]
     environment: android-release
     permissions:

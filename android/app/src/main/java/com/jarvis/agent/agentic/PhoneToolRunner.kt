@@ -2,7 +2,17 @@ package com.jarvis.agent.agentic
 
 import android.content.Context
 import com.jarvis.agent.browser.BrowserDomController
+import com.jarvis.agent.browser.BrowserHandoff
 import com.jarvis.agent.browser.BrowserInspectStore
+import com.jarvis.agent.browser.BrowserResearch
+import com.jarvis.agent.browser.BrowserSessionStore
+import com.jarvis.agent.browser.BrowserTaskLogic
+import com.jarvis.agent.browser.BrowserTaskRunner
+import com.jarvis.agent.browser.BrowserWorkflowLogic
+import com.jarvis.agent.browser.BrowserWorkflowRunner
+import com.jarvis.agent.browser.MultiScreenBridge
+import com.jarvis.agent.browser.MultiWindowLogic
+import com.jarvis.agent.browser.MultiWindowStore
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.service.DeviceActionExecutor
@@ -55,6 +65,7 @@ class PhoneToolRunner(context: Context) {
 
     private suspend fun runInner(name: String, a: JSONObject): String {
         if (name.startsWith("browser_")) BrowserDomController.bind(app)
+        val tab = a.optString("task_id", "")
         return when (name) {
         "phone_action" -> phoneAction(a.optString("action"), a.optString("value"), a.optString("when"))
         "open_app" -> if (exec.openApp(a.optString("app"))) "Opened ${a.optString("app")}." else "Could not open ${a.optString("app")} (not installed?)."
@@ -83,28 +94,33 @@ class PhoneToolRunner(context: Context) {
             if (ok) "Done." else "Navigation failed."
         } ?: needAcc()
         "wait" -> { delay(a.optInt("seconds", 2).coerceIn(1, 8) * 1000L); "Waited." }
-        "browser_navigate" -> BrowserDomController.navigate(app, a.optString("url"), a.optBoolean("show", false))
-        "browser_read_dom" -> BrowserDomController.readDom(app, a.optString("query", ""))
-        "browser_click" -> BrowserDomController.click(app, a.optInt("index", -1), a.optString("selector", ""), a.optString("text", ""), a.optString("label", ""))
-        "browser_fill" -> BrowserDomController.fill(app, a.optInt("index", -1), a.optString("selector", ""), a.optString("text", ""))
-        "browser_press" -> BrowserDomController.press(app, a.optString("key", "Enter"))
-        "browser_select" -> BrowserDomController.select(app, a.optInt("index", -1), a.optString("selector", ""), a.optString("value", ""))
-        "browser_check" -> BrowserDomController.check(app, a.optInt("index", -1), a.optString("selector", ""), a.optBoolean("checked", true))
-        "browser_hover" -> BrowserDomController.hover(app, a.optInt("index", -1), a.optString("selector", ""))
+        "browser_navigate" -> BrowserDomController.navigate(app, a.optString("url"), a.optBoolean("show", false), tab)
+        "browser_read_dom" -> BrowserDomController.readDom(app, a.optString("query", ""), tab)
+        "browser_click" -> BrowserDomController.click(app, a.optInt("index", -1), a.optString("selector", ""), a.optString("text", ""), a.optString("label", ""), tab)
+        "browser_fill" -> BrowserDomController.fill(app, a.optInt("index", -1), a.optString("selector", ""), a.optString("text", ""), tab)
+        "browser_press" -> BrowserDomController.press(app, a.optString("key", "Enter"), tab)
+        "browser_select" -> BrowserDomController.select(app, a.optInt("index", -1), a.optString("selector", ""), a.optString("value", ""), tab)
+        "browser_check" -> BrowserDomController.check(app, a.optInt("index", -1), a.optString("selector", ""), a.optBoolean("checked", true), tab)
+        "browser_hover" -> BrowserDomController.hover(app, a.optInt("index", -1), a.optString("selector", ""), tab)
         "browser_scroll" -> BrowserDomController.scroll(
             app, a.optString("direction", "down"), a.optInt("amount", 700),
-            a.optInt("to_index", -1), a.optBoolean("to_bottom", false)
+            a.optInt("to_index", -1), a.optBoolean("to_bottom", false), tab
         )
-        "browser_wait" -> BrowserDomController.waitFor(app, a.optInt("ms", 3000), a.optString("until_text", ""))
-        "browser_page_text" -> BrowserDomController.pageText(app, a.optInt("max_chars", 8000))
-        "browser_find" -> BrowserDomController.find(app, a.optString("text", ""))
-        "browser_extract" -> BrowserDomController.extract(app, a.optString("kind", "links"))
-        "browser_back" -> BrowserDomController.historyNav(app, "back")
-        "browser_forward" -> BrowserDomController.historyNav(app, "forward")
-        "browser_reload" -> BrowserDomController.historyNav(app, "reload")
+        "browser_wait" -> BrowserDomController.waitFor(app, a.optInt("ms", 3000), a.optString("until_text", ""), tab)
+        "browser_page_text" -> BrowserDomController.pageText(app, a.optInt("max_chars", 8000), tab)
+        "browser_find" -> BrowserDomController.find(app, a.optString("text", ""), tab)
+        "browser_extract" -> BrowserDomController.extract(app, a.optString("kind", "links"), tab)
+        "browser_back" -> BrowserDomController.historyNav(app, "back", tab)
+        "browser_forward" -> BrowserDomController.historyNav(app, "forward", tab)
+        "browser_reload" -> BrowserDomController.historyNav(app, "reload", tab)
         "browser_tabs" -> BrowserDomController.tabs(app, a.optString("action", "list"), a.optString("tab_id", ""), a.optString("url", ""))
-        "browser_show" -> BrowserDomController.show(app)
-        "browser_hide" -> BrowserDomController.hide(app)
+        "browser_show" -> BrowserDomController.show(app, tab)
+        "browser_hide" -> BrowserDomController.hide(app, tab)
+        "browser_tasks" -> browserTasks(a)
+        "browser_checkpoint" -> browserCheckpoint(a)
+        "browser_research" -> browserResearch(a)
+        "browser_visual" -> BrowserDomController.visualReport(app, tab)
+        "browser_handoff" -> browserHandoff(a, tab)
         "browser_inspect" -> BrowserInspectStore.lastSnapshot(app)
             ?.let { "${it.first}:\n${it.second.take(8000)}" }
             ?: "Koi inspect snapshot nahi hai — browser me Inspect kholkar 'Marcus ko bhej' dabao."
@@ -197,8 +213,166 @@ class PhoneToolRunner(context: Context) {
             val missed = AutoReplyMode.stop(app)
             "Auto-reply off. Messages while away: ${missed.joinToString().ifBlank { "none" }}"
         }
+        "github_status" -> GithubAgent.status(app)
+        "github_push" -> {
+            val files = a.optJSONArray("files") ?: org.json.JSONArray()
+            GithubAgent.push(app, a.optString("branch"), a.optString("message"), files, a.optString("base", ""))
+        }
+        "github_pr" -> GithubAgent.openPr(app, a.optString("branch"), a.optString("title"), a.optString("body", ""), a.optString("base", ""))
+        "github_merge" -> {
+            val number = a.optInt("number", 0)
+            if (number <= 0) "Positive PR number required."
+            else GithubAgent.merge(app, number, a.optString("sha", ""))
+        }
+        "deck_list" -> CloudDeckLogic.summary(CloudDeckStore.cache(app), System.currentTimeMillis()) +
+            "\nAllow-listed cloud endpoints: " + CloudDeckLogic.allowlist.joinToString(", ")
+        "deck_add" -> {
+            val title = a.optString("title")
+            val card = CloudDeckLogic.validate(CloudDeckLogic.Card(
+                CloudDeckLogic.slug(title), title, a.optString("endpoint"), a.optInt("refresh_sec", 600)
+            ))
+            if (card == null) "Sirf allow-listed Brain endpoints cloud card ban sakte hain: " + CloudDeckLogic.allowlist.take(5).joinToString(", ")
+            else CloudDeckStore.add(app, card)
+        }
+        "deck_refresh" -> CloudDeckSync.refresh(app, a.optString("id", ""))
+        "browser_workflow" -> browserWorkflow(a)
+        "browser_windows" -> browserWindows(a)
         else -> "Unknown phone tool $name"
         }
+    }
+
+    private suspend fun browserTasks(a: JSONObject): String {
+        val action = a.optString("action", "list").lowercase()
+        val id = a.optString("task_id", "")
+        return when (action) {
+            "list", "status" -> BrowserTaskRunner.status(app)
+            "results", "result" -> BrowserTaskRunner.results(app, id)
+            "pause" -> BrowserTaskRunner.pause(app, id)
+            "cancel", "stop" -> BrowserTaskRunner.cancel(app, id)
+            "resume" -> BrowserTaskRunner.resume(app, id)
+            "new", "add", "queue" -> {
+                val goal = a.optString("goal").ifBlank { a.optString("label") }
+                val urls = mutableListOf<String>()
+                val ua = a.optJSONArray("urls") ?: org.json.JSONArray()
+                for (i in 0 until ua.length()) ua.optString(i).takeIf { it.startsWith("https://") }?.let { urls.add(it) }
+                val spec = BrowserTaskLogic.parseSpec(
+                    (listOf(goal) + urls.map { "@$it" }).joinToString(" "),
+                    a.optString("kind", "")
+                ) ?: return "Give a goal or URLs to start a browser task."
+                val t = BrowserTaskRunner.enqueue(app, spec)
+                "Queued browser task ${t.id} [${t.kind}] in dedicated tab ${t.tabId}: ${t.label}. 'browser tasks' se status dekho."
+            }
+            else -> "Unknown browser_tasks action '$action'. Use list, new, status, results, pause, resume or cancel."
+        }
+    }
+
+    private fun browserCheckpoint(a: JSONObject): String {
+        val action = a.optString("action", "list").lowercase()
+        val id = a.optString("session_id", "").ifBlank { a.optString("task_id", "") }
+        return when (action) {
+            "list", "sessions" -> BrowserSessionStore.summary(app)
+            "save", "checkpoint" -> {
+                val s = BrowserSessionStore.find(app, id)
+                    ?: return "Session '$id' nahi mila. Pehle browser task ya session shuru karo."
+                BrowserSessionStore.update(
+                    app, s.id,
+                    status = a.optString("status", s.status),
+                    lastUrl = BrowserDomController.currentUrl(s.tabId).ifBlank { null },
+                    checkpoint = a.optString("checkpoint", s.checkpoint),
+                    note = a.optString("note", s.note)
+                )
+                "Checkpoint saved for ${s.id}: ${a.optString("checkpoint", s.checkpoint).take(200)}"
+            }
+            "read", "resume" -> {
+                val s = BrowserSessionStore.find(app, id) ?: return "Session '$id' nahi mila."
+                "${s.id} [${s.status}] ${s.label}\nURL: ${s.lastUrl}\n" +
+                    "Checkpoint: ${s.checkpoint.ifBlank { "(none)" }}\nNote: ${s.note.ifBlank { "(none)" }}"
+            }
+            "close" -> if (BrowserSessionStore.remove(app, id)) "Session $id band kar diya." else "Session '$id' nahi mila."
+            else -> "Unknown browser_checkpoint action '$action'. Use list, save, read or close."
+        }
+    }
+
+    private suspend fun browserResearch(a: JSONObject): String {
+        val goal = a.optString("goal").ifBlank { "Research" }
+        val urls = mutableListOf<String>()
+        val ua = a.optJSONArray("urls") ?: org.json.JSONArray()
+        for (i in 0 until ua.length()) ua.optString(i).takeIf { it.startsWith("https://") }?.let { urls.add(it) }
+        if (urls.isEmpty()) return "Padhne ke liye kam se kam ek https URL do."
+        return BrowserTaskRunner.researchNow(app, goal, urls.take(4))
+    }
+
+    private suspend fun browserHandoff(a: JSONObject, tab: String): String {
+        return when (a.optString("action", "scan").lowercase()) {
+            "scan", "check" -> BrowserDomController.handoffScan(app, tab)
+            "show", "dikhao" -> {
+                val s = BrowserSessionStore.pendingHandoff(app)
+                if (s != null) BrowserSessionStore.update(app, s.id, note = "Browser Saif ko dikha diya.")
+                BrowserDomController.show(app, s?.tabId ?: tab)
+            }
+            "resume", "wapas" -> {
+                val s = BrowserSessionStore.pendingHandoff(app)
+                if (s == null) BrowserDomController.hide(app, tab) + " (koi pending handoff nahi)"
+                else {
+                    val tid = s.tabId.removePrefix("task-")
+                    if (BrowserTaskRunner.tasks(app).any { it.id == tid }) BrowserTaskRunner.resume(app, tid)
+                    else {
+                        BrowserDomController.hide(app, s.tabId)
+                        BrowserSessionStore.update(app, s.id, status = "running", note = "Saif ne visible browser finish kiya.")
+                        "Session ${s.id} wapas background me chal raha hai (screen free)."
+                    }
+                }
+            }
+            else -> "Unknown browser_handoff action. Use scan, show or resume."
+        }
+    }
+
+    private suspend fun browserWorkflow(a: JSONObject): String {
+        val action = a.optString("action", "status").lowercase()
+        val id = a.optString("workflow_id", "")
+        return when (action) {
+            "start", "new" -> {
+                val goal = a.optString("goal").ifBlank { "Multi-step browser task" }
+                val steps = mutableListOf<BrowserWorkflowLogic.Step>()
+                val sa = a.optJSONArray("steps") ?: org.json.JSONArray()
+                for (i in 0 until sa.length()) {
+                    val s = sa.optJSONObject(i) ?: continue
+                    steps.add(BrowserWorkflowLogic.Step(
+                        BrowserWorkflowLogic.normalizeAction(s.optString("action")),
+                        s.optString("value"), s.optString("label")
+                    ))
+                }
+                val urls = mutableListOf<String>()
+                val ua = a.optJSONArray("urls") ?: org.json.JSONArray()
+                for (i in 0 until ua.length()) ua.optString(i).takeIf { it.startsWith("https://") }?.let { urls.add(it) }
+                val finalSteps = if (steps.isEmpty()) BrowserWorkflowLogic.fromGoal(goal, urls) else steps
+                val wf = BrowserWorkflowRunner.start(app, goal, finalSteps)
+                "Multi-step workflow ${wf.id} shuru (${wf.steps.size} steps, har step ke baad verify). 'browser_workflow action=status' se progress dekho."
+            }
+            "status" -> BrowserWorkflowRunner.status(app, id)
+            "pause" -> BrowserWorkflowRunner.pause(app, id)
+            "resume" -> BrowserWorkflowRunner.resume(app, id)
+            "cancel" -> BrowserWorkflowRunner.cancel(app, id)
+            "results" -> BrowserWorkflowRunner.find(app, id)?.let { BrowserWorkflowLogic.summary(it) } ?: "Workflow '$id' nahi mila."
+            else -> "Unknown browser_workflow action '$action'. Use start, status, pause, resume, cancel or results."
+        }
+    }
+
+    private fun browserWindows(a: JSONObject): String {
+        val action = a.optString("action", "list").lowercase()
+        val id = a.optString("pane_id", "")
+        val command = when (action) {
+            "list", "status" -> return MultiWindowLogic.summary(MultiWindowStore.load(app))
+            "open", "add" -> MultiWindowLogic.Command.AddWeb(a.optString("url"), a.optString("title"))
+            "add_app" -> MultiWindowLogic.Command.AddApp(a.optString("app"))
+            "expand" -> MultiWindowLogic.Command.Expand(id)
+            "shrink" -> MultiWindowLogic.Command.Shrink(id)
+            "tile", "grid" -> MultiWindowLogic.Command.Tile()
+            "close" -> MultiWindowLogic.Command.Close(id)
+            "switch" -> MultiWindowLogic.Command.Switch(id)
+            else -> return "Unknown browser_windows action '$action'. Use list, open, add_app, expand, shrink, tile, close or switch."
+        }
+        return MultiScreenBridge.dispatch(app, command)
     }
 
     private suspend fun phoneAction(action: String, value: String, `when`: String): String {

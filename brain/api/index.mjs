@@ -44,6 +44,8 @@ import {
   runEphemeralTerminal,
   sandboxProviderStatus
 } from "../src/sandbox/terminal.mjs";
+import { createGithubAgent } from "../src/github/github-agent.mjs";
+import { createCloudDeck } from "../src/cloud/deck.mjs";
 import { failureHint } from "../src/llm/failure-hints.mjs";
 
 // Optional subsystems load only when their routes are hit. The phone uses a
@@ -337,7 +339,9 @@ export function createApiHandler(
     capabilityEnv = process.env,
     capabilityVerification = {},
     codeEnv = process.env,
-    codeIntelligenceFactory = null
+    codeIntelligenceFactory = null,
+    githubEnv = process.env,
+    githubFetch = globalThis.fetch
   } = {}
 ) {
   // Lazy construction keeps existing deployments default-deny and lets tests
@@ -523,7 +527,7 @@ export function createApiHandler(
         code: deviceAuthFailureCode(req)
       });
       const identityAllowed = ["/api/notifications", "/api/command", "/api/agent", "/api/agent/computer-use", "/api/agent/ui-step", "/api/agent/mail/summarize", "/api/agent/mail/draft", "/api/agent/ask-context", "/api/agent/run", "/api/agent/harness/status", "/api/agent/runs",
-"/api/founder/brief", "/api/founder/board", "/api/founder/capture", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
+"/api/founder/brief", "/api/founder/board", "/api/founder/capture", "/api/agent/youtube", "/api/agent/inspect", "/api/agent/browser", "/api/chat", "/api/chat/session", "/api/perception/describe", "/api/abilities", "/api/capabilities/expansion", "/api/memory", "/api/briefing", "/api/agent/automations", "/api/sandbox/status", "/api/sandbox/terminal", "/api/code/status", "/api/code/search", "/api/code/outline", "/api/code/dependencies", "/api/models/status", "/api/spending/status", "/api/roi", "/api/roi/digest", "/api/roi/outcome", "/api/arena/usage", "/api/routines", "/api/routines/replay", "/api/github/status", "/api/github/prs", "/api/deck", "/api/deck/data", "/api/utility/run", "/api/utility/weather", "/api/utility/news", "/api/utility/translate", "/api/utility/math", "/api/utility/define", "/api/utility/convert", "/api/utility/fun", "/api/utility/stocks", "/api/utility/wikipedia", "/api/utility/rss", "/api/utility/transcript"];
       const identityCommandAction = /^\/api\/commands\/[^/]+\/(approve|cancel)$/.test(pathname);
       const identityAutomationAction = /^\/api\/agent\/automations\/[^/]+(?:\/toggle)?$/.test(pathname);
       const identityRunAction = /^\/api\/agent\/runs\/[^/]+(?:\/(step|pause))?$/.test(pathname);
@@ -541,6 +545,73 @@ export function createApiHandler(
         } catch (error) {
           return sendModelError(res, error, 503);
         }
+      }
+      // ---------------- Tier 1: Outcome/ROI ledger, Arena usage & 0-token routines ----------------
+      if (pathname === "/api/roi" || pathname === "/api/roi/digest" || pathname === "/api/arena/usage" ||
+          pathname === "/api/routines" || pathname === "/api/routines/replay" || pathname === "/api/roi/outcome") {
+        const { roiSummary, replayWinRoutine, normalizeOutcome, balanceGuard } =
+          await load("../src/harness/roi.mjs");
+        if (method === "GET" && pathname === "/api/routines") {
+          const settings = await store.getSettings();
+          return sendJson(res, 200, {
+            ok: true,
+            routines: (settings.winRoutines || []).map((r) => ({
+              id: r.id, name: r.name, outcome: r.outcome, steps: r.steps.length,
+              savedUsdEstimate: r.savedUsdEstimate, uses: r.uses, createdAt: r.createdAt
+            }))
+          });
+        }
+        if (method === "POST" && pathname === "/api/routines/replay") {
+          const body = await readBody(req, 8192);
+          const settings = await store.getSettings();
+          const replay = replayWinRoutine(settings.winRoutines || [], String(body?.goal || ""));
+          if (!replay) return sendJson(res, 200, { ok: true, replayed: false, tokensUsed: 0 });
+          const updated = (settings.winRoutines || []).map((r) =>
+            r.id === replay.routineId ? { ...r, uses: Number(r.uses || 0) + 1 } : r);
+          await store.updateSettings({ winRoutines: updated });
+          return sendJson(res, 200, replay);
+        }
+        if (method === "POST" && pathname === "/api/roi/outcome") {
+          const body = await readBody(req, 8192);
+          const id = String(body?.id || "").trim();
+          const settings = await store.getSettings();
+          const rows = settings.roiRows || [];
+          const idx = rows.findIndex((r) => r.id === id);
+          if (idx < 0) return sendJson(res, 404, { ok: false, error: "ROI row not found", code: "ROI_NOT_FOUND" });
+          const patched = { ...rows[idx], outcome: normalizeOutcome(body.outcome) };
+          if (body.earnedUsd !== undefined) patched.earnedUsd = Number(body.earnedUsd) || 0;
+          if (body.savedUsd !== undefined) patched.savedUsd = Number(body.savedUsd) || 0;
+          if (body.leads !== undefined) patched.leads = Math.max(0, Math.floor(Number(body.leads) || 0));
+          rows[idx] = patched;
+          await store.updateSettings({ roiRows: rows });
+          return sendJson(res, 200, { ok: true, row: patched });
+        }
+        if (method === "GET") {
+          const summary = await roiSummary(store, { env: process.env });
+          if (pathname === "/api/arena/usage") {
+            const settings = await store.getSettings();
+            const guard = balanceGuard(process.env, settings.arenaUsage || {});
+            return sendJson(res, 200, {
+              ok: true,
+              usage: settings.arenaUsage || {},
+              guard,
+              digest: `Arena aaj: $${summary.today.spendUsd.toFixed(4)} kharch, ${summary.today.tasks} kaam, ` +
+                `${summary.today.leads} leads, $${summary.today.earnedUsd.toFixed(2)} attributed. ` +
+                `${guard.low || guard.exhausted ? guard.warning : "Balance theek hai (estimated)."}`
+            });
+          }
+          if (pathname === "/api/roi/digest") {
+            const t = summary.today;
+            return sendJson(res, 200, {
+              ok: true,
+              card: `Aaj kharch $${t.spendUsd.toFixed(4)} (₹${(t.spendUsd * 84).toFixed(1)}) → ${t.verified}/${t.tasks} kaam done, ${t.leads} leads, $${t.earnedUsd.toFixed(2)} attributed (₹${(t.earnedUsd * 84).toFixed(0)}).`,
+              summary,
+              lowBalanceAlert: summary.arena.low || summary.arena.exhausted ? summary.arena.warning : null
+            });
+          }
+          return sendJson(res, 200, summary);
+        }
+        return sendJson(res, 405, { ok: false, error: "Method not allowed", code: "METHOD_NOT_ALLOWED" });
       }
       if (method === "POST" && pathname === "/api/spending/emergency-stop") {
         if (!operator) return denied();
@@ -638,6 +709,43 @@ export function createApiHandler(
             ok: false,
             error: safeMessage ? error.message : "Code intelligence request could not be completed.",
             code: error?.code || "CODE_INTELLIGENCE_ERROR"
+          });
+        }
+      }
+
+      // Voice-driven GitHub dev agent + lightweight cloud deck cards.
+      // Token is server-side only; every write requires explicit phone Allow and
+      // merges additionally require green CI check runs.
+      if (pathname.startsWith("/api/github/") || pathname === "/api/deck" || pathname === "/api/deck/data") {
+        if (!identity && !authUserId) return denied();
+        try {
+          const agent = createGithubAgent({ env: githubEnv, fetchImpl: githubFetch });
+          const deck = createCloudDeck({ env: githubEnv, store, githubAgent: agent });
+          if (method === "GET" && pathname === "/api/github/status") return sendJson(res, 200, agent.status());
+          if (method === "GET" && pathname === "/api/github/prs") {
+            return sendJson(res, 200, await agent.listPullRequests({ limit: Number(urlObj.searchParams.get("limit")) || 8 }));
+          }
+          if (method === "GET" && pathname === "/api/deck") return sendJson(res, 200, deck.catalog());
+          if (method === "GET" && pathname === "/api/deck/data") {
+            return sendJson(res, 200, await deck.data(urlObj.searchParams.get("id"), { deviceId: identity || undefined }));
+          }
+          if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Method not allowed", code: "METHOD_NOT_ALLOWED" });
+          const body = await readBody(req, 250_000);
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            return sendJson(res, 400, { ok: false, error: "A JSON object is required", code: "INVALID_GITHUB_REQUEST" });
+          }
+          if (body.deviceId !== undefined && (!identity || body.deviceId !== identity)) return denied();
+          if (pathname === "/api/github/commit") return sendJson(res, 200, await agent.commit(body));
+          if (pathname === "/api/github/pr") return sendJson(res, 200, await agent.createPr(body));
+          if (pathname === "/api/github/merge") return sendJson(res, 200, await agent.merge(body));
+          return sendJson(res, 404, { ok: false, error: "Unknown endpoint", code: "NOT_FOUND" });
+        } catch (error) {
+          const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 502;
+          const safeMessage = status < 500 || /SETUP|TOKEN|APPROVAL|CI_|MERGE|GITHUB_TOKEN/i.test(error?.code || "");
+          return sendJson(res, status, {
+            ok: false,
+            error: safeMessage ? String(error?.message || "GitHub request failed").slice(0, 300) : "GitHub request could not be completed.",
+            code: error?.code || "GITHUB_AGENT_ERROR"
           });
         }
       }

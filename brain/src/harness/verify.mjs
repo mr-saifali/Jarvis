@@ -40,8 +40,42 @@ const CLAIM_GROUPS = [
     kind: "memory",
     tools: new Set(["remember"]),
     re: /\b(yaad rakh liya|memory me save|saved to memory|remember kar liya)\b/i
+  },
+  // Money-action claims: require a *confirmed* tool acknowledgement, never a
+  // pending handoff or "waiting_user" result. No claim of revenue without proof.
+  {
+    kind: "invoice",
+    tools: new Set(["create_invoice", "invoice_create", "browser_submit", "notion_create", "gmail_send", "schedule_message"]),
+    re: /\b(invoice\s*(?:ban|bhej|generate|create|mil|ready)|bill\s*(?:bana|bhej|generate)|invoice\s+(?:created|sent))\b/i,
+    strict: true
+  },
+  {
+    kind: "payment",
+    tools: new Set(["create_payment_link", "payment_link", "upi_link", "razorpay_link", "stripe_link"]),
+    re: /\b(payment\s*(?:link|mil|collect|receive|received)|upi\s*link|paisa\s*mil|paise\s*mil|paid\s*(?:ho|mil)|payment\s+received)\b/i,
+    strict: true
+  },
+  {
+    kind: "booking",
+    tools: new Set(["calendar_create", "book_meeting", "schedule_event", "gmail_send", "browser_submit"]),
+    re: /\b(book(?:ing)?\s*(?:ho|hua|gaya|confirm)|meeting\s*(?:set|book|confirm)|appointment\s*(?:set|book)|slot\s*book)\b/i,
+    strict: true
+  },
+  {
+    kind: "lead",
+    tools: new Set(["lead_add", "crm_save", "notion_create", "remember", "browser_workflow"]),
+    re: /\b(lead\s*(?:save|add|mil|gaya)|client\s*(?:save|add|mil)|crm\s*me\s*save)\b/i,
+    strict: true
+  },
+  {
+    kind: "publish",
+    tools: new Set(["social_post", "publish_post", "browser_submit", "gmail_send", "github_push", "github_pr"]),
+    re: /\b(post\s*publish|publish\s*kiya|upload\s*kiya|post\s*gaya|live\s*ho\s*gaya)\b/i,
+    strict: true
   }
 ];
+
+const UNCONFIRMED_RESULT_RE = /\b(not confirmed|waiting_user|approval|allow required|pending|handoff|refused|failed|error)\b/i;
 
 const SECRET_PATTERNS = [
   /\b(?:\d[ -]*?){13,19}\b/g,                 // card / long account number
@@ -76,7 +110,10 @@ export function verifyReply({ reply = "", transcript = [], state = {} } = {}) {
 
   for (const group of CLAIM_GROUPS) {
     if (!group.re.test(text)) continue;
-    const ok = evidence.some((e) => e.ok && group.tools.has(e.name));
+    const ok = evidence.some((e) =>
+      e.ok && group.tools.has(e.name) &&
+      (!group.strict || !UNCONFIRMED_RESULT_RE.test(e.output || ""))
+    );
     if (!ok && !seen.has(group.kind)) {
       seen.add(group.kind);
       issues.push(`unverified_${group.kind}`);

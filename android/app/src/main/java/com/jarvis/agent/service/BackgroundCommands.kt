@@ -43,7 +43,7 @@ object BackgroundCommands {
     private val placesRx = Regex("""^(?:saved\s+places?|mere\s+places?|places\s+dekho|meri\s+locations?)$""", RegexOption.IGNORE_CASE)
     private val memoryRx = Regex("""^(?:personal\s+memory|memory\s+stats|tum\s+mujhe\s+kitna\s+jaanti\s+ho|meri\s+memory)$""", RegexOption.IGNORE_CASE)
 
-    fun handle(context: Context, prompt: String): String? {
+    suspend fun handle(context: Context, prompt: String): String? {
         val p = prompt.trim()
         watchRx.matchEntire(p)?.let { return BackgroundWatchlist.add(context, it.groupValues[1]) }
         smartWatchRx.matchEntire(p)?.let { m ->
@@ -139,6 +139,49 @@ object BackgroundCommands {
                     AutopilotLog.modulesStatus(context) + " Quiet hours 22:00–07:00 me chup rehta hoon."
             } else "Sir, background autopilot band hai. 'background on' bolo to wapas shuru kar dunga."
         }
+        com.jarvis.agent.agentic.GithubLogic.statusRx.matchEntire(p)?.let { return com.jarvis.agent.agentic.GithubAgent.status(context) }
+        com.jarvis.agent.agentic.GithubLogic.prsRx.matchEntire(p)?.let { return com.jarvis.agent.agentic.GithubAgent.prs(context) }
+        com.jarvis.agent.agentic.GithubLogic.mergeRx.matchEntire(p)?.let { m ->
+            return com.jarvis.agent.agentic.GithubAgent.merge(context, m.groupValues[1].toInt())
+        }
+        com.jarvis.agent.agentic.GithubLogic.featureRx.matchEntire(p)?.let { m ->
+            return com.jarvis.agent.agentic.GithubAgent.feature(context, m.groupValues[1])
+        }
+        if (Regex("""^(?:cloud\s+)?(?:deck|cloud\s+cards?|cloud\s+elements?)(?:\s+(?:list|dekho))?$""", RegexOption.IGNORE_CASE).matches(p)) {
+            val cached = com.jarvis.agent.agentic.CloudDeckStore.cache(context)
+            return if (cached.isEmpty()) com.jarvis.agent.agentic.CloudDeckSync.refresh(context)
+            else com.jarvis.agent.agentic.CloudDeckLogic.summary(cached, System.currentTimeMillis())
+        }
+        Regex("""^(?:cloud\s+)?(?:deck|cloud\s+card)\s+(?:add|jodo|jod\s+do)\s+(.+)$""", RegexOption.IGNORE_CASE).matchEntire(p)?.let { m ->
+            val card = com.jarvis.agent.agentic.CloudDeckLogic.parseAdd(m.groupValues[1])
+                ?: return "Format: 'deck add <title> /api/founder/board' (sirf allow-listed endpoints)."
+            val msg = com.jarvis.agent.agentic.CloudDeckStore.add(context, card)
+            return "$msg ${com.jarvis.agent.agentic.CloudDeckSync.refresh(context, card.id)}"
+        }
+        Regex("""^(?:cloud\s+)?(?:deck|cloud\s+card)\s+(?:remove|hatao)\s+(.+)$""", RegexOption.IGNORE_CASE).matchEntire(p)?.let { m ->
+            return com.jarvis.agent.agentic.CloudDeckStore.remove(context, m.groupValues[1])
+        }
+        Regex("""^(?:cloud\s+)?(?:deck|cloud\s+card)\s+refresh(?:\s+(.+))?$""", RegexOption.IGNORE_CASE).matchEntire(p)?.let { m ->
+            return com.jarvis.agent.agentic.CloudDeckSync.refresh(context, m.groupValues[1].orEmpty())
+        }
+        com.jarvis.agent.browser.MultiWindowLogic.parseVoice(p)?.let { cmd ->
+            com.jarvis.agent.browser.MultiScreenBridge.dispatch(context, cmd)
+            val receipt = when (cmd) {
+                is com.jarvis.agent.browser.MultiWindowLogic.Command.AddApp ->
+                    "${cmd.app} app tile jod raha hoon. Android dusre app ki live screen is window ke andar embed nahi kar deta — tile se 'Kholun' ya '${cmd.app} kholo' se asli app khulegi."
+                is com.jarvis.agent.browser.MultiWindowLogic.Command.AddWeb ->
+                    "Naya browser screen khol raha hoon: ${cmd.url.take(80)}. Expand/Shrink/Grid tap se control karo, ya bolo 'multi screen'."
+                is com.jarvis.agent.browser.MultiWindowLogic.Command.OpenGrid ->
+                    "Multi-screen workspace khul raha hai — 6 tak live browser screens ek saath, expand/shrink/switch aapke control me."
+                else -> "Multi-screen command chal raha hai."
+            }
+            return receipt
+        }
+        com.jarvis.agent.browser.BrowserCommands.handle(context, p)?.let { return it }
+        com.jarvis.agent.agentic.ExecutionEngine.handle(context, p)?.let { return it }
+        com.jarvis.agent.agentic.LearningEngine.handle(context, p)?.let { return it }
+        com.jarvis.agent.agentic.DecisionJournal.handle(context, p)?.let { return it }
+        com.jarvis.agent.agentic.ProjectRooms.handle(context, p)?.let { return it }
         return null
     }
 }

@@ -179,6 +179,14 @@ class MarcusCommandProcessor(context: Context) {
         com.jarvis.agent.agentic.OnDeviceMemory.observeFounderCommand(appContext, input)?.let { receipt ->
             return finish(CommandOutcome(receipt, CommandState.LOCAL_ANSWER, profile), speakResponse)
         }
+        // Focus guard: a new idea mid-session is parked, not allowed to derail work.
+        if (com.jarvis.agent.agentic.FocusMode.isActive(appContext) &&
+            Regex("""^(?:park|idea|naya\s+idea|what\s+if|ek\s+aur\s+idea)\b""", RegexOption.IGNORE_CASE).containsMatchIn(input)
+        ) {
+            com.jarvis.agent.agentic.ExecutionEngine.handle(appContext, "park: $input")?.let { receipt ->
+                return finish(CommandOutcome(receipt, CommandState.LOCAL_ANSWER, profile), speakResponse)
+            }
+        }
         // No manual terminal mode: code execution happens only when the Brain
         // plans the run_sandbox_command tool action and the user approves it.
         if (input.isEmpty() || input.length > 1_000) {

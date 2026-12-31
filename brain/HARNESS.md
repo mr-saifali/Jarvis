@@ -12,10 +12,11 @@ Vercel → Project → Settings → Environment Variables, then **Redeploy**:
 | Name | Value |
 | --- | --- |
 | `ARENA_API_KEY` | your key from platform.arena.ai → API Keys |
-| `ARENA_MODEL` | optional; default `arena-auto`. Arena says `arena-auto` is tuned for coding, so for a chat/phone agent pick a tool-calling model ID from its Models page (direct models need paid funds) |
+| `ARENA_MODEL` | optional; default `arena-auto` (router, works with tool calling and router credits; tuned for coding). For an even cheaper fixed model, pick a tool-calling ID from `GET https://api.arena.ai/v1/models` — direct models need paid/promotional all-models funds |
 | `JARVIS_REMOTE_LLM_ENABLED` | `true` |
-| `JARVIS_REMOTE_HARD_CAPS` | `false`, so your Arena balance is the day/month limit (recommended for a personal agent: one task can take 5–15 model calls and the built-in hard caps top out at 100 requests/day) |
-| `JARVIS_REMOTE_USD_LIMIT_REQUEST` | `1` (per-call safety cap, stays on) |
+| `JARVIS_REMOTE_HARD_CAPS` | `true` for a fixed monthly bill, `false` to let only your Arena balance cap it |
+| `JARVIS_REMOTE_USD_LIMIT_REQUEST` / `_DAY` / `_MONTH` | `0.10` / `0.15` / `2` for a $2/month phone-agent budget (`arena-auto` is priced in `src/llm/models.mjs` at a conservative cheap $0.30 in / $2.50 out per M; real router bills at the model that answered) |
+| `JARVIS_DEFAULT_LLM_PROVIDER` / `JARVIS_LLM_MODEL` | `arena` / unset (leave `JARVIS_LLM_MODEL` unset so `ARENA_MODEL` is the single switch for normal chat, Harness and the tool agent; an Arena key defaults all three to `arena-auto` instead of Gemini) |
 
 To keep local day/month caps instead, leave `JARVIS_REMOTE_HARD_CAPS` unset and set all of
 `JARVIS_REMOTE_REQUEST_LIMIT_DAY/_MONTH`, `JARVIS_REMOTE_TOKEN_LIMIT_DAY/_MONTH`,
@@ -109,6 +110,33 @@ effort, persistent mode, critic flag; the app's Settings shows providers too).
   Each `/step` is bounded by the 42 s server budget; progress is checkpointed so
   a run can resume later. Nothing runs invisibly in the background, and
   sensitive phone actions still require Allow.
+
+### Tier 1: outcome/ROI, evidence gate, 0-token wins, Arena balance guard
+
+- **Outcome & ROI ledger** (`src/harness/roi.mjs`): every harness run records goal,
+  tokens, estimated USD, successful tool calls, verified result and outcome tag
+  (`kaam aaya / bacha / nahi` → `earned/saved/lead/client/content/shipped/none`).
+  `GET /api/roi`, `GET /api/roi/digest`, `POST /api/roi/outcome`; Cloud Deck card
+  `roi` shows “Aaj kharch ₹X → N kaam done, M leads, ₹Y attributed”, and the
+  daily briefing includes the same deterministic line (0 Brain tokens).
+- **Evidence-gated money actions** (`src/harness/verify.mjs`): claims of invoices,
+  payment links, bookings, leads or published posts require a confirmed tool
+  acknowledgement — pending handoffs, `waiting_user`, approval prompts and
+  refused/failed tool results always produce an honest caveat instead.
+- **Win → 0-token routine** (`LearningEngine` + `ExecutionEngine` on Android,
+  `winRoutines` in Brain settings): a verified win with safe read/open/remember
+  steps is saved deterministically and replayed on a matching goal with
+  0 Brain tokens (`GET /api/routines`, `POST /api/routines/replay`, voice
+  `win routine: <goal> | <step1>,<step2>`). Sending, paying, submitting and
+  booking tools are never replayed.
+- **Real Arena Usage / balance guard**: every Arena response's actual reported
+  token usage is accumulated into the auto ($48) and direct ($15) buckets via
+  `ARENA_AUTO_BUDGET_USD`, `ARENA_DIRECT_BUDGET_USD`, `ARENA_LOW_BALANCE_USD`
+  (defaults 48 / 15 / 5). `GET /api/arena/usage` gives the daily spend digest and
+  low-balance alert; the daily briefing repeats it; once estimated balance hits
+  zero the harness hard-stops paid calls before contacting Arena. Arena does not
+  publish a balance/billing REST API, so remaining balance is an accounting
+  estimate — Billing on platform.arena.ai stays the source of truth.
 
 ### Honest limits
 
