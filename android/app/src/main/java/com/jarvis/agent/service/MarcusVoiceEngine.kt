@@ -6,12 +6,14 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.MarcusLogStore
+import com.jarvis.agent.data.MarcusVoiceEngineKind
 import com.jarvis.agent.data.MarcusVoiceStyle
 import java.util.Locale
 
 /**
- * Android TTS with initialization queuing, a confident/deep default voice,
- * locale fallback and explicit interruption support.
+ * Marcus reply voice facade: on-device neural male Piper voices (Hindi + English
+ * via sherpa-onnx) by default, with the phone's Android TTS as automatic fallback
+ * while the ~42 MB voice packs download or if native synthesis fails.
  */
 object MarcusVoiceEngine {
     private data class PendingSpeech(val text: String, val language: String)
@@ -21,6 +23,7 @@ object MarcusVoiceEngine {
     @Volatile private var tts: TextToSpeech? = null
     @Volatile private var ready = false
     @Volatile private var speaking = false
+    @Volatile private var speechGeneration = 0
     @Volatile private var activeUtterance: String? = null
     @Volatile private var speakingListener: ((Boolean) -> Unit)? = null
 
@@ -118,14 +121,47 @@ object MarcusVoiceEngine {
         return best.name.takeIf { ok }
     }
 
-    fun selectedVoiceName(context: Context): String =
-        MarcusConfig(context).voiceName.ifBlank { "Auto (best ladka voice)" }
+    fun selectedVoiceName(context: Context): String {
+        val config = MarcusConfig(context)
+        return if (config.voiceEngineKind == MarcusVoiceEngineKind.NEURAL) {
+            MarcusNeuralVoiceEngine.status(context)
+        } else {
+            config.voiceName.ifBlank { "Phone TTS · Auto (best ladka voice)" }
+        }
+    }
 
     @JvmOverloads
     fun speak(context: Context, text: String, languageTag: String = "en-IN") {
         val clean = speechText(text)
         if (clean.isEmpty()) return
         init(context)
+        val config = MarcusConfig(context)
+        val gen = synchronized(lock) { ++speechGeneration }
+        if (config.voiceEngineKind == MarcusVoiceEngineKind.NEURAL) {
+            val dominant = config.voiceStyle != MarcusVoiceStyle.SOFT
+            val speed = if (dominant) 1.0f else 1.08f
+            notifySpeaking(true)
+            val accepted = MarcusNeuralVoiceEngine.speak(context.applicationContext, clean, speed) { played ->
+                synchronized(lock) {
+                    if (gen != speechGeneration) return@synchronized
+                    if (!played) {
+                        val engine = tts
+                        if (ready && engine != null) {
+                            speakNow(context, engine, clean, languageTag)
+                        } else {
+                            notifySpeaking(false)
+                        }
+                    } else {
+                        activeUtterance = null
+                        notifySpeaking(false)
+                    }
+                }
+            }
+            if (accepted) {
+                MarcusLogStore.append("MARCUS neural spoke: \"$clean\"")
+                return
+            }
+        }
         synchronized(lock) {
             val engine = tts
             if (!ready || engine == null) {
@@ -202,6 +238,8 @@ object MarcusVoiceEngine {
     }
 
     fun stop(context: Context) {
+        synchronized(lock) { speechGeneration++ }
+        MarcusNeuralVoiceEngine.stop()
         synchronized(lock) {
             pending.clear()
             activeUtterance = null
@@ -212,6 +250,8 @@ object MarcusVoiceEngine {
     }
 
     fun shutdown() {
+        synchronized(lock) { speechGeneration++ }
+        MarcusNeuralVoiceEngine.shutdown()
         synchronized(lock) {
             pending.clear()
             activeUtterance = null

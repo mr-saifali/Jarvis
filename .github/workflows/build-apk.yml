@@ -46,8 +46,8 @@ jobs:
       - name: Fetch silent wake engine (sherpa-onnx KWS, not committed)
         run: |
           set -euo pipefail
-          if [ -f android/app/src/main/assets/kws/encoder.onnx ] && [ -f android/app/libs/sherpa-onnx.aar ]; then
-            echo "wake engine already prepared"; exit 0
+          if [ -f android/app/src/main/assets/kws/encoder.onnx ] && [ -f android/app/libs/sherpa-onnx.aar ] && [ -f android/app/libs/piper-phonemize.aar ]; then
+            echo "wake engine and phonemizer already prepared"; exit 0
           fi
           mkdir -p android/app/libs android/app/src/main/assets
           found=""
@@ -57,6 +57,8 @@ jobs:
           done
           if [ -z "$found" ]; then echo "::error::sherpa-onnx AAR download failed"; exit 1; fi
           echo "AAR: $found"
+          curl -fsSL -o android/app/libs/piper-phonemize.aar \
+            https://github.com/csukuangfj/piper-phonemize/releases/download/v1.6.1/piper-phonemize-1.6.1.aar
           curl -fsSL -o /tmp/kws.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01-mobile.tar.bz2
           rm -rf /tmp/kws && mkdir -p /tmp/kws
           tar -xjf /tmp/kws.tar.bz2 -C /tmp/kws
@@ -146,8 +148,8 @@ jobs:
       - name: Fetch silent wake engine (sherpa-onnx KWS, not committed)
         run: |
           set -euo pipefail
-          if [ -f android/app/src/main/assets/kws/encoder.onnx ] && [ -f android/app/libs/sherpa-onnx.aar ]; then
-            echo "wake engine already prepared"; exit 0
+          if [ -f android/app/src/main/assets/kws/encoder.onnx ] && [ -f android/app/libs/sherpa-onnx.aar ] && [ -f android/app/libs/piper-phonemize.aar ]; then
+            echo "wake engine and phonemizer already prepared"; exit 0
           fi
           mkdir -p android/app/libs android/app/src/main/assets
           found=""
@@ -157,6 +159,8 @@ jobs:
           done
           if [ -z "$found" ]; then echo "::error::sherpa-onnx AAR download failed"; exit 1; fi
           echo "AAR: $found"
+          curl -fsSL -o android/app/libs/piper-phonemize.aar \
+            https://github.com/csukuangfj/piper-phonemize/releases/download/v1.6.1/piper-phonemize-1.6.1.aar
           curl -fsSL -o /tmp/kws.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01-mobile.tar.bz2
           rm -rf /tmp/kws && mkdir -p /tmp/kws
           tar -xjf /tmp/kws.tar.bz2 -C /tmp/kws

@@ -36,14 +36,18 @@ import androidx.compose.ui.unit.sp
 import com.jarvis.agent.data.MarcusApiClient
 import com.jarvis.agent.data.MarcusConfig
 import com.jarvis.agent.data.OperatorProfile
+import com.jarvis.agent.data.MarcusVoiceEngineKind
 import com.jarvis.agent.data.MarcusVoiceStyle
+import com.jarvis.agent.service.MarcusNeuralVoiceEngine
 import com.jarvis.agent.service.MarcusVoiceEngine
 import com.jarvis.agent.quick.AssistantSetup
 import com.jarvis.agent.service.MarcusAccessibilityService
 import com.jarvis.agent.service.MarcusNotificationService
 import com.jarvis.agent.service.StarkPhoneState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -962,9 +966,17 @@ internal fun ConnectionsPage(
                         Text("Aaj background me kya hua", color = MarcusColors.current.accent, fontSize = 12.sp)
                     }
                     var voiceStyle by remember { mutableStateOf(config.voiceStyle) }
+                    var voiceKind by remember { mutableStateOf(config.voiceEngineKind) }
                     var installedVoices by remember { mutableStateOf(emptyList<String>()) }
+                    var neuralStatus by remember { mutableStateOf(MarcusNeuralVoiceEngine.status(context)) }
+                    var neuralBusy by remember { mutableStateOf(false) }
                     var chosenVoice by remember { mutableStateOf(MarcusVoiceEngine.selectedVoiceName(context)) }
-                    LaunchedEffect(Unit) { installedVoices = MarcusVoiceEngine.availableVoices(context) }
+                    val voiceScope = rememberCoroutineScope()
+                    LaunchedEffect(Unit) {
+                        installedVoices = MarcusVoiceEngine.availableVoices(context)
+                        neuralStatus = MarcusNeuralVoiceEngine.status(context)
+                        chosenVoice = MarcusVoiceEngine.selectedVoiceName(context)
+                    }
                     Text(
                         "Marcus ki awaaz (ladka)",
                         color = MarcusColors.current.text,
@@ -973,11 +985,36 @@ internal fun ConnectionsPage(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
+                            selected = voiceKind == MarcusVoiceEngineKind.NEURAL,
+                            onClick = {
+                                voiceKind = MarcusVoiceEngineKind.NEURAL
+                                config.voiceEngineKind = MarcusVoiceEngineKind.NEURAL
+                                chosenVoice = MarcusVoiceEngine.selectedVoiceName(context)
+                                MarcusVoiceEngine.speak(context, "Haan sir, neural ladka voice set ho gaya. Bss abhi krta hu sir.", operatorProfile.language)
+                            },
+                            label = { Text("Neural male · HI + EN", fontSize = 12.sp) }
+                        )
+                        FilterChip(
+                            selected = voiceKind == MarcusVoiceEngineKind.PHONE,
+                            onClick = {
+                                voiceKind = MarcusVoiceEngineKind.PHONE
+                                config.voiceEngineKind = MarcusVoiceEngineKind.PHONE
+                                MarcusVoiceEngine.applyStyle(context)
+                                chosenVoice = MarcusVoiceEngine.selectedVoiceName(context)
+                                MarcusVoiceEngine.speak(context, "Done boss, phone ki awaaz chal rahi hai.", operatorProfile.language)
+                            },
+                            label = { Text("Phone TTS", fontSize = 12.sp) }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
                             selected = voiceStyle == MarcusVoiceStyle.DOMINANT,
                             onClick = {
                                 voiceStyle = MarcusVoiceStyle.DOMINANT
                                 config.voiceStyle = MarcusVoiceStyle.DOMINANT
-                                chosenVoice = MarcusVoiceEngine.applyMaleVoice(context) ?: chosenVoice
+                                if (voiceKind == MarcusVoiceEngineKind.PHONE) {
+                                    chosenVoice = MarcusVoiceEngine.applyMaleVoice(context) ?: chosenVoice
+                                }
                                 MarcusVoiceEngine.speak(context, "Haan sir, ladka voice set ho gaya. Bss abhi krta hu sir.", operatorProfile.language)
                             },
                             label = { Text("Ladka · Confident", fontSize = 12.sp) }
@@ -993,32 +1030,64 @@ internal fun ConnectionsPage(
                         )
                     }
                     Text(
-                        "Chuni hui awaaz: $chosenVoice",
+                        "Chuni hui awaaz: ${if (voiceKind == MarcusVoiceEngineKind.NEURAL) neuralStatus else chosenVoice}",
                         color = MarcusColors.current.secondaryText,
                         fontSize = 12.sp,
                         lineHeight = 17.sp
                     )
-                    if (installedVoices.isNotEmpty()) {
-                        Text("Phone ki voice list (ladki voice bhi dikhti hai):", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
-                        installedVoices.take(12).forEach { voiceName ->
-                            FilterChip(
-                                selected = chosenVoice == voiceName,
-                                onClick = {
-                                    chosenVoice = voiceName
-                                    config.voiceName = voiceName
-                                    MarcusVoiceEngine.applyStyle(context)
-                                    MarcusVoiceEngine.speak(context, "Done boss, ye awaaz chal rahi hai.", operatorProfile.language)
-                                },
-                                label = { Text(voiceName.take(42), fontSize = 11.sp) }
+                    if (voiceKind == MarcusVoiceEngineKind.NEURAL) {
+                        Text(
+                            "On-device neural male voices: Pratham (Hindi) + Ryan (English). Ek baar ~42 MB download, phir poora offline — koi API key nahi. Download ke dauran phone TTS chalega.",
+                            color = MarcusColors.current.secondaryText,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                        TextButton(onClick = {
+                            if (!neuralBusy) {
+                                neuralBusy = true
+                                voiceScope.launch {
+                                    val ready = withContext(Dispatchers.IO) {
+                                        MarcusNeuralVoiceEngine.ensureReady(context)
+                                    }
+                                    neuralBusy = false
+                                    neuralStatus = MarcusNeuralVoiceEngine.status(context)
+                                    if (ready) {
+                                        MarcusVoiceEngine.speak(context, "Haan sir, neural ladka voice download ho gayi. Bss abhi krta hu sir.", operatorProfile.language)
+                                    } else {
+                                        MarcusVoiceEngine.speak(context, "Neural voice abhi download nahi ho payi, phone TTS chal rahi hai.", operatorProfile.language)
+                                    }
+                                }
+                            }
+                        }) {
+                            Text(
+                                if (neuralBusy) "Neural voice download ho raha hai…" else "Neural voice download + test karo",
+                                color = MarcusColors.current.accent,
+                                fontSize = 12.sp
                             )
                         }
-                    }
-                    TextButton(onClick = {
-                        MarcusVoiceEngine.applyMaleVoice(context)
-                        chosenVoice = MarcusVoiceEngine.selectedVoiceName(context)
-                        MarcusVoiceEngine.speak(context, "Bss abhi krta hu sir. Done boss.", operatorProfile.language)
-                    }) {
-                        Text("Ladka voice lagao + test karo", color = MarcusColors.current.accent, fontSize = 12.sp)
+                    } else {
+                        if (installedVoices.isNotEmpty()) {
+                            Text("Phone ki voice list (ladki voice bhi dikhti hai):", color = MarcusColors.current.secondaryText, fontSize = 11.sp)
+                            installedVoices.take(12).forEach { voiceName ->
+                                FilterChip(
+                                    selected = chosenVoice == voiceName,
+                                    onClick = {
+                                        chosenVoice = voiceName
+                                        config.voiceName = voiceName
+                                        MarcusVoiceEngine.applyStyle(context)
+                                        MarcusVoiceEngine.speak(context, "Done boss, ye awaaz chal rahi hai.", operatorProfile.language)
+                                    },
+                                    label = { Text(voiceName.take(42), fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                        TextButton(onClick = {
+                            MarcusVoiceEngine.applyMaleVoice(context)
+                            chosenVoice = MarcusVoiceEngine.selectedVoiceName(context)
+                            MarcusVoiceEngine.speak(context, "Bss abhi krta hu sir. Done boss.", operatorProfile.language)
+                        }) {
+                            Text("Ladka phone voice lagao + test karo", color = MarcusColors.current.accent, fontSize = 12.sp)
+                        }
                     }
                 }
             }
