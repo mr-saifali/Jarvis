@@ -198,10 +198,12 @@ object MarcusNeuralVoiceEngine {
             }
             val nextLang = if (isDevanagari) "hi" else "en"
             if (lang != nextLang) {
+                // Preserve a space when scripts touch with no separator ("APIहै").
+                val needsGap = buf.isNotEmpty() && buf.last().isLetterOrDigit()
                 flush()
                 lang = nextLang
+                if (needsGap) buf.append(' ')
             }
-            if (buf.isNotEmpty() && !buf.endsWith(' ') && !buf.endsWith(',')) buf.append(' ')
             buf.append(ch)
         }
         flush()
