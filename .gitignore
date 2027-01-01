@@ -27,9 +27,10 @@ brain/brain/
 
 branding/logo-options/
 
-# Silent wake engine: downloaded by CI, never committed
+# Silent wake engine and TinyASR native libs: downloaded/built by CI, never committed
 android/app/libs/*.aar
 android/app/src/main/assets/kws/
+android/app/src/main/jniLibs/
 
 __pycache__/
 *.pyc
