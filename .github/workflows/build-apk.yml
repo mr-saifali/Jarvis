@@ -63,6 +63,9 @@ jobs:
           node scripts/prepare-kws-model.mjs /tmp/kws android/app/src/main/assets/kws
           ls -lh android/app/src/main/assets/kws android/app/libs
 
+      - name: Build TinyASR native speech libraries (not committed)
+        run: bash scripts/build-tinyasr-android.sh
+
       - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -159,6 +162,9 @@ jobs:
           tar -xjf /tmp/kws.tar.bz2 -C /tmp/kws
           node scripts/prepare-kws-model.mjs /tmp/kws android/app/src/main/assets/kws
           ls -lh android/app/src/main/assets/kws android/app/libs
+
+      - name: Build TinyASR native speech libraries (not committed)
+        run: bash scripts/build-tinyasr-android.sh
 
       - name: Build signed APK
         working-directory: android

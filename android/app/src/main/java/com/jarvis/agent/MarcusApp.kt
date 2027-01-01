@@ -33,6 +33,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -54,7 +55,11 @@ import com.jarvis.agent.service.CommandActionReceipt
 import com.jarvis.agent.service.CommandOutcome
 import com.jarvis.agent.service.CommandState
 import com.jarvis.agent.service.FloatingChatHeadService
+import com.jarvis.agent.service.TinyAsrEngine
 import com.jarvis.agent.service.successfulActionReceipts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -166,6 +171,8 @@ fun MarcusApp(
         }
     }
 
+    val voiceScope = rememberCoroutineScope()
+
     fun launchVoice() {
         if (busy) return
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
@@ -176,6 +183,29 @@ fun MarcusApp(
             return
         }
         stateHolder.setChatNotice("")
+        // Fast on-device TinyASR first (Hindi/Hinglish); system RecognizerIntent
+        // stays as the fallback when the native lib or model download is missing.
+        if (TinyAsrEngine.isNativeReady()) {
+            if (!TinyAsrEngine.ensureModel(context)) {
+                stateHolder.setChatNotice("TinyASR model not ready; using phone speech.")
+            } else {
+                stateHolder.setChatNotice("TinyASR sun raha hoon… bol ke ruk jao (max 12s)")
+                voiceScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        TinyAsrEngine.recordAndTranscribe(context)
+                    }
+                    val spoken = result.getOrNull().orEmpty()
+                    if (spoken.isNotBlank()) {
+                        stateHolder.onVoiceResult(spoken)
+                    } else {
+                        stateHolder.setChatNotice(
+                            "TinyASR ne kuch nahi suna (${result.exceptionOrNull()?.message ?: "retry karte hain"})."
+                        )
+                    }
+                }
+                return
+            }
+        }
         try {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)

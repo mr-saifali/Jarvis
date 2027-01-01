@@ -2,6 +2,7 @@
 
 A complete **Hybrid Architecture** that connects your Android phone to an AI command & scheduling brain:
 - **Voice & Natural Language Commands** ("Open WhatsApp and message Mom...", "Turn on DND and set brightness to 25%")
+- **TinyASR on-device Hindi/Hinglish dictation (v4.9.2):** chat mic uses Telegram's Apache-2.0 TinyASR (`hi-mr-ur` INT4 pack, ~32 MB downloaded once on first use, then offline) built as `arm64-v8a` native libs in CI (`scripts/build-tinyasr-android.sh`, binaries never committed); system `RecognizerIntent` remains the automatic fallback if the native lib or model download is unavailable. Speech **input** only — reply voice output still uses Android TTS (`MarcusVoiceEngine`).
 - **Background Schedules** (Cron expressions like `Every weekday at 8:30 AM...`, intervals, or one-shot timers)
 - **Event-Driven Automation Rules** ("When battery < 20%...", "When I receive a WhatsApp from Mom...")
 - **Cloud Workflows** (Summarize notifications and save notes in the Marcus vault)
