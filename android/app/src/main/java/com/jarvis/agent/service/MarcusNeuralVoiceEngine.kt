@@ -74,7 +74,7 @@ object MarcusNeuralVoiceEngine {
     )
 
     private interface TtsSession {
-        fun synthesize(text: String, pack: VoicePack, speed: Float): Pair<FloatArray, Int>?
+        fun synthesize(text: String, lang: String, speed: Float): Pair<FloatArray, Int>?
         fun close()
     }
 
@@ -420,16 +420,13 @@ object MarcusNeuralVoiceEngine {
                 try {
                     for (pack in MarcusNeuralVoiceEngine.PACKS) {
                         val packDir = File(dir, pack.archive)
-                        val vits = OfflineTtsVitsModelConfig.builder()
-                            .setModel(File(packDir, pack.modelFile).absolutePath)
-                            .setTokens(File(packDir, "tokens.txt").absolutePath)
-                            .build()
-                        val model = OfflineTtsModelConfig.builder()
-                            .setVits(vits)
-                            .setNumThreads(2)
-                            .build()
-                        val config = OfflineTtsConfig.builder().setModel(model).build()
-                        engines[pack.lang] = OfflineTts(config)
+                        val vits = OfflineTtsVitsModelConfig(
+                            model = File(packDir, pack.modelFile).absolutePath,
+                            tokens = File(packDir, "tokens.txt").absolutePath
+                        )
+                        val model = OfflineTtsModelConfig(vits = vits, numThreads = 2)
+                        val config = OfflineTtsConfig(model = model)
+                        engines[pack.lang] = OfflineTts(config = config)
                         packs[pack.lang] = pack
                     }
                 } catch (e: Throwable) {
@@ -447,11 +444,11 @@ object MarcusNeuralVoiceEngine {
             return try {
                 val codepoints = Array(result.numSentences) { i -> result.getPhonemes(i) }
                 if (codepoints.isEmpty() || codepoints.all { it.isEmpty() }) return null
-                val config = GenerationConfig().apply {
-                    setSid(0)
-                    setSpeed(speed)
-                    setPhonemeCodepoints(codepoints)
-                }
+                val config = GenerationConfig(
+                    sid = 0,
+                    speed = speed,
+                    phonemeCodepoints = codepoints
+                )
                 val audio = engine.generateWithConfig("", config)
                 if (audio.samples.isEmpty()) null else audio.samples to audio.sampleRate
             } finally {
