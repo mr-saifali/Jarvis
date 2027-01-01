@@ -10,6 +10,9 @@ import java.util.Locale
 
 enum class MarcusVoiceStyle { DOMINANT, SOFT }
 
+/** NEURAL = on-device Piper male Hindi+English voice; PHONE = installed Android TTS voice. */
+enum class MarcusVoiceEngineKind { NEURAL, PHONE }
+
 object MarcusLogStore {
     private val _logs = MutableStateFlow<List<String>>(emptyList())
     val logs: StateFlow<List<String>> = _logs
@@ -107,6 +110,13 @@ class MarcusConfig(context: Context) {
             MarcusVoiceStyle.valueOf(prefs.getString("voice_style", null) ?: "DOMINANT")
         }.getOrDefault(MarcusVoiceStyle.DOMINANT)
         set(value) { prefs.edit().putString("voice_style", value.name).apply() }
+
+    /** On-device neural male voice by default; phone TTS remains selectable as fallback. */
+    var voiceEngineKind: MarcusVoiceEngineKind
+        get() = runCatching {
+            MarcusVoiceEngineKind.valueOf(prefs.getString("voice_engine_kind", null) ?: "NEURAL")
+        }.getOrDefault(MarcusVoiceEngineKind.NEURAL)
+        set(value) { prefs.edit().putString("voice_engine_kind", value.name).apply() }
 
     /** Optional exact Android TTS voice name; blank = best available for the style. */
     var voiceName: String

@@ -16,8 +16,8 @@ android {
             abiFilters += listOf("arm64-v8a")
         }
         targetSdk = 34
-        versionCode = 66
-        versionName = "4.9.2"
+        versionCode = 67
+        versionName = "4.10.0"
     }
 
     signingConfigs {
@@ -93,6 +93,11 @@ dependencies {
     // into app/libs (never committed); without it the wake engine stays dormant.
     val sherpaAar = file("libs/sherpa-onnx.aar")
     if (sherpaAar.exists()) implementation(files(sherpaAar))
+    // espeak-ng phonemizer for Piper VITS voice packs (fetched by CI, never committed).
+    val phonemizeAar = file("libs/piper-phonemize.aar")
+    if (phonemizeAar.exists()) implementation(files(phonemizeAar))
+    // tar.bz2 extraction for on-device neural voice packs.
+    implementation("org.apache.commons:commons-compress:1.26.2")
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
