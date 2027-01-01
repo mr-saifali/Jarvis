@@ -38,12 +38,14 @@ const arenaReply = (body, extra = {}) => Response.json({
 test("local facts answer time/day/tomorrow with zero model calls", async () => {
   const store = tmp();
   const fixed = new Date("2026-12-31T14:30:00+05:30");
+  const today = istParts(new Date());
+  const tomorrow = istParts(new Date(Date.now() + 86_400_000));
   const stub = stubFetch(() => { throw new Error("Arena must NOT be called for local facts"); });
   try {
     for (const [goal, kind, needle] of [
       ["kitne baje hua", "time", "IST"],
-      ["aaj kaun sa din hai", "day", "Thursday"],
-      ["kal kaun sa din hai", "tomorrow", "Friday"]
+      ["aaj kaun sa din hai", "day", today.weekday],
+      ["kal kaun sa din hai", "tomorrow", tomorrow.weekday]
     ]) {
       const r = await runHarness({ goal, store, env: env(), transcript: [], state: {}, phone: {}, language: "Hinglish" });
       assert.equal(r.status, "done");

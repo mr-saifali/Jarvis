@@ -45,8 +45,8 @@ object TinyAsrEngine {
             System.loadLibrary("tinyasr_jni")
             nativeReady = nativeAvailable()
         }.onFailure {
+            // Unit tests run on the JVM with android.jar stubs; never call Log here.
             nativeReady = false
-            Log.i(TAG, "TinyASR native library unavailable, using system speech: ${it.message}")
         }
     }
 
